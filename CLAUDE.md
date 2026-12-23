@@ -20,11 +20,12 @@ are unconfirmed. Hand splitting matches the JavaScript version (92.6% on one son
 Done: MIDI open, falling notes, hand auto-split and click-to-switch, play/speed, hand select,
 mute my part, arrow-key note stepping, Wait for me, built-in placeholder tone, VST3/AU load
 from a list of installed plugins, volume (0 to 400%), song library window, saved plugin settings,
-last piano and volume reopened at start, section buttons, section and 2-bar looping.
+last piano and volume reopened at start, section buttons, section and 2-bar looping,
+memory test (grading matches the device on 600 random performances).
 
 ## Still to port from max-device/falling_notes.js
-Memory test; timed test (metronome, early/late);
-estimated fingering and hand overlay. Suggested order: the two tests first.
+Timed test (metronome, early/late);
+estimated fingering and hand overlay. Suggested order: the timed test first.
 
 ## Also not built
 More built-in songs (only Ode to Joy so far), saving hand corrections, real piano samples,
@@ -45,6 +46,8 @@ plugin target.
 ## Notes
 - User data: %APPDATA%\Falling Notes (settings.xml, used-plugins.txt, pianos\*.state) and
   Documents\Falling Notes Songs.
+- For automated checks start the app with --test: it opens normally but does not reopen the last
+  piano, so no plugin is loaded.
 - The build cannot replace the .exe while the app is open. Ask before closing it.
 - max-device/build.py regenerates the .amxd. The device has not had automated tests inside Live.
 - Note names: the app uses C4 = middle C; the Ableton device uses C3.

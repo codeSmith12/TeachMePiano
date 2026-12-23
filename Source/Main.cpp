@@ -3,6 +3,7 @@
 #include "Engine.h"
 #include "Plugins.h"
 #include "Library.h"
+#include "MemoryTest.h"
 #include <set>
 
 using namespace juce;
@@ -15,7 +16,7 @@ class MainComponent : public Component, private Timer
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars })
+        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -27,6 +28,7 @@ public:
         restart.onClick  = [this] { goTo (engine.isLooping() ? engine.getLoopStart() : 0); };
         loopSection.onClick = [this] { setLoop (loopMode == LoopMode::section ? LoopMode::off : LoopMode::section); };
         loopBars.onClick    = [this] { setLoop (loopMode == LoopMode::twoBars ? LoopMode::off : LoopMode::twoBars); };
+        memory.onClick   = [this] { startMemoryTest(); };
         both.onClick     = [this] { choose (3); };
         left.onClick     = [this] { choose (2); };
         right.onClick    = [this] { choose (1); };
@@ -131,12 +133,21 @@ public:
         place (loopSection, 105);
         place (loopBars, 95);
         x += 10;
+        place (memory, 105);
+        x += 10;
         for (auto* b : sectionButtons) place (*b, jlimit (50, 200, b->getButtonText().length() * 8 + 24));
         stripBottom = y + 30;
+        if (test != nullptr) test->setBounds (getLocalBounds());
     }
 
     bool keyPressed (const KeyPress& k) override
     {
+        if (test != nullptr)
+        {
+            if (k == KeyPress::spaceKey && test->isRunning()) test->finish();
+            else if (k == KeyPress::escapeKey) endTest();
+            return true;
+        }
         if (k == KeyPress::spaceKey)     { togglePlay(); return true; }
         if (k == KeyPress::leftKey)      { stepNote (-1); return true; }
         if (k == KeyPress::rightKey)     { stepNote (1); return true; }
@@ -263,6 +274,11 @@ private:
     // Wait for me: move on only when the whole chord is held, freshly pressed, with no wrong key down.
     void key (int pitch, bool down)
     {
+        if (test != nullptr)            // no lights or hints during a test
+        {
+            if (down) test->press (pitch);
+            return;
+        }
         if (! down) held.erase (pitch);
         else
         {
@@ -325,6 +341,43 @@ private:
         refresh();
     }
 
+    // Tests the hand you are practicing, on the loop if one is on, otherwise the whole song.
+    void startMemoryTest()
+    {
+        const auto& song = engine.song;
+        const bool looping = engine.isLooping();
+        std::vector<Note> want;
+        for (auto& n : song.notes)
+            if (mine (n) && (! looping || (n.start >= engine.getLoopStart() - 0.02 && n.start < engine.getLoopEnd() - 0.02)))
+                want.push_back (n);
+        if (want.empty()) return fail ("There are no notes for that hand here.");
+
+        setWaiting (false);
+        engine.playing = false;
+        engine.silence();
+        held.clear();
+        test = std::make_unique<MemoryTest> (want, song.beatsPerBar,
+                                             hands == 1 ? "right hand" : hands == 2 ? "left hand" : "both hands",
+                                             looping ? loopBarNames() : "the whole song");
+        SafePointer<MainComponent> safe (this);
+        test->onClose = [safe]
+        {
+            // later, because this runs inside a click on the test itself
+            MessageManager::callAsync ([safe]() mutable { if (safe != nullptr) safe->endTest(); });
+        };
+        addAndMakeVisible (*test);
+        test->setBounds (getLocalBounds());
+        refresh();
+        grabKeyboardFocus();
+    }
+
+    void endTest()
+    {
+        test.reset();
+        held.clear();
+        repaint();
+    }
+
     enum class LoopMode { off, section, twoBars };
 
     // Loops the current section, or two bars from the current bar, and goes to its start.
@@ -381,15 +434,17 @@ private:
         for (int i = 0; i < sectionButtons.size(); ++i) sectionButtons[i]->setToggleState (i == now, dontSendNotification);
     }
 
-    String loopText() const
+    String loopText() const { return engine.isLooping() ? "   looping " + loopBarNames() : String(); }
+
+    String loopBarNames() const
     {
-        if (! engine.isLooping()) return {};
         const int first = (int) (engine.getLoopStart() / engine.song.beatsPerBar + 0.001) + 1;
         const int last = jmax (first, (int) std::ceil (engine.getLoopEnd() / engine.song.beatsPerBar - 0.001));
-        return "   looping bars " + String (first) + "-" + String (last);
+        return "bars " + String (first) + "-" + String (last);
     }
 
-    void togglePlay()    {
+    void togglePlay()
+    {
         if (waiting) setWaiting (false);
         if (! engine.playing)
         {
@@ -456,6 +511,7 @@ private:
 
     void useSong (Song next)
     {
+        endTest();
         engine.playing = false;
         {
             const ScopedLock sl (engine.lock);
@@ -632,7 +688,8 @@ private:
     TextButton open { "Open song" }, library { "Song library" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
-               loopSection { "Loop section" }, loopBars { "Loop 2 bars" };
+               loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" };
+    std::unique_ptr<MemoryTest> test;   // covers the window while it is open
     OwnedArray<TextButton> sectionButtons;
     LoopMode loopMode = LoopMode::off;
     int stripBottom = 100;              // where the falling notes start
