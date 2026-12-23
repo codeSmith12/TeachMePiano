@@ -45,13 +45,18 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Lines on the screen: the upright ones mark each C, and the ones across mark each bar. C4 is middle C.
 - Pedal: if a MIDI file includes the sustain pedal, the song uses it and a strip at the right shows when
   it is held. The Pedal label lights up with the song's pedal and gets a bright edge with yours. You never have to use one.
+- Metronome: clicks on every beat, higher on the first beat of a bar, and follows the speed slider. The countdown becomes a
+  count-in at the song's tempo. In Wait for me it clicks steadily while you play, as the song has no tempo there.
 - Mute my part: silences the hand you are practicing during playback.
+- Loud moments are turned down smoothly instead of crackling, at any volume.
 - Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
 - Key velocity: if your keyboard plays too softly, raise the left handle; lower the right one if it is
   too loud. Your presses are spread between the two. Affects your keys, not the song, and is remembered.
 - Song library: 41 built-in songs, easiest first (11 beginner, 10 medium, 10 hard, 10 expert), plus your own MIDI files. Add songs copies files into
   Documents/Falling Notes Songs. Subfolders there show up as labels, for example Beginner.
-- Load piano: pick from the plugins installed on your computer. Type to filter, double-click
+- Built-in pianos: Bright grand, Dark grand and Soft felt, so you can start without any plugins. They are first in the
+  Load piano list. Piano panel switches between them and sets the reverb, which each one remembers.
+- Load piano: pick a built-in piano, or one of the plugins installed on your computer. Type to filter, double-click
   to load. Only the one you pick is opened, and ones you have used before come first.
 - Your piano's own settings are saved when you close its panel, switch pianos or quit,
   and come back when you load it again. The app reopens your last piano and volume.
@@ -76,7 +81,10 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Theme.h   the colour themes; add your own to the list
 - Source/PianoSize.h the keys shown, and the Settings window
 - Source/Effects.h glow, sparks and smoke
-- Source/Engine.h  timing, playback, built-in placeholder sound, plugin audio
+- Source/Engine.h  timing, playback, plugin audio
+- Source/Limiter.h stops loud moments from clipping (no UI, reusable)
+- Source/Pianos.h  the built-in pianos (no UI, reusable), and Source/PianoPanel.h their window
+- Piano/           the piano recordings, where they come from (CREDITS.md) and the program that made them
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder
 - Source/BuiltInSongs.h the songs that come with the app
@@ -95,7 +103,6 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 ## Not done yet
 
-real piano samples,
 plugin (VST3/AU) version.
 
 ## Licensing
@@ -110,5 +117,7 @@ It is built with these, which have their own terms:
   its JUCE.spdx.json file.
 - Steinberg's ASIO SDK (Windows builds), used under GPLv3.
 - Steinberg's VST3 SDK, under the MIT license.
+- Recordings from the Salamander Grand Piano V3 by Alexander Holm, adapted, under
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). See [Piano/CREDITS.md](Piano/CREDITS.md).
 
 ASIO and VST are trademarks of Steinberg Media Technologies GmbH.

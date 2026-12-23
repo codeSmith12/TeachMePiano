@@ -26,6 +26,15 @@ juce_add_binary_data(Songs SOURCES
   Songs/EtudeOp25No2.mid Songs/EtudeOp25No1.mid Songs/EtudeOp10No9.mid Songs/FantaisieImpromptu.mid
   Songs/RevolutionaryEtude.mid Songs/BlackKeyEtude.mid Songs/AppassionataFinale.mid Songs/EtudeOp10No2.mid
   Songs/EtudeOp10No1.mid Songs/Ballade4.mid)
+# Recordings for the built-in pianos, every third key at three loudnesses: made by Piano/convert.cpp
+foreach(note RANGE 21 108 3)
+  string(LENGTH ${note} digits)
+  if(digits LESS 3)
+    set(note 0${note})
+  endif()
+  list(APPEND recordings Piano/n${note}_0.ogg Piano/n${note}_1.ogg Piano/n${note}_2.ogg)
+endforeach()
+juce_add_binary_data(PianoData NAMESPACE PianoData HEADER_NAME PianoData.h SOURCES ${recordings})
 target_sources(FallingNotes PRIVATE Source/Main.cpp)
 target_compile_definitions(FallingNotes PRIVATE
   $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>
@@ -35,6 +44,7 @@ target_compile_definitions(FallingNotes PRIVATE
   JUCE_USE_CURL=0)
 target_link_libraries(FallingNotes PRIVATE
   Songs
+  PianoData
   juce::juce_audio_utils
   juce::juce_audio_processors
   PUBLIC juce::juce_recommended_config_flags)

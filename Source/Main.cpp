@@ -1,5 +1,6 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
+#include "PianoData.h"
 #include "Engine.h"
 #include "Plugins.h"
 #include "BuiltInSongs.h"
@@ -7,6 +8,7 @@
 #include "SongTest.h"
 #include "ProgressView.h"
 #include "PianoSize.h"
+#include "PianoPanel.h"
 #include "HandOverlay.h"
 #include "Theme.h"
 #include "Effects.h"
@@ -20,7 +22,7 @@ class MainComponent : public Component, private Timer
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &scales, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &session, &progressButton, &levelButton, &hintButton })
+        for (auto* b : { &open, &library, &scales, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &session, &progressButton, &metronome, &levelButton, &hintButton })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -31,6 +33,7 @@ public:
         play.onClick     = [this] { togglePlay(); };
         restart.onClick  = [this] { restartSong(); };
         session.onClick  = [this] { showSessionMenu(); };
+        metronome.onClick = [this] { settingsFile.setValue ("metronome", ! settingsFile.getBoolValue ("metronome", false)); lastKeyTime = jmax (lastKeyTime, clock() - 5); refresh(); };
         levelButton.onClick = [this] { showLevelMenu(); };
         hintButton.onClick  = [this] { giveHint(); };
         progressButton.onClick = [this] { showProgress(); };
@@ -146,10 +149,18 @@ public:
     void reopenPiano()
     {
         const auto file = settingsFile.getValue ("piano");
-        if (file.isEmpty()) return;
+        if (file.isEmpty()) return usePiano (PianoStyle::all().front().id, false);
+        if (PianoStyle::isBuiltIn (file)) return usePiano (file, false);
         settingsFile.removeValue ("piano");
         settingsFile.saveIfNeeded();
         loadPlugin (file, false);
+    }
+
+    // a built-in piano that is not remembered, for --test
+    void tryPiano()
+    {
+        usePiano (PianoStyle::all().front().id, false, false);
+        pianoFile.clear();
     }
 
     // used for automated screenshots
@@ -190,6 +201,7 @@ public:
         captions.push_back ({ { getWidth() - 275, infoTop, 55, 24 }, "Volume" });
         progressButton.setBounds (getWidth() - 385, infoTop, 98, 24);
         session.setBounds (getWidth() - 480, infoTop, 90, 24);
+        metronome.setBounds (getWidth() - 575, infoTop, 90, 24);
 
         x = 4;
         y = infoTop + 26;
@@ -248,7 +260,7 @@ public:
         g.setColour (theme->text);
         g.setFont (FontOptions (15.0f));
         auto info = area.removeFromTop (24).reduced (8, 0);
-        info.removeFromRight (485);     // the timer, progress button and volume slider sit here
+        info.removeFromRight (580);     // the metronome, timer, progress button and volume slider sit here
         const auto& song = engine.song;
         g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
                         + (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   (hands are guessed: click a note to switch it)")
@@ -507,11 +519,14 @@ private:
         showCurrentSection();
         followRun();
         followGaps();
+        // Wait for me has no tempo of its own, so there it clicks steadily, until you stop playing for a while
+        engine.clickAlone = engine.click && waiting && test == nullptr && card == nullptr && panel == nullptr && clock() - jmax (lastKeyTime, waitingSince) < 15;
         followSession();
         if (play.getButtonText() != (isGoing() ? "Stop" : "Play")) refresh();
         updateEffects();
         repaint();
         loadWhenShown();
+        followPianoLoader();
     }
 
     struct Held { bool good; int hand; };       // good: it was a wanted note
@@ -686,7 +701,7 @@ private:
 
     void moveTo (double beat)
     {
-        countdownEnd = 0;
+        stopCountdown();
         closeCard();
         fresh.clear();
         engine.seek (beat);
@@ -711,7 +726,7 @@ private:
         engine.silence();
         held.clear();
         run.active = false;
-        countdownEnd = 0;
+        stopCountdown();
         closeCard();
 
         const double bar = song.beatsPerBar;
@@ -876,7 +891,7 @@ private:
         closeCard();
         if (isGoing())
         {
-            countdownEnd = 0;
+            stopCountdown();
             engine.playing = false;
             engine.silence();
             return refresh();
@@ -903,14 +918,42 @@ private:
     void startPlaying()
     {
         earlyKeys.clear();
-        if (settingsFile.getBoolValue ("countdown", true)) countdownEnd = clock() + 3;
-        else playNow();
+        if (! settingsFile.getBoolValue ("countdown", true)) playNow();
+        else if (engine.click)
+        {
+            // Count in with the metronome: whole bars, for at least 2.5 seconds, but not much over 8.
+            const auto& song = engine.song;
+            const double seconds = song.pulse() * 60 / (song.bpmAt (engine.position) * engine.speed);      // for one beat
+            const int inBar = jmax (1, roundToInt (song.beatsPerBar / song.pulse()));
+            countInBeats = inBar;
+            while (countInBeats * seconds < 2.5) countInBeats += inBar;
+            while (countInBeats * seconds > 8 && countInBeats > 2) --countInBeats;
+            measureLatency();
+            countdownEnd = clock() + countInBeats * seconds;
+            engine.startAfter (countInBeats * song.pulse());
+        }
+        else countdownEnd = clock() + 3;
         refresh();
+    }
+
+    void stopCountdown()
+    {
+        countdownEnd = 0;
+        countInBeats = 0;
+        engine.cancelCountIn();
+    }
+
+    // until the song starts
+    double countdownLeft() const
+    {
+        if (countInBeats == 0) return countdownEnd - clock();
+        return engine.getCountIn() * 60 / (engine.song.bpmAt (engine.position) * engine.speed);
     }
 
     void playNow()
     {
         countdownEnd = 0;
+        countInBeats = 0;
         measureLatency();
         beginRun();
         run.keys = earlyKeys;
@@ -921,13 +964,13 @@ private:
     void measureLatency()
     {
         if (auto* d = devices.getCurrentAudioDevice())
-            engine.latency = d->getOutputLatencyInSamples() / jmax (1.0, d->getCurrentSampleRate());
+            engine.latency = d->getOutputLatencyInSamples() / jmax (1.0, d->getCurrentSampleRate()) + Limiter::delaySeconds;
     }
 
     void drawCountdown (Graphics& g)
     {
-        const double left = countdownEnd - clock();
-        if (countdownEnd <= 0 || left <= 0) return;
+        if (countdownEnd <= 0 || countdownLeft() <= 0) return;
+        const double left = countInBeats > 0 ? engine.getCountIn() / engine.song.pulse() : countdownLeft();       // in beats or seconds
         const auto centre = getLocalBounds().withTrimmedTop (stripBottom).toFloat().withTrimmedBottom ((float) (getHeight() - stripBottom) * 0.4f).getCentre();
         const float radius = 74;
         const auto circle = Rectangle<float> (radius * 2, radius * 2).withCentre (centre);
@@ -994,7 +1037,7 @@ private:
         if (countdownEnd > 0)
         {
             // a first note played just before the countdown ends is only a little early
-            const double early = countdownEnd - clock();
+            const double early = countdownLeft();
             if (early < 0.4) earlyKeys.push_back ({ pitch, engine.position - early * engine.song.bpmAt (engine.position) * engine.speed / 60.0 });
         }
         else if (run.active && ! run.waiting && engine.playing) run.keys.push_back ({ pitch, beat });
@@ -1043,7 +1086,7 @@ private:
     // called on every frame: starts playing after the countdown, and notices when the song has ended
     void followRun()
     {
-        if (countdownEnd > 0 && clock() >= countdownEnd) playNow();
+        if (countdownEnd > 0 && (countInBeats > 0 ? engine.playing.load() : clock() >= countdownEnd)) playNow();
         if (! run.active || run.waiting || engine.playing) return;
         run.active = false;
         if (engine.position < engine.song.length - 0.01) return;     // stopped partway
@@ -1389,7 +1432,8 @@ private:
         waiting = on;
         wrong = 0;
         run.active = false;
-        countdownEnd = 0;
+        stopCountdown();
+        waitingSince = clock();
         if (on)
         {
             engine.playing = false;
@@ -1410,6 +1454,8 @@ private:
 
     void refresh()
     {
+        engine.click = settingsFile.getBoolValue ("metronome", false);
+        metronome.setToggleState (engine.click, dontSendNotification);
         engine.mutedHands = muteMine || partSilent ? hands : 0;
         play.setButtonText (isGoing() ? "Stop" : "Play");
         right.setToggleState (hands == 1, dontSendNotification);
@@ -1422,7 +1468,7 @@ private:
         fingers.setToggleState (settingsFile.getBoolValue ("fingers", true), dontSendNotification);
         showHands.setToggleState (settingsFile.getBoolValue ("hands", true), dontSendNotification);
         showCurrentSection();
-        pianoWindow.setEnabled (engine.getPlugin() != nullptr && loadingPiano.isEmpty());
+        pianoWindow.setEnabled ((engine.getPlugin() != nullptr || builtInPiano != nullptr) && loadingPiano.isEmpty());
         piano.setEnabled (loadingPiano.isEmpty());
         repaint();
     }
@@ -1588,13 +1634,74 @@ private:
     {
         if (pianoList == nullptr)
         {
-            auto list = std::make_unique<PickList> ("Type to filter, for example: piano", "plugin", "Load");
-            list->onChoose = [this] (const String& file) { loadPlugin (file, true); };
+            auto list = std::make_unique<PickList> ("Type to filter, for example: piano", "sound", "Load");
+            list->onChoose = [this] (const String& file)
+            {
+                if (PianoStyle::isBuiltIn (file)) usePiano (file, true);
+                else loadPlugin (file, true);
+            };
             pianoList = std::make_unique<PickWindow> ("Load piano", std::move (list));
         }
-        pianoList->list.setItems (PluginList::items (formats));
+        auto items = PluginList::items (formats);
+        for (size_t i = 0; i < PianoStyle::all().size(); ++i)
+            items.insert (items.begin() + (std::ptrdiff_t) i, { PianoStyle::all()[i].id, PianoStyle::all()[i].name, "built in" });
+        pianoList->list.setItems (std::move (items));
         pianoList->open();
     }
+
+    // Switches to one of the built-in pianos. The first time, its recordings are unpacked in the background.
+    void usePiano (const String& id, bool showPanel, bool remember = true)
+    {
+        if (loadingPiano.isNotEmpty()) return;
+        if (pianoList != nullptr) pianoList->setVisible (false);
+        savePiano();
+        editorWindow.reset();
+        engine.setPlugin (nullptr);
+        builtInPiano = &PianoStyle::find (id);
+        pianoFile = builtInPiano->id;
+        if (remember) rememberPiano();
+        engine.setReverb (reverbOf (*builtInPiano));
+        if (engine.hasPiano()) engine.setPiano (samples.lock(), *builtInPiano);
+        else if (pianoLoader == nullptr)
+            pianoLoader = std::make_unique<PianoLoader> ([] (const String& name, int& size) { return PianoData::getNamedResource (name.toRawUTF8(), size); });
+        if (showPanel) showPianoPanel();
+        else if (pianoPanel != nullptr) pianoPanel->panel.select (*builtInPiano, reverbOf (*builtInPiano));
+        refresh();
+    }
+
+    // called on every frame
+    void followPianoLoader()
+    {
+        if (pianoLoader == nullptr || ! pianoLoader->isDone()) return;
+        if (auto s = pianoLoader->getResult(); s != nullptr && builtInPiano != nullptr)
+        {
+            samples = s;
+            engine.setPiano (std::move (s), *builtInPiano);
+        }
+        pianoLoader.reset();
+    }
+
+    static String reverbKey (const PianoStyle& p) { return "reverb-" + String (p.id).fromLastOccurrenceOf (":", false, false); }
+    float reverbOf (const PianoStyle& p) const    { return (float) settingsFile.getDoubleValue (reverbKey (p), p.reverb); }
+
+    void showPianoPanel()
+    {
+        if (pianoPanel == nullptr)
+        {
+            pianoPanel = std::make_unique<PianoWindow>();
+            pianoPanel->panel.onChoose = [this] (const PianoStyle& p) { usePiano (p.id, false); };
+            pianoPanel->panel.onReverb = [this] (float amount)
+            {
+                if (builtInPiano == nullptr) return;
+                settingsFile.setValue (reverbKey (*builtInPiano), amount);
+                engine.setReverb (amount);
+            };
+        }
+        pianoPanel->panel.select (*builtInPiano, reverbOf (*builtInPiano));
+        pianoPanel->setVisible (true);
+        pianoPanel->toFront (true);
+    }
+
     // keeps the loaded piano's own settings for next time
     void savePiano()
     {
@@ -1603,7 +1710,7 @@ private:
 
     void rememberPiano()
     {
-        if (engine.getPlugin() == nullptr) return;
+        if (pianoFile.isEmpty()) return;
         settingsFile.setValue ("piano", pianoFile);
         settingsFile.saveIfNeeded();
     }
@@ -1643,6 +1750,7 @@ private:
     void loadFailed (const String& message)
     {
         doneLoading();
+        if (engine.getPlugin() == nullptr && builtInPiano == nullptr) usePiano (PianoStyle::all().front().id, false);
         fail (message);
     }
 
@@ -1667,6 +1775,8 @@ private:
             editorWindow.reset();
             PluginSettings::restore (*p, PluginSettings::fileFor (file));
             engine.setPlugin (std::move (p));
+            builtInPiano = nullptr;
+            if (pianoPanel != nullptr) pianoPanel->setVisible (false);
             pianoFile = file;
             PluginList::remember (file);
             if (showPanel) showPluginEditor();
@@ -1696,6 +1806,7 @@ private:
 
     void showPluginEditor()
     {
+        if (builtInPiano != nullptr) return showPianoPanel();
         if (editorWindow != nullptr) editorWindow->setVisible (true);
         else if (auto* p = engine.getPlugin())
         {
@@ -1733,7 +1844,11 @@ private:
     AudioPluginFormatManager formats;
     std::unique_ptr<FileChooser> chooser;
     std::unique_ptr<PluginWindow> editorWindow;
-    String pianoFile;                   // the loaded piano plugin
+    String pianoFile;                   // the loaded piano plugin, or the id of a built-in piano
+    const PianoStyle* builtInPiano = nullptr;                   // if one is in use instead of a plugin
+    std::weak_ptr<const PianoSamples> samples;                  // the engine keeps them
+    std::unique_ptr<PianoLoader> pianoLoader;
+    std::unique_ptr<PianoWindow> pianoPanel;
     String loadingPiano;                // the name of the plugin being loaded, or empty
     bool loadingDrawn = false;          // whether that name has been drawn yet
     int ticksToLoad = 0;
@@ -1746,7 +1861,7 @@ private:
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
                fingers { "Finger numbers" }, showHands { "Show hands" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
-    TextButton session { "Timer" }, progressButton { "My progress" };
+    TextButton session { "Timer" }, progressButton { "My progress" }, metronome { "Metronome" };
     TextButton levelButton { "Level 1 of 5" }, hintButton { "Hint (H)" };    // only shown for scales
     std::set<double> hidden, hinted;    // when hidden notes start, and those you asked to see
     std::vector<Chord> visibleChords[2];
@@ -1758,6 +1873,8 @@ private:
     Run run;
     std::vector<TimedKey> earlyKeys;    // played at the end of the countdown
     double countdownEnd = 0;            // when playing starts, or 0
+    int countInBeats = 0;               // if the metronome counts in: how many beats; then the audio side starts the song
+    double waitingSince = 0;            // when Wait for me was turned on
     double sessionEnd = 0, sessionPaused = 0;                   // when the timer ends, or the seconds left while paused; 0 if off
     double sessionPlayed = 0, sessionAccuracy = 0;              // seconds, and the sum over finished songs
     int sessionMinutes = 0, sessionRuns = 0;
@@ -1804,6 +1921,7 @@ public:
         window = std::make_unique<Window> (getApplicationName());
         window->getContentComponent()->grabKeyboardFocus();
         if (! commandLine.startsWith ("--")) static_cast<MainComponent*> (window->getContentComponent())->reopenPiano();
+        if (commandLine.startsWith ("--test")) static_cast<MainComponent*> (window->getContentComponent())->tryPiano();
         if (commandLine.startsWith ("--check "))
         {
             static_cast<MainComponent*> (window->getContentComponent())->check (File (commandLine.substring (8).unquoted()));

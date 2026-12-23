@@ -2,9 +2,11 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Song.h"
+#include "Pianos.h"
+#include "Limiter.h"
 #include <atomic>
 
-// A plain placeholder piano until real samples are added.
+// A plain tone, heard only if the built-in pianos have not loaded.
 struct SimpleSound : juce::SynthesiserSound
 {
     bool appliesToNote (int) override    { return true; }
@@ -55,6 +57,8 @@ public:
     std::atomic<int> lastPlayed { 0 }, lastSent { 0 };      // your latest key press, before and after that
     std::atomic<bool> pedalDown { false }, pedalUsed { false };     // your own pedal: now, and ever
     std::atomic<int> mutedHands { 0 };          // bit 0 right, bit 1 left
+    std::atomic<bool> click { false };          // a metronome while the song plays
+    std::atomic<bool> clickAlone { false };     // the same while it stands still, for Wait for me
     juce::MidiKeyboardState keyboard;
 
     // keys pressed and released, handed to the UI thread
@@ -117,6 +121,20 @@ public:
         loopEnd = end;
     }
 
+    // Clicks for this many beats and then plays, exactly in time.
+    void startAfter (double beats)
+    {
+        const juce::ScopedLock sl (lock);
+        countIn = juce::jmax (0.0, beats);
+        if (countIn == 0) playing = true;
+    }
+    void cancelCountIn()
+    {
+        const juce::ScopedLock sl (lock);
+        countIn = 0;
+    }
+    double getCountIn() const    { return countIn; }        // beats left
+
     bool isLooping() const       { return loopEnd > loopStart; }
     double getLoopStart() const  { return loopStart; }
     double getLoopEnd() const    { return loopEnd; }
@@ -126,6 +144,7 @@ public:
     {
         const juce::ScopedLock sl (lock);
         loopStart = loopEnd = 0;
+        this->countIn = 0;
         playFrom = from - 0.02;
         playTo = to - 0.02;
         metronome = true;
@@ -152,10 +171,23 @@ public:
         if (next != nullptr && rate > 0) next->prepareToPlay (rate, block);
         const juce::ScopedLock sl (lock);
         plugin.swap (next);
+        if (plugin != nullptr) piano.clear();           // frees the recordings
         flush = true;
     }
 
     juce::AudioPluginInstance* getPlugin() { return plugin.get(); }
+
+    // Plays one of the built-in pianos instead of a plugin.
+    void setPiano (std::shared_ptr<const PianoSamples> samples, const PianoStyle& style)
+    {
+        std::unique_ptr<juce::AudioPluginInstance> old;         // deleted after the lock is let go
+        const juce::ScopedLock sl (lock);
+        plugin.swap (old);
+        piano.use (std::move (samples), style);
+        flush = true;
+    }
+    void setReverb (float amount) { piano.setReverb (amount); }
+    bool hasPiano() const { return piano.isReady(); }
 
     void prepareToPlay (int samples, double sampleRate) override
     {
@@ -163,6 +195,8 @@ public:
         rate = sampleRate;
         block = samples;
         synth.setCurrentPlaybackSampleRate (rate);
+        piano.prepare (rate);
+        limiter.prepare (rate);
         collector.reset (rate);
         if (plugin != nullptr) plugin->prepareToPlay (rate, block);
     }
@@ -202,10 +236,32 @@ public:
         for (int p = 0; p < 128; ++p)
             if ((songSounding[p] & mutedHands) != 0) stopSongNote (p, 0);
 
+        const double beatsPerSample = song.bpmAt (position) * speed / 60.0 / rate;
+        double startAt = 0;                              // when the song starts partway through this block
+        if (countIn > 0 && ! playing)
+        {
+            const double left = countIn - beatsPerSample * info.numSamples;
+            addClicks (position - countIn, position - juce::jmax (0.0, left), beatsPerSample, 0, info.numSamples);
+            if (left <= 0)
+            {
+                startAt = countIn / beatsPerSample;
+                playing = true;
+            }
+            countIn = juce::jmax (0.0, left);
+        }
+        else if (clickAlone && ! playing)
+        {
+            // always the plain click, as there is no bar to be in
+            const double step = song.pulse(), to = alone + beatsPerSample * info.numSamples;
+            if (alone == 0 || to >= step) clicks[numClicks++] = { juce::jlimit (0, info.numSamples - 1, (int) (alone == 0 ? 0 : (step - alone) / beatsPerSample)), false };
+            alone = std::fmod (to, step);
+        }
+        if (! clickAlone) alone = 0;
+
         if (playing)
         {
-            const double perSample = song.bpmAt (position) * speed / 60.0 / rate;
-            double pos = position, at = 0;               // at: how far into this block, in samples
+            const double perSample = beatsPerSample;
+            double pos = position, at = startAt;         // at: how far into this block, in samples
             bool wraps = true;
             while (wraps && at < info.numSamples)
             {
@@ -236,7 +292,8 @@ public:
         {
             juce::AudioBuffer<float> view (info.buffer->getArrayOfWritePointers(), info.buffer->getNumChannels(),
                                            info.startSample, info.numSamples);
-            synth.renderNextBlock (view, midi, 0, info.numSamples);
+            if (piano.isReady()) piano.render (view, midi, info.numSamples);
+            else synth.renderNextBlock (view, midi, 0, info.numSamples);
         }
 
         // glide to the new volume so moving the slider does not click
@@ -244,6 +301,7 @@ public:
         info.buffer->applyGainRamp (info.startSample, info.numSamples, lastGain, gain);
         lastGain = gain;
         playClicks (info, juce::jmin (1.0f, gain));
+        limiter.process (*info.buffer, info.startSample, info.numSamples);
     }
 
 private:
@@ -252,9 +310,7 @@ private:
     void playNotes (juce::MidiBuffer& midi, double from, double to, double perSample, double at, int numSamples, Stop& stopSongNote)
     {
         auto offset = [&] (double beat) { return juce::jlimit (0, numSamples - 1, (int) (at + (beat - from) / perSample)); };
-        if (metronome)
-            for (double step = song.pulse(), b = std::ceil (from / step) * step; b < to && b < playTo && numClicks < 16; b += step)
-                clicks[numClicks++] = { offset (b), std::fmod (b, song.beatsPerBar) == 0 };
+        if (metronome || click) addClicks (from, juce::jmin (to, playTo, metronome ? 1e9 : song.length), perSample, at, numSamples);
         for (auto& n : song.notes)
         {
             if (mutedHands & (1 << n.hand)) continue;
@@ -266,6 +322,13 @@ private:
                 songSounding[n.pitch] = 1 << n.hand;
             }
         }
+    }
+
+    // the beats between two places in the song. at: where the first place is in this block, in samples
+    void addClicks (double from, double to, double perSample, double at, int numSamples)
+    {
+        for (double step = song.pulse(), b = std::ceil (from / step) * step; b < to && numClicks < 16; b += step)
+            clicks[numClicks++] = { juce::jlimit (0, numSamples - 1, (int) (at + (b - from) / perSample)), std::fmod (b, song.beatsPerBar) == 0 };
     }
 
     // metronome: a short beep on each beat, higher on the first beat of a bar
@@ -293,9 +356,13 @@ private:
     double clickPhase = 0, clickStep = 0, clickLevel = 0;
     bool metronome = false;                     // these three are guarded by lock
     double playFrom = -1e9, playTo = 1e9;
+    std::atomic<double> countIn { 0 };          // beats until the song starts, or 0; changed with lock held
+    double alone = 0;                           // beats since the last click of clickAlone. Audio thread only
     double clockTime = 0, clockBeat = 0, clockRate = 0;     // the block now being made; guarded by inputLock
 
     juce::Synthesiser synth;
+    BuiltInPiano piano;
+    Limiter limiter;
     juce::MidiMessageCollector collector;
     std::unique_ptr<juce::AudioPluginInstance> plugin;
     juce::AudioBuffer<float> scratch;

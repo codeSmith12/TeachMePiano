@@ -20,7 +20,7 @@ Builds and runs on Windows (Visual Studio 2026, CMake). The owner has used Wait 
 MIDI keyboard and loaded VST3 plugins. ASIO and reopening a real plugin with its saved settings
 are unconfirmed. Hand splitting matches the JavaScript version (92.6% on one song).
 Done: MIDI open, falling notes, hand auto-split and click-to-switch, play/speed, hand select,
-mute my part, arrow-key note stepping, Wait for me, built-in placeholder tone, VST3/AU load
+mute my part, arrow-key note stepping, Wait for me, built-in pianos, VST3/AU load
 from a list of installed plugins, volume (0 to 400%), song library window, saved plugin settings,
 last piano and volume reopened at start, section buttons, section and 2-bar looping,
 memory test and timed test (grading matches the device on 600 random performances each, except that
@@ -29,6 +29,7 @@ Progress for each song (Source/Progress.h): each whole playthrough with Play, Wa
 only compared with ones of the same kind and hands that were at least as fast. Practice time counts while keys are being played.
 With both hands, each gets its own score; a wrong key goes to the hand with the nearest written note (handOfWrongKey).
 Switched hands are saved there too, by start and pitch (HandFix), and put back when the song is opened.
+Metronome while practicing (Engine::click), with a count-in that the audio side ends exactly in time.
 3 second countdown before Play, result card with fireworks at the end, practice session timer that never interrupts playing.
 Finger numbers and hands overlay, each with a switch. The device still has its own, older fingering method.
 
@@ -45,6 +46,11 @@ partway through is not supported: the last one is used for the whole song.
 
 Scales (Source/Scales.h): made as songs, progress kept under "scale:" names. Fingers are the usual textbook ones, set as printed.
 Melodic minor is left out: its fingers differ going up and coming down.
+
+Built-in pianos (Source/Pianos.h): Bright grand, Dark grand and Soft felt are one set of recordings (Salamander Grand Piano V3, CC BY 3.0:
+keep the credit in Piano/CREDITS.md, README and the piano panel) with different filters, velocity layers and reverb. 8 MB in the app, 146 MB
+of memory while used, freed when a plugin loads. Always measure at full velocity too: the owner plays loud (62 to 127) and heard crackling
+when only 0.7 was measured. Source/Limiter.h is last in the chain, after the volume, for plugins too. Voiced by measuring only: adjust PianoStyle::all() to the owner's ears.
 
 Learning by heart (Source/Fading.h): scales only, as a first try before songs. Notes fade in five levels, changed automatically with
 a manual override. Hints only when asked for, never by themselves (owner's choice). A hidden note must not be given away by
@@ -64,7 +70,6 @@ Nothing from the original list. The device also has zoom, octave shift, a hit/mi
 playing, choosing which track is which hand (not wanted in the app), and hiding a hand; the app does not.
 
 ## Also not built
-Real piano samples,
 plugin target.
 
 ## Behaviour the owner asked for
