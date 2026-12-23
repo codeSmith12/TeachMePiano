@@ -32,6 +32,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   song. Space finishes, Escape leaves.
 - Timed test: counts in, then plays the song with your part silent and a metronome. Grades the notes
   and how early or late they were (within 0.12 s is on time). Uses the current speed.
+- Finger numbers: a suggested finger on each note, 1 is the thumb. An estimate, not a rule.
+- Show hands: draws the hand you are practicing over the keyboard. Both switches are remembered.
 - Mute my part: silences the hand you are practicing during playback.
 - Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
 - Song library: the built-in song plus your own MIDI files. Add songs copies files into
@@ -45,6 +47,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 ## Layout
 
 - Source/Song.h    MIDI loading, sections, hand splitting (no UI, reusable)
+- Source/Fingering.h which finger plays each note (no UI, reusable)
+- Source/HandOverlay.h draws the hands
 - Source/Engine.h  timing, playback, built-in placeholder sound, plugin audio
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder
@@ -55,7 +59,6 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 ## Not done yet
 
-Finger numbers and hands,
 saving your hand corrections, real piano samples,
 plugin (VST3/AU) version.
 

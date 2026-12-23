@@ -23,9 +23,11 @@ from a list of installed plugins, volume (0 to 400%), song library window, saved
 last piano and volume reopened at start, section buttons, section and 2-bar looping,
 memory test and timed test (grading matches the device on 600 random performances each, except that
 notes hit just before stopping a timed test count in the total). Key times allow for output latency.
+Finger numbers and hands overlay, each with a switch (fingering matches the device on 500 random pieces).
 
 ## Still to port from max-device/falling_notes.js
-Estimated fingering and hand overlay.
+Nothing from the original list. The device also has zoom, octave shift, a hit/miss score while
+playing, choosing which track is which hand, and hiding a hand; the app does not.
 
 ## Also not built
 More built-in songs (only Ode to Joy so far), saving hand corrections, real piano samples,

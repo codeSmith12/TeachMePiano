@@ -3,8 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <algorithm>
 #include <vector>
-
-struct Note { int pitch; double start, length; int hand; };   // times in beats; hand 0 = right
+#include "Fingering.h"
 
 struct Section { double start; juce::String name; };
 
@@ -78,6 +77,7 @@ struct Song
 {
     std::vector<Note> notes;
     std::vector<Section> sections;
+    std::vector<Chord> chords[2];                // for each hand, set by updateFingering
     juce::String name;
     double bpm = 100, length = 0;
     int beatsPerBar = 4;
@@ -148,8 +148,15 @@ struct Song
 
         for (auto& n : s.notes) s.length = juce::jmax (s.length, n.start + n.length);
         s.prepareSections();
+        s.updateFingering();
         *this = std::move (s);
         return true;
+    }
+
+    // call again after changing which hand plays a note
+    void updateFingering()
+    {
+        for (int h = 0; h < 2; ++h) chords[h] = fingerHand (notes, h);
     }
 
     double lengthInBars() const { return std::ceil (length / beatsPerBar - 0.001); }

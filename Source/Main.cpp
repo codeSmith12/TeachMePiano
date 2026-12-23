@@ -4,19 +4,19 @@
 #include "Plugins.h"
 #include "Library.h"
 #include "SongTest.h"
+#include "HandOverlay.h"
 #include <set>
 
 using namespace juce;
 
 static const Colour handColour[2] { Colour (0xff5cb8ff), Colour (0xffff8cd8) };
-static bool isBlack (int p) { const int c = p % 12; return c == 1 || c == 3 || c == 6 || c == 8 || c == 10; }
 
 class MainComponent : public Component, private Timer
 {
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed })
+        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -30,6 +30,8 @@ public:
         loopBars.onClick    = [this] { setLoop (loopMode == LoopMode::twoBars ? LoopMode::off : LoopMode::twoBars); };
         memory.onClick   = [this] { startTest (false); };
         timed.onClick    = [this] { startTest (true); };
+        fingers.onClick   = [this] { settingsFile.setValue ("fingers", ! settingsFile.getBoolValue ("fingers", true)); refresh(); };
+        showHands.onClick = [this] { settingsFile.setValue ("hands", ! settingsFile.getBoolValue ("hands", true)); refresh(); };
         both.onClick     = [this] { choose (3); };
         left.onClick     = [this] { choose (2); };
         right.onClick    = [this] { choose (1); };
@@ -137,6 +139,9 @@ public:
         place (memory, 105);
         place (timed, 95);
         x += 10;
+        place (fingers, 115);
+        place (showHands, 95);
+        x += 10;
         for (auto* b : sectionButtons) place (*b, jlimit (50, 200, b->getButtonText().length() * 8 + 24));
         stripBottom = y + 30;
         if (test != nullptr) test->setBounds (getLocalBounds());
@@ -173,22 +178,23 @@ public:
             g.drawText ("Wrong keys: " + String (wrong), info, Justification::centredRight);
 
         area.setTop ((float) stripBottom);
+        if (showHands.getToggleState()) area.removeFromBottom (HandOverlay::space);
         const auto keys = area.removeFromBottom (jlimit (70.0f, 140.0f, area.getHeight() * 0.2f));
         int lo = 127, hi = 0;
         for (auto& n : song.notes) { lo = jmin (lo, n.pitch); hi = jmax (hi, n.pitch); }
         lo = jmax (21, lo - 2);
         hi = jmin (108, hi + 2);
-        while (isBlack (lo)) --lo;
-        while (isBlack (hi)) ++hi;
+        while (isBlackKey (lo)) --lo;
+        while (isBlackKey (hi)) ++hi;
 
         int whites = 0;
-        for (int p = lo; p <= hi; ++p) if (! isBlack (p)) ++whites;
+        for (int p = lo; p <= hi; ++p) if (! isBlackKey (p)) ++whites;
         const float w = keys.getWidth() / (float) whites;
         Rectangle<float> key[128];
         float x = 0;
         for (int p = lo; p <= hi; ++p)
         {
-            if (isBlack (p)) key[p] = { x - w * 0.3f, keys.getY(), w * 0.6f, keys.getHeight() * 0.62f };
+            if (isBlackKey (p)) key[p] = { x - w * 0.3f, keys.getY(), w * 0.6f, keys.getHeight() * 0.62f };
             else           { key[p] = { x, keys.getY(), w, keys.getHeight() }; x += w; }
         }
 
@@ -210,14 +216,17 @@ public:
             Rectangle<float> r (key[n.pitch].getX() + 1, jmax (area.getY(), yFor (n.start + n.length)), key[n.pitch].getWidth() - 2, 0);
             r.setBottom (jmin (keys.getY(), yFor (n.start)) - 2);
             if (r.getHeight() < 2) r.setHeight (2);
-            const auto colour = handColour[n.hand].darker (isBlack (n.pitch) ? 0.4f : 0.0f);
+            const auto colour = handColour[n.hand].darker (isBlackKey (n.pitch) ? 0.4f : 0.0f);
             g.setColour (colour);
             g.fillRoundedRectangle (r, 3.0f);
             shown.push_back ({ r, i });
             if (r.getHeight() > 14)
             {
                 g.setColour (Colour (0xff101014));
-                g.drawText (MidiMessage::getMidiNoteName (n.pitch, true, false, 4), r.withTrimmedTop (r.getHeight() - 16), Justification::centred);
+                const auto name = MidiMessage::getMidiNoteName (n.pitch, true, false, 4);
+                const auto label = ! fingers.getToggleState() || n.finger == 0 ? name
+                                 : r.getWidth() > 30 ? name + "  " + String (n.finger) : String (n.finger);
+                g.drawText (label, r.withTrimmedTop (r.getHeight() - 16), Justification::centred);
             }
             if (n.start <= now + 0.001) lit[n.pitch] = colour;
         }
@@ -228,7 +237,7 @@ public:
         for (int black = 0; black < 2; ++black)
             for (int p = lo; p <= hi; ++p)
             {
-                if (isBlack (p) != (black == 1)) continue;
+                if (isBlackKey (p) != (black == 1)) continue;
                 g.setColour (lit[p] != Colour() ? lit[p] : black ? Colour (0xff0d0d10) : Colour (0xfff0f0ea));
                 g.fillRect (key[p].reduced (0.5f, 0));
                 if (p % 12 == 0)
@@ -239,6 +248,10 @@ public:
             }
         g.setColour (Colour (0xffffcc4d));
         g.fillRect (0.0f, keys.getY() - 2, keys.getWidth(), 2.0f);
+
+        if (showHands.getToggleState())
+            for (int h = 0; h < 2; ++h)
+                if (hands & (1 << h)) HandOverlay { keys, key, w }.draw (g, song, h, now, handColour[h]);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -248,9 +261,12 @@ public:
         for (auto it = shown.rbegin(); it != shown.rend(); ++it)
             if (it->first.contains (e.position))
             {
-                const ScopedLock sl (engine.lock);
-                auto& n = engine.song.notes[it->second];
-                n.hand = 1 - n.hand;
+                {
+                    const ScopedLock sl (engine.lock);
+                    auto& n = engine.song.notes[it->second];
+                    n.hand = 1 - n.hand;
+                }
+                engine.song.updateFingering();      // the audio side never reads this
                 engine.silence();
                 repaint();
                 return;
@@ -516,6 +532,8 @@ private:
         mute.setToggleState (muteMine, dontSendNotification);
         loopSection.setToggleState (loopMode == LoopMode::section, dontSendNotification);
         loopBars.setToggleState (loopMode == LoopMode::twoBars, dontSendNotification);
+        fingers.setToggleState (settingsFile.getBoolValue ("fingers", true), dontSendNotification);
+        showHands.setToggleState (settingsFile.getBoolValue ("hands", true), dontSendNotification);
         showCurrentSection();
         pianoWindow.setEnabled (engine.getPlugin() != nullptr);
         repaint();
@@ -722,7 +740,8 @@ private:
     TextButton open { "Open song" }, library { "Song library" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
-               loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" };
+               loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
+               fingers { "Finger numbers" }, showHands { "Show hands" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     bool partSilent = false;            // during a timed test
     OwnedArray<TextButton> sectionButtons;
