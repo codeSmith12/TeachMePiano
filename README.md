@@ -54,6 +54,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 - Source/Song.h    MIDI loading, sections, hand splitting (no UI, reusable)
 - Source/Fingering.h which finger plays each note (no UI, reusable)
+- Source/FingerWeights.h what was learned about fingering from printed scores (made by fingering/learn.cpp)
 - Source/HandOverlay.h draws the hands
 - Source/Theme.h   the colour themes; add your own to the list
 - Source/Effects.h glow, sparks and smoke
@@ -64,6 +65,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Songs/make_songs.ps1 the beginner arrangements as text; run it to write the MIDI files
 - Songs/convert_classics.pl makes the other built-in songs from Mutopia Project files
 - Songs/fingerings.txt fingers printed in the scores of some built-in songs; the app estimates the others
+- fingering/ learns the finger choices from printed scores
 - Songs/CREDITS.md where each built-in song comes from
 - Source/Grading.h marks the memory and timed tests (no UI, reusable)
 - Source/SongTest.h the screen for both tests

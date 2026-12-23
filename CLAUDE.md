@@ -23,9 +23,7 @@ from a list of installed plugins, volume (0 to 400%), song library window, saved
 last piano and volume reopened at start, section buttons, section and 2-bar looping,
 memory test and timed test (grading matches the device on 600 random performances each, except that
 notes hit just before stopping a timed test count in the total). Key times allow for output latency.
-Finger numbers and hands overlay, each with a switch (fingering started as the device's
-method, then was changed to keep the hand still: 95% of notes match the usual fingering on tunes it was
-not tuned on, against 74% for the device. The device still has the old method.)
+Finger numbers and hands overlay, each with a switch. The device still has its own, older fingering method.
 
 Velocity range slider for the player's own keys (softest and hardest, spread evenly between).
 The song's sustain pedal (controller 64) lengthens the song's own notes (Note::ring), so that it does not
@@ -39,9 +37,12 @@ Songs can change tempo (Song::bpmAt) and have bars that are not whole beats (3/8
 partway through is not supported: the last one is used for the whole song.
 
 Fingering: 11 built-in songs carry the fingers printed in their scores (Songs/fingerings.txt, 3,849 of them, stored as
-"finger pitch number" text events). fingerHand keeps those and estimates the rest. Against all 4,672 printed fingers
-it matched 57.5% by itself (52.6% before the fast-passage costs). Tuning all the costs freely overfits: it
-raised the tuned pieces to 63-67% but not unseen ones. Remembering where each finger last was did not help.
+"finger pitch number" text events). fingerHand keeps those and estimates the rest, from hand-written costs plus
+weights learned from 10,328 printed fingers in 69 public domain scores (fingering/README.md). On 23 more pieces, kept out
+of the learning, it matches 60.2% (52.9% with the costs alone; two pianists agree on about 71%). Better on 21 of the 23, but worse on
+most of Hanon's exercises. Those 23 have now been looked at, so a new version needs fresh ones for a fair test.
+Always check simple tunes too: learning from scores alone dropped them from 97% to 83%, fixed with textbook examples.
+Learned weights must not outweigh reach: chords wider than the fingers can stretch have a firm extra cost.
 Trained models: the PIG dataset is for nonprofit academic use only, so do not use models trained on it.
 
 ## Still to port from max-device/falling_notes.js
