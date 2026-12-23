@@ -40,7 +40,8 @@ public:
 
     void resized() override
     {
-        const int width = 130, gap = 10, n = buttons.size();
+        const int gap = 10, n = buttons.size();
+        const int width = n > 0 ? juce::jmin (130, (getWidth() - 40 - (n - 1) * gap) / n) : 130;
         int x = (getWidth() - n * width - (n - 1) * gap) / 2;
         for (auto* b : buttons) { b->setBounds (x, getHeight() - 48, width, 32); x += width + gap; }
     }
@@ -94,39 +95,64 @@ class ProgressPanel : public juce::Component
 {
 public:
     std::function<void()> onClose;
+    std::function<void (int hands)> onDrill;
 
-    ProgressPanel (const juce::String& songName, SongProgress p, const Theme* const& t) : name (songName), progress (std::move (p)), theme (t)
+    ProgressPanel (const juce::String& songName, SongProgress p, const Theme* const& t, std::vector<SongProgress> others = {})
+        : currentId (p.id), name (songName), progress (std::move (p)), theme (t)
     {
         setOpaque (true);
         addAndMakeVisible (close);
         close.setWantsKeyboardFocus (false);
         close.onClick = [this] { if (onClose) onClose(); };
+        addAndMakeVisible (drill);
+        drill.setWantsKeyboardFocus (false);
+        drill.onClick = [this] { if (onDrill) onDrill (shown.empty() ? 0 : shown.back()->hands); };
 
-        // one choice for each kind of practice and hands that has scores; the latest is shown first
-        std::map<int, int> count;
-        for (auto& r : progress.runs) ++count[idOf (r)];
-        for (auto [id, n] : count)
+        // Build list of songs: current song first, then other saved songs (most recently played first).
+        songs.push_back (progress);
+        std::vector<SongProgress> rest;
+        for (auto& o : others)
+            if (o.id.isNotEmpty() && o.id != currentId && (! o.runs.empty() || o.seconds > 0))
+                rest.push_back (std::move (o));
+        std::sort (rest.begin(), rest.end(), [] (const SongProgress& a, const SongProgress& b)
         {
-            Performance p2;
-            p2.kind = (Performance::Kind) (id / 4);
-            p2.hands = id % 4;
-            choice.addItem (p2.kindName() + ", " + p2.handsName() + " (" + juce::String (n) + ")", id);
+            const juce::int64 ta = a.runs.empty() ? 0 : a.runs.back().when;
+            const juce::int64 tb = b.runs.empty() ? 0 : b.runs.back().when;
+            if (ta != tb) return ta > tb;
+            return a.seconds > b.seconds;
+        });
+        for (auto& o : rest) songs.push_back (std::move (o));
+
+        songChoice.setWantsKeyboardFocus (false);
+        songChoice.setColour (juce::ComboBox::backgroundColourId, theme->button);
+        for (int i = 0; i < (int) songs.size(); ++i)
+        {
+            const auto label = i == 0 ? songName : ProgressStore::displayName (songs[(size_t) i].id);
+            songChoice.addItem (label, i + 1);
         }
+        songChoice.onChange = [this] { selectSong (songChoice.getSelectedId() - 1); };
+        if (songs.size() > 1)
+        {
+            addAndMakeVisible (songChoice);
+            songChoice.setSelectedId (1, juce::dontSendNotification);
+        }
+
         choice.setWantsKeyboardFocus (false);
         choice.setColour (juce::ComboBox::backgroundColourId, theme->button);
         choice.onChange = [this] { select (choice.getSelectedId()); };
-        if (! progress.runs.empty())
-        {
-            addAndMakeVisible (choice);
-            choice.setSelectedId (idOf (progress.runs.back()), juce::dontSendNotification);
-            select (idOf (progress.runs.back()));
-        }
+        selectSong (0);
     }
 
     void resized() override
     {
         close.setBounds (getWidth() - 160, 24, 130, 30);
-        choice.setBounds (30, 72, 300, 28);
+        drill.setBounds (getWidth() - 350, 24, 180, 30);
+        if (songChoice.isVisible())
+        {
+            songChoice.setBounds (30, 72, 320, 28);
+            choice.setBounds (362, 72, 280, 28);
+        }
+        else choice.setBounds (30, 72, 300, 28);
     }
 
     void mouseMove (const juce::MouseEvent& e) override
@@ -190,6 +216,36 @@ public:
 
 private:
     static int idOf (const Performance& r) { return (int) r.kind * 4 + r.hands; }
+
+    void selectSong (int index)
+    {
+        if (index < 0 || index >= (int) songs.size()) return;
+        progress = songs[(size_t) index];
+        name = index == 0 ? songChoice.getItemText (0) : ProgressStore::displayName (progress.id);
+        drill.setEnabled (progress.id == currentId);
+        choice.clear (juce::dontSendNotification);
+        shown.clear();
+        recentRuns.clear();
+        hovered = -1;
+
+        std::map<int, int> count;
+        for (auto& r : progress.runs) ++count[idOf (r)];
+        for (auto [id, n] : count)
+        {
+            Performance p2;
+            p2.kind = (Performance::Kind) (id / 4);
+            p2.hands = id % 4;
+            choice.addItem (p2.kindName() + ", " + p2.handsName() + " (" + juce::String (n) + ")", id);
+        }
+        choice.setVisible (! progress.runs.empty());
+        if (! progress.runs.empty())
+        {
+            addAndMakeVisible (choice);
+            choice.setSelectedId (idOf (progress.runs.back()), juce::dontSendNotification);
+            select (idOf (progress.runs.back()));
+        }
+        else repaint();
+    }
 
     void select (int id)
     {
@@ -315,12 +371,14 @@ private:
         }
     }
 
-    juce::String name;
+    juce::String currentId, name;
     SongProgress progress;
+    std::vector<SongProgress> songs;
     const Theme* const& theme;
     std::vector<const Performance*> shown, recentRuns;      // of the chosen kind, oldest first; the second is what the chart shows
     juce::Rectangle<float> plot;
     int hovered = -1;
-    juce::ComboBox choice;
+    juce::ComboBox songChoice, choice;
+    juce::TextButton drill { "Practice trouble spots" };
     juce::TextButton close { "Back to practice" };
 };

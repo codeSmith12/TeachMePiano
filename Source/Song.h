@@ -142,8 +142,13 @@ struct Song
                 else if (m.isSustainPedalOn() || m.isSustainPedalOff())
                     pedalMoves[m.getChannel()].push_back ({ beat, m.isSustainPedalOn() });
                 else if (m.isNoteOn() && m.getChannel() != 10 && e->noteOffObject != nullptr)   // 10 = drums
-                    part.push_back ({ m.getNoteNumber(), beat,
-                                      e->noteOffObject->message.getTimeStamp() / ticks - beat, 0, 0, m.getChannel() });
+                {
+                    Note n { m.getNoteNumber(), beat,
+                             e->noteOffObject->message.getTimeStamp() / ticks - beat, 0, 0, m.getChannel() };
+                    const float v = m.getFloatVelocity();
+                    if (v > 0.0f) n.velocity = v;
+                    part.push_back (n);
+                }
             }
             // both lists are in order of time
             size_t from = 0;

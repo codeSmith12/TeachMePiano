@@ -1,0 +1,63 @@
+#define NOGDI
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef small
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <set>
+#include <map>
+#include <cstdio>
+#define private public
+#undef START_JUCE_APPLICATION
+#define START_JUCE_APPLICATION(x)
+#include "Main.cpp"
+#undef private
+struct Probe : MainComponent { int frames = 0; double spent = 0, worst = 0;
+  void paint (Graphics& g) override { auto t = Time::getMillisecondCounterHiRes(); MainComponent::paint (g); t = Time::getMillisecondCounterHiRes() - t; ++frames; spent += t; worst = jmax (worst, t); } };
+int main()
+{
+    ScopedJuceInitialiser_GUI gui;
+    const File out (File::getSpecialLocation (File::tempDirectory).getChildFile ("FallingNotesTestOut")); out.createDirectory();
+    Probe m; m.devices.removeMidiInputDeviceCallback ({}, &m.engine); m.settingsFile.setValue ("volume", 100); m.engine.volume = 0;
+    MemoryInputStream in (BinaryData::AmazingGrace_mid, BinaryData::AmazingGrace_midSize, false); m.engine.song.load (in, "Amazing Grace"); m.makeSectionButtons();
+    m.showHands.setToggleState (false, dontSendNotification);
+    m.addToDesktop (ComponentPeer::windowIsTemporary); m.setTopLeftPosition (40, 40); m.setVisible (true);
+    auto loop = [] (int ms) { const auto end = GetTickCount64() + ms; MSG g; while (GetTickCount64() < end) { while (GetTickCount64() < end && PeekMessageW (&g, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage (&g); DispatchMessageW (&g); } MsgWaitForMultipleObjects (0, nullptr, FALSE, 1, QS_ALLINPUT); } };
+    auto shot = [&] (const String& n) { auto i = m.createComponentSnapshot (m.getLocalBounds()); File f = out.getChildFile (n); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (i, o); };
+ int bad = 0; auto ok = [&] (const char* n, bool b) { bad += ! b; std::printf ("%s  %s\n", b ? "PASS" : "FAIL", n); std::fflush (stdout); };
+ const File folder = m.settingsFile.getFile().getSiblingFile ("progress"); std::printf ("%s\n", folder.getFullPathName().toRawUTF8()); if (! folder.getFullPathName().contains ("Falling Notes Test")) return 9; folder.deleteRecursively();
+ m.settingsFile.setValue ("startMode", "countdown"); m.settingsFile.setValue ("hands", true); m.settingsFile.setValue ("particles", true); m.showHands.setToggleState (true, dontSendNotification);
+ { ProgressStore st (folder); SongProgress s = st.load ("a/b:c?"); Performance p; p.total = 10; p.correct = 8; p.wrong = 1; p.bars = { 2, 5 }; p.hand[1] = { 6, 4, 1 }; p.when = 123456789012345; ok ("first run", s.compare (p).startsWith ("Your first full run")); s.runs.push_back (p); s.seconds = 77; ok ("same again", s.compare (p).startsWith ("The same")); auto q = p; q.correct = 9; ok ("new best", s.compare (q).startsWith ("New best")); q.speed = 1.2; ok ("faster is a new category", s.compare (q).startsWith ("Your first time at this speed")); q.speed = 0.5; ok ("slower compares with faster runs", s.compare (q).startsWith ("New best")); q = p; q.correct = 5; ok ("worse", s.compare (q).startsWith ("Last time was"));
+   ok ("saves", st.save (s)); auto b = st.load ("a/b:c?"); ok ("reads back", b.seconds == 77 && b.runs.size() == 1 && b.runs[0].when == p.when && b.runs[0].bars == p.bars && b.runs[0].hand[1].correct == 4 && b.runs[0].hand[1].total == 6 && b.runs[0].percent() == p.percent()); st.fileFor ("a/b:c?").replaceWithText ("{ broken"); ok ("damaged file is set aside", st.load ("a/b:c?").runs.empty() && ! st.fileFor ("a/b:c?").exists() && folder.getNumberOfChildFiles (File::findFiles, "*.damaged") == 1); }
+ { std::vector<Note> w; for (int i = 0; i < 4; ++i) { w.push_back ({ 72 + i, (double) i, 1, 0 }); w.push_back ({ 48 + i, (double) i, 1, 1 }); } std::vector<TimedKey> k { { 72, 0 }, { 48, 0 }, { 73, 1 }, { 74, 2 }, { 50, 2 }, { 75, 3 }, { 47, 1 }, { 45, 3 }, { 80, 2.5 } }; auto r = gradeTimed (w, k, [] (double) { return 500.0; }, 1e9, 4); ok ("timed: each hand", r.hand[0].correct == 4 && r.hand[0].wrong == 1 && r.hand[0].total == 4 && r.hand[1].correct == 2 && r.hand[1].wrong == 2 && r.hand[1].total == 4 && r.hand[0].percent() == 80 && r.hand[1].percent() == 33);
+   auto q = gradeMemory (w, { 48, 72, 73, 47, 74, 50, 75, 51 }, 4); ok ("memory: each hand", q.hand[0].correct == 4 && q.hand[0].wrong == 0 && q.hand[1].correct == 3 && q.hand[1].total == 4 && q.hand[1].wrong == 1); }
+ { std::vector<Note> w; for (int i = 0; i < 6; ++i) w.push_back ({ 60 + i, (double) i, 1, 0 }); std::vector<TimedKey> k { { 60, 0 }, { 61, 1 }, { 99, 1.5 }, { 62, 2 }, { 63, 3 }, { 64, 4 } }; ok ("streak", gradeTimed (w, k, [] (double) { return 500.0; }, 1e9, 4).streak == 3); }
+ auto openIt = [&] (const char* n) { for (auto& s : builtInSongs()) if (String (n) == s.name) { MemoryInputStream i (s.data, (size_t) s.size, false); Song x; x.load (i, s.name); m.useSong (std::move (x), String (SongLibrary::builtIn) + s.name); } };
+ openIt ("Hot Cross Buns"); loop (300);
+ auto midi = [&] (int p, bool on) { auto x = on ? MidiMessage::noteOn (1, p, 0.7f) : MidiMessage::noteOff (1, p); x.setTimeStamp (Time::getMillisecondCounterHiRes() * 0.001); m.engine.handleIncomingMidiMessage (nullptr, x); };
+ m.togglePlay(); loop (900); ok ("countdown holds the song", m.isGoing() && ! m.engine.playing && m.engine.position == 0 && m.play.getButtonText() == "Stop"); shot ("st_count.png");
+ m.togglePlay(); loop (2500); ok ("play again cancels it", ! m.isGoing() && ! m.engine.playing);
+ // a real playthrough at 150%, every note on time but one left out and one wrong key added
+ m.speed.setValue (150); m.togglePlay(); const auto t0 = GetTickCount64(); while (! m.engine.playing && GetTickCount64() - t0 < 5000) loop (2); const auto waited = GetTickCount64() - t0; std::printf ("countdown took %d ms\n", (int) waited); ok ("countdown is 3 seconds", waited > 2900 && waited < 3150);
+ { const auto want = m.wantedNotes (0, 1e9); size_t next = 0; std::vector<std::pair<double, int>> off; bool extra = false; const auto t1 = GetTickCount64(); int f0 = m.frames;
+   while (m.card == nullptr && GetTickCount64() - t1 < 60000) { const double b = m.engine.heardBeat(); while (next < want.size() && want[next].start <= b) { if (next != 5) { midi (want[next].pitch, true); off.push_back ({ b + 0.3, want[next].pitch }); } ++next; } if (! extra && b > 9.5) { extra = true; midi (100, true); midi (100, false); } for (auto& o : off) if (o.first < b) { midi (o.second, false); o.first = 1e9; } loop (1); }
+   ok ("result card appears at the end", m.card != nullptr); ok ("run is saved", m.progress.runs.size() == 1); if (! m.progress.runs.empty()) { auto& r = m.progress.runs[0]; std::printf ("correct %d of %d, wrong %d, on time %d%%, typical %d ms, streak %d, %d%%\n", r.correct, r.total, r.wrong, r.timingPercent(), r.typicalMs, r.streak, r.percent()); ok ("hands add up", r.hand[0].total + r.hand[1].total == r.total && r.hand[0].correct + r.hand[1].correct == r.correct && r.hand[0].wrong + r.hand[1].wrong == r.wrong && r.hasHands()); ok ("marked right", r.total == (int) want.size() && r.correct == r.total - 1 && r.wrong == 1 && r.timingPercent() > 90 && r.speed == 1.5); } }
+ m.frames = 0; m.spent = m.worst = 0; const auto t2 = GetTickCount64(); loop (900); shot ("st_card.png"); loop (2000); std::printf ("fireworks: %.1f frames/s, paint %.2f ms avg, %.2f worst\n", m.frames * 1000.0 / (GetTickCount64() - t2), m.spent / jmax (1, m.frames), m.worst); ok ("practice time counted", m.progress.seconds > 5);
+ m.keyPressed (KeyPress (KeyPress::spaceKey)); loop (200); ok ("space plays again with a countdown", m.card == nullptr && m.countdownEnd > 0 && m.engine.position == 0); m.togglePlay();
+ auto finish = [&] { m.engine.seek (m.engine.song.length + 0.9); const auto t = GetTickCount64(); while (m.engine.playing && GetTickCount64() - t < 4000) loop (5); loop (60); };
+ m.settingsFile.setValue ("startMode", "now"); m.goTo (0); m.togglePlay(); ok ("no countdown when switched off", m.engine.playing); finish(); ok ("just listening shows nothing", m.card == nullptr && m.progress.runs.size() == 1);
+ m.goTo (8); m.togglePlay(); for (auto& n : m.wantedNotes (8, 1e9)) m.run.keys.push_back ({ n.pitch, n.start }); finish(); ok ("starting partway: card, not saved", m.card != nullptr && m.progress.runs.size() == 1);
+ m.goTo (0); ok ("moving closes the card", m.card == nullptr); m.togglePlay(); for (auto& n : m.wantedNotes (0, 1e9)) m.run.keys.push_back ({ n.pitch, n.start }); finish(); ok ("perfect run", m.progress.runs.size() == 2 && m.progress.runs[1].percent() == 100); m.closeCard();
+ m.setLoop (MainComponent::LoopMode::twoBars); m.togglePlay(); loop (100); ok ("loops are not marked", ! m.run.active); m.togglePlay(); m.setLoop (MainComponent::LoopMode::off);
+ // Wait for me
+ auto waitThrough = [&] (bool mistake) { m.goTo (0); if (! m.waiting) m.setWaiting (true); for (int i = 0; i < 500 && m.card == nullptr; ++i) { auto c = m.chord(); if (mistake && i == 2) { m.key (100, true, 0); m.key (100, false, 0); } std::set<int> ps; for (auto x : c) ps.insert (m.engine.song.notes[x].pitch); for (int p : ps) m.key (p, true, 0); for (int p : ps) m.key (p, false, 0); } };
+ waitThrough (true); ok ("wait for me: card and saved", m.card != nullptr && m.progress.runs.size() == 3 && m.progress.runs[2].kind == Performance::wait && m.progress.runs[2].wrong == 1 && m.progress.runs[2].missed() == 0); { auto& r = m.progress.runs[2]; ok ("wait for me: each hand", r.hand[0].total + r.hand[1].total == r.total && r.hand[0].correct + r.hand[1].correct == r.correct && r.hand[0].wrong == 1 && r.hand[1].wrong == 0); } loop (50); shot ("st_wait.png");
+ m.card->pressMain(); loop (100); int first = (int) m.chord().size(); std::printf ("notes in the first chord: %d\n", first); ok ("play again goes back to the start", m.card == nullptr && m.waiting && m.engine.position < 0.1 && m.run.active); m.stepNote (1); m.stepNote (1); m.stepNote (-1);
+ for (int i = 0; i < 500 && m.card == nullptr; ++i) { auto c = m.chord(); std::set<int> ps; for (auto x : c) ps.insert (m.engine.song.notes[x].pitch); for (int p : ps) m.key (p, true, 0); for (int p : ps) m.key (p, false, 0); } ok ("notes skipped with the arrows count as missed", m.progress.runs.size() == 4 && m.progress.runs[3].missed() == first); m.closeCard(); m.setWaiting (false);
+ // tests are recorded too
+ m.startTest (false); for (auto& n : m.wantedNotes (0, 1e9)) m.key (n.pitch, true, 0); m.test->finish(); ok ("memory test saved", m.progress.runs.size() == 5 && m.progress.runs[4].kind == Performance::memory && m.progress.runs[4].percent() == 100); loop (50); shot ("st_test.png"); m.endTest(); m.startTest (false); m.key (60, true, 0); m.endTest(); ok ("leaving a test saves nothing", m.progress.runs.size() == 5);
+ openIt ("Ode to Joy"); ok ("another song has its own", m.progress.runs.empty()); m.showProgress(); loop (50); shot ("st_empty.png"); m.closeProgress(); openIt ("Hot Cross Buns"); ok ("and the first comes back", m.progress.runs.size() == 5);
+ { Random r (4); m.progress.runs.clear(); auto p = Performance(); for (int i = 0; i < 14; ++i) { p.when = Time (2026, 11, 3 + i, 18, 10 + i).toMilliseconds(); p.speed = i < 6 ? 0.75 : 1; p.total = 40; p.wrong = r.nextInt (4); p.correct = jmin (40, 22 + i + r.nextInt (6)); p.onTime = p.correct * 3 / 4; p.streak = 5 + i; if (i > 8) { p.hand[0] = { 25, 14 + i - 3, 1 }; p.hand[1] = { 15, 13, 0 }; } p.bars = { 3, 7, 1 + r.nextInt (8) }; m.progress.runs.push_back (p); } m.progress.seconds = 4400; }
+ m.showProgress(); m.panel->resized(); loop (50); { auto src = Desktop::getInstance().getMainMouseSource(); m.panel->hovered = 8; } shot ("st_panel.png"); m.setSize (820, 560); loop (50); shot ("st_small.png"); m.closeProgress(); m.togglePlay(); m.togglePlay(); shot ("st_small2.png"); m.setSize (1200, 720);
+ m.startSession (20); loop (100); ok ("timer runs", m.session.getButtonText().startsWith ("20:00") || m.session.getButtonText().startsWith ("19:5")); std::printf ("timer shows %s\n", m.session.getButtonText().toRawUTF8()); m.pauseSession(); loop (50); ok ("timer pauses", m.session.getButtonText().contains ("paused")); shot ("st_timer.png"); m.pauseSession(); m.sessionPlayed = 760; m.sessionRuns = 3; m.sessionAccuracy = 2.6; m.sessionEnd = m.clock() - 1; m.lastKeyTime = m.clock(); loop (300); ok ("does not cut in just after a key", m.card == nullptr && m.session.getButtonText() == "Time's up"); m.lastKeyTime = m.clock() - 4; loop (100); ok ("then shows how it went", m.card != nullptr && m.sessionEnd == 0); loop (700); shot ("st_session.png");
+ std::printf ("%d failed\n", bad); std::fflush (stdout); folder.deleteRecursively(); TerminateProcess (GetCurrentProcess(), (UINT) bad); }

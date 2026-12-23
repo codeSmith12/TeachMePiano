@@ -15,6 +15,7 @@ struct Note         // times in beats
     int channel = 0;            // in the MIDI file
     double ring = 0;            // how long it sounds if the pedal holds it longer than the key, otherwise 0
     int printed = 0;            // the finger given in the score, or 0 if there is none
+    float velocity = 0.7f;      // 0..1 loudness from the MIDI file
 };
 
 struct Chord { double start, end; std::vector<size_t> notes; };      // notes one hand plays together

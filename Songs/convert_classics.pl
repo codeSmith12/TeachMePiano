@@ -16,7 +16,7 @@ my @songs = (
  ['BurgmullerArabesque','25EF-02',                       'Medium', 'Arabesque (Burgmuller)',                          0, 0, '0-20 4-18 20-54 22-52 54-'],
  ['PreludeInC',         'wtk1-prelude1',                 'Medium', 'Prelude in C (Bach)',                            66, 0],
  ['Gymnopedie1',        'gymnopedie_1',                  'Medium', 'Gymnopedie No. 1 (Satie)',                       72, 0, '0-117 0-93 117-'],
- ['PreludeInA',         'Chop-28-7',                     'Medium', 'Prelude in A, Op. 28 No. 7 (Chopin)',             0, 2],
+ ['PreludeInA',         'Chop-28-7',                     'Medium', 'Prelude in A, Op. 28 No. 7 (Chopin)',            80, 2],
  ['PreludeInEMinor',    'Chop-28-4',                     'Medium', 'Prelude in E minor, Op. 28 No. 4 (Chopin)',       0, 3],
  ['BurgmullerBallade',  '25EF-15',                       'Medium', 'Ballade (Burgmuller)',                          144, 0],
  ['SonatinaMinuet',     'LVB_Sonate_49no2_2',            'Medium', 'Minuet from Sonata No. 20 (Beethoven)',           0, 2],
@@ -29,7 +29,7 @@ my @songs = (
  ['PathetiqueAdagio',   'pathetique-2',                  'Hard',   'Pathetique Sonata, 2nd movement (Beethoven)',     0, 0],
  ['DebussyArabesque',   'debussy_Arabesque_1',           'Hard',   'Arabesque No. 1 (Debussy)',                     104, 0],
  ['MapleLeafRag',       'maple',                         'Hard',   'Maple Leaf Rag (Joplin)',                       100, 1.5],
- ['ClairDeLune',        'debussy_Ste_Bergamesq_Clair',   'Hard',   'Clair de Lune (Debussy)',                        64, 0],
+ ['ClairDeLune',        'debussy_Ste_Bergamesq_Clair',   'Hard',   'Clair de Lune (Debussy)',                        78, 0],
  ['PathetiqueRondo',    'pathetique-3',                  'Hard',   'Pathetique Sonata, 3rd movement (Beethoven)',   200, 2.5],
  ['ImpromptuInEFlat',   'SchubertF-D899-2-Impromptu',    'Hard',   'Impromptu in E flat, Op. 90 No. 2 (Schubert)',    0, 0, '9-'],
 

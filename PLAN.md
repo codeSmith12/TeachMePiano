@@ -11,8 +11,8 @@ Defaults marked **(proposed)** were chosen by the previous agent, not the owner.
 1. **Uncommitted work.** Run `git status`. When this was written, the built-in pianos (`Piano/`, `Source/Pianos.h`,
    `Source/PianoPanel.h`), the limiter (`Source/Limiter.h`) and the metronome (`Source/Engine.h`, `Source/Main.cpp`)
    were finished and tested but not committed. The owner had been asked and had not answered yet. Do not lose them.
-2. **Ask how the pianos sound.** They were voiced by measuring, not by ear, and the owner has not said whether the
-   limiter cured the crackling. Adjust `PianoStyle::all()` to their feedback.
+2. **Ask how the pianos sound.** They were voiced by measuring, not by ear. The limiter cured the crackling. The owner
+   found Soft felt slightly dull, so it was made clearer: ask if it is right now. Adjust `PianoStyle::all()`.
 3. **Save the tests.** They are only in a temporary folder that Windows can clear:
    `C:\Users\bsmit\AppData\Local\Temp\claude\s\938139352257\scratchpad\hold` (`*.cpp`, and one folder for each with
    `a.rsp` and `go.bat`), started by `*.sh` one level up. Propose moving them to `tests/` as CMake targets, without the
@@ -159,18 +159,43 @@ data, and uninstalls cleanly.
   cannot be confirmed. Reuse the scale tests where they apply; a thumb on a black key can be right in some arpeggios.
 - Rename the **Scales** button to **Exercises** and group the list by kind **(proposed)**.
 
-## 6. Record yourself
+## 6. Hear it back
 
-**Goal:** hear what you played, and compare it with the song.
+**Goal:** hear and see your own last playthrough. Players miss a lot while they are busy playing, such as a rushed bar or
+a left hand that drowns out the melody. This is for learning, not for making recordings: the owner has Ableton for that.
 
-- Record keys, velocities and the pedal, not audio: small, editable, and it can be played with any piano. Always keep the
-  last take automatically **(proposed)**, so nobody has to remember to press record.
-- `Engine::handleIncomingMidiMessage` sees every key, but it runs on the MIDI thread: use a fixed-size queue there, and
-  never allocate or lock for long. Store times in seconds and in beats.
-- Play back through the same sound source, with the song's part on or off. Show the take as outlines over the written
-  notes, so that early, late and wrong notes are visible.
-- Save takes on request as MIDI in `Falling Notes Songs/Recordings`. Audio export (WAV) can come later.
-- Keys played by a recording must not count as practice, scores or held keys.
+**Agreed with the owner**
+- **No record button.** People forget to press it, or tense up once they do. The app always keeps the last playthrough.
+- The result card gets a **Hear it back** button.
+- It plays through whichever piano is loaded, with your notes drawn over the written ones.
+- A **Save** button keeps a good take as a MIDI file that can be dragged into Ableton.
+
+**How it works**
+- Keep the keys, velocities and pedal, not audio. A take starts and ends with a run (`beginRun`, `finishRun`). Replace the
+  last take only when a new one finishes, so that a false start does not lose a good one **(proposed)**.
+- Works for Play and Wait for me. In Wait for me the song stands still between notes, so store real seconds as well as
+  beats, and play back in seconds. Decide how the falling notes move then: following the beats is simplest.
+- `Run::keys` has only pitch and beat for key presses. A take also needs releases, velocity, the pedal and seconds.
+  `Engine::handleIncomingMidiMessage` sees all of it, but it runs on the MIDI thread: use a fixed-size queue there, and
+  never allocate or lock for long. Keep the velocity after the player's velocity sliders, as that is what they heard.
+- Playback goes through the engine's sound source. Offer "Only me" and "With the song" **(proposed)**: hearing yourself
+  alone is the point, so that is the default. If one hand was practiced, the song can play the other.
+- Draw the take as outlines over the written notes, with early, late, missed and wrong notes easy to tell apart, and not
+  by colour alone. Use the same matching as the score (`gradeTimed`), so that the picture and the score agree.
+- Allow stopping, starting again and jumping to a bar, with the same controls as for a song.
+- Save as MIDI with the song's tempo and time signature, so that bars line up in Ableton. Name it after the song, date and
+  time, in `Falling Notes Songs/Recordings`. That folder is inside the song library, so leave it out of the library list or
+  show it under its own label.
+
+**Watch out for:** playback must not count as practice time, scores, wrong keys or held keys. If the player presses a key
+while listening, it should sound, but not be recorded or marked. Release every note when playback stops.
+
+**Later:** compare today's take with one from a month ago, which may motivate more than a score. This needs takes to be
+kept: about one a week for each song, plus the best one **(proposed)**. Audio export (WAV) can wait too.
+
+**Done when:** a take played back gives the same keys, times and velocities as were played, in both modes; the pedal
+works; the saved file opens again with the bars in the right place; a false start keeps the old take; and listening
+changes nothing in the progress file.
 
 ## 7. Play without a MIDI keyboard
 

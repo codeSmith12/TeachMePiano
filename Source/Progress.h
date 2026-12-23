@@ -58,6 +58,14 @@ inline juce::String durationText (double seconds)
 // A note whose guessed hand you switched.
 struct HandFix { double start; int pitch, hand; };
 
+// When a trouble spot was last drilled and the highest speed reached on it.
+struct DrillRecord
+{
+    int firstBar = 1, lastBar = 1, hands = 3;
+    juce::int64 when = 0;               // milliseconds, as juce::Time
+    double speed = 0;
+};
+
 struct SongProgress
 {
     juce::String id;                    // what the file is named after
@@ -66,6 +74,19 @@ struct SongProgress
 
     std::vector<HandFix> handFixes;
     Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
+    std::vector<DrillRecord> drills;
+
+    void recordDrill (int firstBar, int lastBar, int hands, juce::int64 when, double speed)
+    {
+        for (auto& d : drills)
+            if (d.firstBar == firstBar && d.lastBar == lastBar && d.hands == hands)
+            {
+                d.when = when;
+                d.speed = juce::jmax (d.speed, speed);
+                return;
+            }
+        drills.push_back ({ firstBar, lastBar, hands, when, speed });
+    }
 
     // Remembers that a note is now played by the hand it has. Switching it back forgets it again.
     void switched (const Note& n)
@@ -167,6 +188,37 @@ public:
             file.moveFileTo (file.withFileExtension (".damaged").getNonexistentSibling());
             return s;
         }
+        return parse (data, id);
+    }
+
+    // Loads every saved song progress file in the folder (oldest/damaged files skipped safely).
+    std::vector<SongProgress> loadAll() const
+    {
+        std::vector<SongProgress> out;
+        if (! folder.isDirectory()) return out;
+        for (auto& file : folder.findChildFiles (juce::File::findFiles, false, "*.json"))
+        {
+            const auto data = juce::JSON::parse (file.loadFileAsString());
+            if (! data.isObject()) continue;
+            const juce::String id = data["song"].toString();
+            if (id.isEmpty()) continue;
+            out.push_back (parse (data, id));
+        }
+        return out;
+    }
+
+    static juce::String displayName (const juce::String& id)
+    {
+        if (id.startsWith ("built-in:")) return id.fromFirstOccurrenceOf (":", false, false);
+        if (id.startsWith ("scale:")) return id.fromFirstOccurrenceOf (":", false, false) + " (scale)";
+        return id;
+    }
+
+private:
+    static SongProgress parse (const juce::var& data, const juce::String& id)
+    {
+        SongProgress s;
+        s.id = id;
         s.seconds = data["seconds"];
         if (auto* list = data["handFixes"].getArray())
             for (auto& v : *list)
@@ -180,6 +232,18 @@ public:
                 s.fading[h].level = juce::jlimit (1, Fading::levels, (int) (*f)[0]);
                 s.fading[h].clean = juce::jmax (0, (int) (*f)[1]);
             }
+        if (auto* list = data["drills"].getArray())
+            for (auto& v : *list)
+                if (v.isObject())
+                {
+                    DrillRecord d;
+                    d.firstBar = juce::jmax (1, (int) v.getProperty ("firstBar", 1));
+                    d.lastBar = juce::jmax (d.firstBar, (int) v.getProperty ("lastBar", d.firstBar));
+                    d.hands = juce::jlimit (1, 3, (int) v.getProperty ("hands", 3));
+                    d.when = v.getProperty ("when", 0);
+                    d.speed = juce::jmax (0.0, (double) v.getProperty ("speed", 0.0));
+                    s.drills.push_back (d);
+                }
         if (auto* list = data["runs"].getArray())
             for (auto& v : *list)
             {
@@ -207,6 +271,7 @@ public:
         return s;
     }
 
+public:
     bool save (const SongProgress& s) const
     {
         juce::Array<juce::var> list;
@@ -245,6 +310,21 @@ public:
         juce::Array<juce::var> levels;      // level and clean runs, for the right hand, the left and both
         for (int h = 1; h <= 3; ++h) levels.add (juce::Array<juce::var> { s.fading[h].level, s.fading[h].clean });
         top->setProperty ("fading", levels);
+        if (! s.drills.empty())
+        {
+            juce::Array<juce::var> drillList;
+            for (auto& d : s.drills)
+            {
+                auto* o = new juce::DynamicObject();
+                drillList.add (juce::var (o));
+                o->setProperty ("firstBar", d.firstBar);
+                o->setProperty ("lastBar", d.lastBar);
+                o->setProperty ("hands", d.hands);
+                o->setProperty ("when", d.when);
+                o->setProperty ("speed", d.speed);
+            }
+            top->setProperty ("drills", drillList);
+        }
         folder.createDirectory();
         return fileFor (s.id).replaceWithText (juce::JSON::toString (data));
     }

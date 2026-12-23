@@ -2,6 +2,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Song.h"
+#include "Take.h"
 #include "Pianos.h"
 #include "Limiter.h"
 #include <atomic>
@@ -83,8 +84,19 @@ public:
             auto changed = m;
             changed.setVelocity ((float) sent / 127.0f);
             collector.addMessageToQueue (changed);
+            pushTakeEvent ({ TakeEvent::noteOn, m.getNoteNumber(), (float) sent / 127.0f,
+                             clockBeat + (m.getTimeStamp() - clockTime - latency) * clockRate, m.getTimeStamp() });
         }
-        else collector.addMessageToQueue (m);
+        else
+        {
+            collector.addMessageToQueue (m);
+            if (m.isNoteOff())
+                pushTakeEvent ({ TakeEvent::noteOff, m.getNoteNumber(), 0.0f,
+                                 clockBeat + (m.getTimeStamp() - clockTime - latency) * clockRate, m.getTimeStamp() });
+            else if (m.isSustainPedalOn() || m.isSustainPedalOff())
+                pushTakeEvent ({ TakeEvent::pedal, 0, m.isSustainPedalOn() ? 1.0f : 0.0f,
+                                 clockBeat + (m.getTimeStamp() - clockTime - latency) * clockRate, m.getTimeStamp() });
+        }
         if (m.isSustainPedalOn() || m.isSustainPedalOff())
         {
             pedalDown = m.isSustainPedalOn();
@@ -103,6 +115,68 @@ public:
         const int low = softest, high = hardest;
         return juce::jlimit (1, 127, juce::roundToInt (low + (played - 1) * (high - low) / 126.0));
     }
+
+    // Drains captured MIDI events (note on/off, post-slider velocity, pedal) from the lock-free ring buffer.
+    void drainTakeEvents (std::vector<TakeEvent>& out)
+    {
+        int r = takeRead.load (std::memory_order_relaxed);
+        const int w = takeWrite.load (std::memory_order_acquire);
+        while (r != w)
+        {
+            out.push_back (takeRing[(size_t) r]);
+            r = (r + 1) % takeCap;
+        }
+        takeRead.store (r, std::memory_order_release);
+    }
+
+    // Plays back a captured Take through the current sound source without affecting progress or held keys.
+    void startReplay (std::shared_ptr<const Take> take, bool withSong, double startSeconds = 0.0)
+    {
+        const juce::ScopedLock sl (lock);
+        playing = false;
+        countIn = 0;
+        replayTake = std::move (take);
+        replayWithSong = withSong;
+        replaySec = juce::jmax (0.0, startSeconds);
+        replayIndex = 0;
+        if (replayTake != nullptr)
+        {
+            while (replayIndex < replayTake->events.size() && replayTake->events[replayIndex].seconds < replaySec)
+                ++replayIndex;
+            position = replayTake->beatAtSeconds (replaySec);
+        }
+        replayActive = replayTake != nullptr && replayTake->valid;
+        flush = true;
+    }
+
+    void setReplayWithSong (bool withSong)
+    {
+        const juce::ScopedLock sl (lock);
+        replayWithSong = withSong;
+        flush = true;
+    }
+
+    void seekReplay (double startSeconds)
+    {
+        const juce::ScopedLock sl (lock);
+        if (replayTake == nullptr) return;
+        replaySec = juce::jlimit (0.0, replayTake->durationSeconds, startSeconds);
+        replayIndex = 0;
+        while (replayIndex < replayTake->events.size() && replayTake->events[replayIndex].seconds < replaySec)
+            ++replayIndex;
+        position = replayTake->beatAtSeconds (replaySec);
+        flush = true;
+    }
+
+    void stopReplay()
+    {
+        const juce::ScopedLock sl (lock);
+        replayActive = false;
+        flush = true;
+    }
+
+    bool isReplaying() const       { return replayActive.load(); }
+    double getReplaySeconds() const { return replaySec.load(); }
 
     void silence() { flush = true; }
 
@@ -230,7 +304,22 @@ public:
         };
 
         if (flush.exchange (false))
-            for (int p = 0; p < 128; ++p) stopSongNote (p, 0);
+        {
+            for (int p = 0; p < 128; ++p)
+            {
+                stopSongNote (p, 0);
+                if (replaySounding[p])
+                {
+                    replaySounding[p] = false;
+                    if (! keyboard.isNoteOnForChannels (0xffff, p)) midi.addEvent (juce::MidiMessage::noteOff (1, p), 0);
+                }
+            }
+            if (replayPedalDown)
+            {
+                replayPedalDown = false;
+                midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0), 0);
+            }
+        }
 
         // muting a hand also stops its notes that are already sounding
         for (int p = 0; p < 128; ++p)
@@ -258,7 +347,53 @@ public:
         }
         if (! clickAlone) alone = 0;
 
-        if (playing)
+        if (replayActive && replayTake != nullptr)
+        {
+            const double fromSec = replaySec.load();
+            const double toSec = fromSec + (double) info.numSamples / rate;
+            const double fromBeat = replayTake->beatAtSeconds (fromSec);
+            const double toBeat = replayTake->beatAtSeconds (toSec);
+
+            while (replayIndex < replayTake->events.size() && replayTake->events[replayIndex].seconds < toSec)
+            {
+                const auto& ev = replayTake->events[replayIndex++];
+                const int at = juce::jlimit (0, info.numSamples - 1, (int) ((ev.seconds - fromSec) * rate));
+                if (ev.kind == TakeEvent::noteOn)
+                {
+                    midi.addEvent (juce::MidiMessage::noteOn (1, ev.pitch, juce::jlimit (0.05f, 1.0f, ev.velocity)), at);
+                    replaySounding[ev.pitch] = true;
+                }
+                else if (ev.kind == TakeEvent::noteOff)
+                {
+                    midi.addEvent (juce::MidiMessage::noteOff (1, ev.pitch), at);
+                    replaySounding[ev.pitch] = false;
+                }
+                else if (ev.kind == TakeEvent::pedal)
+                {
+                    replayPedalDown = ev.velocity >= 0.5f;
+                    midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, replayPedalDown ? 127 : 0), at);
+                }
+            }
+
+            if (replayWithSong && toBeat > fromBeat)
+            {
+                const double perSample = (toBeat - fromBeat) / info.numSamples;
+                const int savedMuted = mutedHands.load();
+                const int backingMute = replayTake->hands == 3 ? 0 : replayTake->hands;
+                mutedHands = backingMute;
+                playNotes (midi, fromBeat, toBeat, perSample, 0.0, info.numSamples, stopSongNote);
+                mutedHands = savedMuted;
+            }
+
+            replaySec = toSec;
+            position = toBeat;
+            if (toSec >= replayTake->durationSeconds + 0.35)
+            {
+                replayActive = false;
+                flush = true;
+            }
+        }
+        else if (playing)
         {
             const double perSample = beatsPerSample;
             double pos = position, at = startAt;         // at: how far into this block, in samples
@@ -318,7 +453,7 @@ private:
             if (end >= from && end < to) stopSongNote (n.pitch, offset (end));
             if (n.start >= from && n.start < to && n.start >= playFrom && n.start < playTo)
             {
-                midi.addEvent (juce::MidiMessage::noteOn (1, n.pitch, 0.7f), offset (n.start));
+                midi.addEvent (juce::MidiMessage::noteOn (1, n.pitch, juce::jlimit (0.05f, 1.0f, n.velocity)), offset (n.start));
                 songSounding[n.pitch] = 1 << n.hand;
             }
         }
@@ -349,6 +484,27 @@ private:
             clickLevel *= std::exp (-1.0 / (0.012 * rate));
         }
     }
+
+    void pushTakeEvent (const TakeEvent& ev)
+    {
+        const int w = takeWrite.load (std::memory_order_relaxed);
+        const int next = (w + 1) % takeCap;
+        if (next == takeRead.load (std::memory_order_acquire)) return;      // full: drop rather than block MIDI thread
+        takeRing[(size_t) w] = ev;
+        takeWrite.store (next, std::memory_order_release);
+    }
+
+    static constexpr int takeCap = 4096;
+    TakeEvent takeRing[takeCap];
+    std::atomic<int> takeWrite { 0 }, takeRead { 0 };
+
+    std::shared_ptr<const Take> replayTake;
+    std::atomic<bool> replayActive { false };
+    std::atomic<double> replaySec { 0.0 };
+    bool replayWithSong = false;
+    size_t replayIndex = 0;
+    bool replaySounding[128] {};
+    bool replayPedalDown = false;
 
     struct Click { int at; bool accent; };
     Click clicks[16];

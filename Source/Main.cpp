@@ -7,6 +7,7 @@
 #include "Scales.h"
 #include "SongTest.h"
 #include "ProgressView.h"
+#include "Drill.h"
 #include "PianoSize.h"
 #include "PianoPanel.h"
 #include "HandOverlay.h"
@@ -27,6 +28,22 @@ public:
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
+        for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose })
+        {
+            addChildComponent (b);
+            b->setWantsKeyboardFocus (false);
+        }
+        drillSkip.onClick = [this] { skipDrillSpot(); };
+        drillStop.onClick = [this] { stopDrill (false, true); };
+        startNow.onClick  = [this] { if (readyToPlay) { readyToPlay = false; placeStartBanner(); playNow(); } };
+        replayToggle.onClick = [this]
+        {
+            replayWithSong = ! replayWithSong;
+            replayToggle.setButtonText (replayWithSong ? "With the song" : "Only me");
+            engine.setReplayWithSong (replayWithSong);
+            repaint();
+        };
+        replayClose.onClick = [this] { stopHearBack(); };
         open.onClick     = [this] { chooseSong(); };
         library.onClick  = [this] { showLibrary(); };
         scales.onClick   = [this] { showScales(); };
@@ -194,6 +211,7 @@ public:
         group ("Practice", { { &wait, 95 }, { &mute, 100 } });
         group ("Piano sound", { { &piano, 90 }, { &pianoWindow, 90 } });
         group ("Setup", { { &settings, 75 }, { &themes, 65 } });
+        speedCaption = captions.size();
         group ("Speed", { { &speed, jmax (140, getWidth() - 4 - x) } });
 
         infoTop = y + captionHeight + buttonHeight + 3;
@@ -222,6 +240,9 @@ public:
         hintButton.setVisible (canFade());
         if (canFade()) group ("From memory", { { &levelButton, 100 }, { &hintButton, 75 } });
         stripBottom = y + captionHeight + buttonHeight + 2;
+        placeDrillBanner();
+        placeStartBanner();
+        placeReplayBanner();
         if (test != nullptr) test->setBounds (getLocalBounds());
         if (panel != nullptr) panel->setBounds (getLocalBounds());
         placeCard();
@@ -255,6 +276,7 @@ public:
         auto area = getLocalBounds().toFloat().withTrimmedTop ((float) infoTop);
         g.setColour (theme->dimText);
         g.setFont (FontOptions (12.5f));
+        captions[speedCaption].second = speedText();
         captions[velocityCaption].second = velocityText();
         for (auto& c : captions) g.drawText (c.second, c.first, Justification::centredLeft);
         g.setColour (theme->text);
@@ -352,11 +374,15 @@ public:
             falling.push_back ({ r, i });
         }
 
+        const bool hasBoundary = drill.active || engine.isLooping();
+        const double boundaryEnd = drill.active ? drill.spotEnd : engine.getLoopEnd();
+
         // all the light goes behind all the notes. Its colour follows the note's, in 16 steps
         if (glow)
             for (auto& [r, i] : falling)
             {
                 const auto& n = song.notes[i];
+                if (hasBoundary && n.start >= boundaryEnd - 0.02) continue;
                 const float down = jlimit (0.0f, 1.0f, (r.getCentreY() - area.getY()) / jmax (1.0f, area.getHeight()));
                 noteGlow.drawLight (g, r, noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0].getColourAtPosition (std::round (down * 16) / 16.0));
             }
@@ -364,12 +390,16 @@ public:
         for (auto& [r, i] : falling)
         {
             const auto& n = song.notes[i];
+            const bool pastEnd = hasBoundary && n.start >= boundaryEnd - 0.02;
             const float corner = jmin (6.0f, r.getWidth() * 0.25f, r.getHeight() * 0.5f);
-            g.setGradientFill (noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0]);
+            if (pastEnd)
+                g.setColour (theme->hand[n.hand][1].withMultipliedBrightness (isBlackKey (n.pitch) ? 0.78f : 1.0f).withAlpha (0.22f));
+            else
+                g.setGradientFill (noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0]);
             g.fillRoundedRectangle (r, corner);
-            if (glow) noteGlow.drawHighlight (g, r, corner);
+            if (glow && ! pastEnd) noteGlow.drawHighlight (g, r, corner);
             shown.push_back ({ r.getIntersection (area), i });
-            if (r.getHeight() > 14)
+            if (r.getHeight() > 14 && ! pastEnd)
             {
                 g.setColour (Colour (0xff101014));
                 const auto name = MidiMessage::getMidiNoteName (n.pitch, true, false, 4);
@@ -378,8 +408,25 @@ public:
                 g.setFont (FontOptions (r.getWidth() < 22 ? 11.5f : 15.0f));
                 g.drawText (label, r.withTrimmedTop (r.getHeight() - 16).expanded (8, 0), Justification::centred, false);
             }
-            if (n.start <= now + 0.001) lit[n.pitch] = theme->hand[n.hand][0].interpolatedWith (theme->hand[n.hand][1], 0.4f).darker (isBlackKey (n.pitch) ? 0.3f : 0.0f);
+            if (! pastEnd && n.start <= now + 0.001) lit[n.pitch] = theme->hand[n.hand][0].interpolatedWith (theme->hand[n.hand][1], 0.4f).darker (isBlackKey (n.pitch) ? 0.3f : 0.0f);
         }
+
+        if (hasBoundary && boundaryEnd >= now && boundaryEnd <= now + ahead)
+        {
+            const float y = yFor (boundaryEnd);
+            g.setColour (theme->bar);
+            g.fillRect (keys.getX(), y - 1.5f, keys.getWidth(), 2.5f);
+            const auto tag = Rectangle<float> (keys.getX() + 6, jmax (area.getY() + 2, y - 22), 86, 18);
+            g.setColour (theme->back.withAlpha (0.9f));
+            g.fillRoundedRectangle (tag, 4);
+            g.setColour (theme->bar);
+            g.drawRoundedRectangle (tag, 4, 1.0f);
+            g.setFont (FontOptions (12.0f));
+            g.drawText (drill.active ? "End of spot" : "Loop end", tag, Justification::centred);
+        }
+
+        if (replayMode && lastTake != nullptr && lastTake->valid)
+            drawTakeOverlay (g, area, keys, now, ahead, lo, hi, yFor);
 
         drawPedal (g, area, now, perBeat);
         sparks.draw (g, glow);
@@ -433,6 +480,9 @@ public:
                         getLocalBounds().removeFromBottom (18).reduced (8, 0), Justification::centredLeft);
         }
         fireworks.draw (g, glow);
+        drawDrillBanner (g);
+        drawStartBanner (g);
+        drawReplayBanner (g);
     }
 
     // A strip at the right shows when the song's pedal is held, and falls with the notes. The label
@@ -514,10 +564,15 @@ private:
             const ScopedLock sl (engine.inputLock);
             messages.swap (engine.input);
         }
+        std::vector<TakeEvent> captured;
+        engine.drainTakeEvents (captured);
+        if (run.active && ! replayMode && test == nullptr)
+            pendingTake.insert (pendingTake.end(), captured.begin(), captured.end());
         for (auto& m : messages) key (m.pitch, m.down, m.beat);
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
         followRun();
+        followDrill();
         followGaps();
         // Wait for me has no tempo of its own, so there it clicks steadily, until you stop playing for a while
         engine.clickAlone = engine.click && waiting && test == nullptr && card == nullptr && panel == nullptr && clock() - jmax (lastKeyTime, waitingSince) < 15;
@@ -632,6 +687,7 @@ private:
     // Wait for me: move on only when the whole chord is held, freshly pressed, with no wrong key down.
     void key (int pitch, bool down, double beat)
     {
+        if (replayMode) return;         // live keys still sound through the engine, without recording or marking
         if (down) lastKeyTime = clock();
         if (test != nullptr)            // no lights or hints during a test
         {
@@ -649,6 +705,33 @@ private:
             countKey (pitch, beat);
         }
         if (! down) fresh.erase (pitch);
+        if (drill.active && drill.waitingToStart && card == nullptr && panel == nullptr)
+        {
+            if (down && ! drill.firstChord.empty())
+            {
+                bool allDown = true;
+                for (int p : drill.firstChord) allDown = allDown && fresh.count (p) > 0;
+                if (allDown) launchDrillPass (true);
+            }
+            return;
+        }
+        if (readyToPlay && card == nullptr && panel == nullptr)
+        {
+            if (down && ! readyChord.empty())
+            {
+                bool allDown = true;
+                for (int p : readyChord) allDown = allDown && fresh.count (p) > 0;
+                if (allDown)
+                {
+                    readyToPlay = false;
+                    placeStartBanner();
+                    earlyKeys.clear();
+                    for (int p : readyChord) earlyKeys.push_back ({ p, readyBeat });
+                    playNow();
+                }
+            }
+            return;
+        }
         if (! waiting || card != nullptr || panel != nullptr) return;
 
         const auto wanted = chord();
@@ -722,6 +805,8 @@ private:
         if (s.want.empty()) return fail ("There are no notes for that hand here.");
 
         setWaiting (false);
+        stopHearBack();
+        if (drill.active) stopDrill (false, true);
         engine.playing = false;
         engine.silence();
         held.clear();
@@ -810,6 +895,7 @@ private:
     // Loops the current section, or two bars from the current bar, and goes to its start.
     void setLoop (LoopMode mode)
     {
+        if (drill.active) stopDrill (false, false);
         const auto& song = engine.song;
         double start = 0, end = 0;
         if (mode == LoopMode::section)
@@ -834,6 +920,11 @@ private:
     // Goes to a section. If a section is looping, the loop moves there; a two-bar loop ends.
     void chooseSection (int i)
     {
+        if (replayMode && lastTake != nullptr && lastTake->valid)
+        {
+            engine.seekReplay (lastTake->secondsAtBeat (engine.song.sections[(size_t) i].start));
+            return;
+        }
         const auto mode = loopMode;
         setLoop (LoopMode::off);
         goTo (engine.song.sections[(size_t) i].start);
@@ -861,6 +952,15 @@ private:
         for (int i = 0; i < sectionButtons.size(); ++i) sectionButtons[i]->setToggleState (i == now, dontSendNotification);
     }
 
+    String speedText() const
+    {
+        const double base = engine.song.bpmAt (engine.position);
+        const int eff = roundToInt (base * engine.speed);
+        const int orig = roundToInt (base);
+        if (eff == orig) return "Speed  (" + String (eff) + " BPM)";
+        return "Speed  (" + String (eff) + " BPM, orig " + String (orig) + ")";
+    }
+
     String velocityText() const
     {
         String text = "Key velocity " + String (engine.softest.load()) + " to " + String (engine.hardest.load());
@@ -876,7 +976,11 @@ private:
         return PianoSize::fit (engine.song.notes, lo, hi) ? "   (needs more keys than your piano has)" : "";
     }
 
-    String loopText() const { return engine.isLooping() ? "   looping " + loopBarNames() : String(); }
+    String loopText() const
+    {
+        if (drill.active && drill.index < drill.spots.size()) return "   practicing " + drill.spots[drill.index].label().toLowerCase();
+        return engine.isLooping() ? "   looping " + loopBarNames() : String();
+    }
 
     String loopBarNames() const
     {
@@ -887,6 +991,12 @@ private:
 
     void togglePlay()
     {
+        if (replayMode && lastTake != nullptr && lastTake->valid)
+        {
+            if (engine.isReplaying()) engine.stopReplay();
+            else engine.startReplay (lastTake, replayWithSong, engine.getReplaySeconds() >= lastTake->durationSeconds ? 0.0 : engine.getReplaySeconds());
+            return refresh();
+        }
         if (waiting) setWaiting (false);
         closeCard();
         if (isGoing())
@@ -896,6 +1006,11 @@ private:
             engine.silence();
             return refresh();
         }
+        if (drill.active && drill.waitingToStart)
+        {
+            launchDrillPass (false);
+            return;
+        }
         const double now = engine.position;
         if (engine.isLooping() && (now < engine.getLoopStart() || now >= engine.getLoopEnd())) engine.seek (engine.getLoopStart());
         else if (! engine.isLooping() && now >= engine.song.length) { engine.seek (0); pickGaps(); }
@@ -904,6 +1019,11 @@ private:
 
     void restartSong()
     {
+        if (replayMode && lastTake != nullptr && lastTake->valid)
+        {
+            engine.startReplay (lastTake, replayWithSong, 0.0);
+            return refresh();
+        }
         const bool again = isGoing();
         engine.playing = false;
         goTo (engine.isLooping() ? engine.getLoopStart() : 0);
@@ -911,14 +1031,60 @@ private:
     }
 
     //==============================================================================
-    // Playing starts after a countdown, so that you can get your hands ready.
+    // Playing starts when you press the first keys (default), after a countdown, or right away.
     static double clock()  { return Time::getMillisecondCounterHiRes() * 0.001; }
-    bool isGoing() const   { return engine.playing || countdownEnd > 0; }
+    bool isGoing() const   { return engine.playing || engine.isReplaying() || countdownEnd > 0 || readyToPlay; }
+    String startMode() const { return settingsFile.getValue ("startMode", "keys"); }
+
+    Rectangle<int> startBannerBounds() const
+    {
+        const int w = jmin (380, getWidth() - 140);
+        return { (getWidth() - w) / 2, stripBottom + 8, w, 36 };
+    }
+
+    void placeStartBanner()
+    {
+        startNow.setVisible (readyToPlay && ! drill.active);
+        if (! startNow.isVisible()) return;
+        const auto box = startBannerBounds();
+        startNow.setBounds (box.getRight() - 88, box.getY() + 6, 80, 24);
+    }
+
+    void drawStartBanner (Graphics& g)
+    {
+        if (! readyToPlay || drill.active || test != nullptr || panel != nullptr) return;
+        const auto box = startBannerBounds().toFloat();
+        g.setColour (theme->back.interpolatedWith (theme->button, 0.7f).withAlpha (0.93f));
+        g.fillRoundedRectangle (box, 9);
+        g.setColour (theme->accent);
+        g.drawRoundedRectangle (box.reduced (0.5f), 9, 1.5f);
+        auto textArea = box.toNearestInt().reduced (12, 4).withTrimmedRight (90);
+        g.setColour (theme->text);
+        g.setFont (FontOptions (14.5f));
+        g.drawFittedText (readyChord.size() > 1 ? "Play the first keys to start" : "Play the first note to start",
+                          textArea, Justification::centredLeft, 1);
+    }
 
     void startPlaying()
     {
         earlyKeys.clear();
-        if (! settingsFile.getBoolValue ("countdown", true)) playNow();
+        const auto mode = startMode();
+        if (mode == "now") playNow();
+        else if (mode == "keys")
+        {
+            const double end = engine.isLooping() ? engine.getLoopEnd() : 1e9;
+            const auto want = wantedNotes (engine.position, end);
+            if (want.empty()) return playNow();
+            readyBeat = want.front().start;
+            readyChord.clear();
+            for (auto& n : want)
+                if (n.start <= readyBeat + 0.05) readyChord.insert (n.pitch);
+                else break;
+            engine.seek (readyBeat);
+            fresh.clear();
+            readyToPlay = true;
+            placeStartBanner();
+        }
         else if (engine.click)
         {
             // Count in with the metronome: whole bars, for at least 2.5 seconds, but not much over 8.
@@ -940,6 +1106,11 @@ private:
     {
         countdownEnd = 0;
         countInBeats = 0;
+        if (readyToPlay)
+        {
+            readyToPlay = false;
+            placeStartBanner();
+        }
         engine.cancelCountIn();
     }
 
@@ -956,7 +1127,18 @@ private:
         countInBeats = 0;
         measureLatency();
         beginRun();
-        run.keys = earlyKeys;
+        if (drill.active)
+        {
+            drill.keys = earlyKeys;
+            drill.lastPos = engine.position;
+        }
+        else
+        {
+            run.keys = earlyKeys;
+            const double nowSec = clock();
+            for (auto& k : earlyKeys)
+                pendingTake.push_back ({ TakeEvent::noteOn, k.pitch, 0.7f, k.beat, nowSec });
+        }
         engine.playing = true;
         refresh();
     }
@@ -1022,12 +1204,13 @@ private:
     void beginRun()
     {
         run = {};
+        pendingTake.clear();
         run.from = engine.position;
         run.waiting = waiting;
         run.hands = hands;
         run.speeds.push_back ({ run.from, engine.speed });
         const auto rest = wantedNotes (run.from, 1e9);
-        run.active = ! engine.isLooping() && ! rest.empty();
+        run.active = ! engine.isLooping() && ! drill.active && ! rest.empty();
         run.whole = rest.size() == wantedNotes (0, 1e9).size();
         run.began = clock();
     }
@@ -1040,6 +1223,7 @@ private:
             const double early = countdownLeft();
             if (early < 0.4) earlyKeys.push_back ({ pitch, engine.position - early * engine.song.bpmAt (engine.position) * engine.speed / 60.0 });
         }
+        else if (drill.active && engine.playing) drill.keys.push_back ({ pitch, beat });
         else if (run.active && ! run.waiting && engine.playing) run.keys.push_back ({ pitch, beat });
         if (run.active && run.waiting && run.done.empty() && run.wrong == 0) run.began = clock();       // time starts with the first key
     }
@@ -1113,6 +1297,19 @@ private:
 
     void finishRun (Performance p)
     {
+        // Build the take for Hear it back (replaces lastTake only when a run finishes).
+        {
+            const auto want = wantedNotes (run.from, 1e9);
+            auto speedAt = [this] (double beat)
+            {
+                double s = run.speeds.empty() ? engine.speed.load() : run.speeds.front().second;
+                for (auto& [from, now] : run.speeds) if (from <= beat) s = now;
+                return s;
+            };
+            auto msPerBeat = [&] (double beat) { return 60000.0 / (engine.song.bpmAt (beat) * speedAt (beat)); };
+            auto built = Take::build (pendingTake, p.kind == Performance::wait, run.hands, run.from, engine.song.length, want, msPerBeat);
+            if (built.valid) lastTake = std::make_shared<Take> (std::move (built));
+        }
         p.hands = run.hands;
         p.whole = run.whole;
         p.seconds = clock() - run.began;
@@ -1147,7 +1344,11 @@ private:
         const bool more = bars.size() > 12;
         if (more) bars.resize (12);
         c.lines.add (bars.empty() ? String ("No bars need extra practice.") : "Practice these bars: " + barList (bars) + (more ? " and more" : ""));
-        c.buttons = { { "Play again", later ([this] { playAgain(); }) }, { "My progress", later ([this] { closeCard(); showProgress(); }) }, { "Close", later ([this] { closeCard(); }) } };
+        c.buttons = { { "Play again", later ([this] { playAgain(); }) } };
+        if (lastTake != nullptr && lastTake->valid) c.buttons.push_back ({ "Hear it back", later ([this] { startHearBack(); }) });
+        if (! bars.empty()) c.buttons.push_back ({ "Trouble spots", later ([this] { closeCard(); startDrill(); }) });
+        c.buttons.push_back ({ "My progress", later ([this] { closeCard(); showProgress(); }) });
+        c.buttons.push_back ({ "Close", later ([this] { closeCard(); }) });
         showCard (std::move (c));
         celebrate (p.percent());
     }
@@ -1315,14 +1516,438 @@ private:
     {
         if (isGoing()) togglePlay();
         closeCard();
-        panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme);
+        panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme, store.loadAll());
         panel->onClose = later ([this] { closeProgress(); });
+        panel->onDrill = [safe = SafePointer<MainComponent> (this)] (int h)
+        {
+            MessageManager::callAsync ([safe, h]
+            {
+                if (safe == nullptr) return;
+                safe->closeProgress();
+                safe->startDrill (h);
+                safe->grabKeyboardFocus();
+            });
+        };
         addAndMakeVisible (*panel);
         panel->setBounds (getLocalBounds());
         grabKeyboardFocus();
     }
 
     void closeProgress() { panel.reset(); }
+
+    //==============================================================================
+    // Hear it back: plays your last playthrough through the current piano and draws your notes over the written ones.
+    Rectangle<int> replayBannerBounds() const
+    {
+        const int w = jmin (620, getWidth() - 140);
+        return { (getWidth() - w) / 2, stripBottom + 8, w, 40 };
+    }
+
+    void placeReplayBanner()
+    {
+        replayToggle.setVisible (replayMode);
+        replayClose.setVisible (replayMode);
+        if (! replayMode) return;
+        const auto box = replayBannerBounds();
+        const int by = box.getY() + (box.getHeight() - 24) / 2;
+        replayClose.setBounds (box.getRight() - 68, by, 60, 24);
+        replayToggle.setBounds (box.getRight() - 184, by, 110, 24);
+    }
+
+    void drawReplayBanner (Graphics& g)
+    {
+        if (! replayMode || test != nullptr || panel != nullptr) return;
+        const auto box = replayBannerBounds().toFloat();
+        g.setColour (theme->back.interpolatedWith (theme->button, 0.75f).withAlpha (0.94f));
+        g.fillRoundedRectangle (box, 9);
+        g.setColour (theme->accent);
+        g.drawRoundedRectangle (box.reduced (0.5f), 9, 1.5f);
+        auto textArea = box.toNearestInt().reduced (12, 4).withTrimmedRight (188);
+        g.setColour (theme->text);
+        g.setFont (FontOptions (14.0f));
+        g.drawFittedText ("Hearing it back   |   outline: played   ^/v: early/late   x: wrong", textArea, Justification::centredLeft, 1);
+    }
+
+    template <typename YFor>
+    void drawTakeOverlay (Graphics& g, Rectangle<float> area, Rectangle<float> keys, double now, double ahead, int lo, int hi, YFor&& yFor)
+    {
+        const auto& take = *lastTake;
+        // Mark missed written notes with a small hollow circle so they are distinct without colour alone.
+        const auto want = wantedNotes (take.fromBeat, 1e9);
+        for (size_t idx : take.missedIndices)
+        {
+            if (idx >= want.size()) continue;
+            const auto& n = want[idx];
+            if (n.start > now + ahead || n.start + n.length <= now || n.pitch < lo || n.pitch > hi) continue;
+            const auto& k = keyArea[n.pitch];
+            if (k.isEmpty()) continue;
+            const float cy = jmin (keys.getY() - 8.0f, yFor (n.start) - 8.0f);
+            g.setColour (Colour (0xffffd166).withAlpha (0.9f));
+            g.drawEllipse (k.getCentreX() - 4.5f, cy - 4.5f, 9.0f, 9.0f, 1.8f);
+        }
+
+        // Draw each played note as an outline over the written notes.
+        for (auto& tn : take.notes)
+        {
+            if (tn.startBeat > now + ahead || tn.endBeat <= now || tn.pitch < lo || tn.pitch > hi) continue;
+            const auto& k = keyArea[tn.pitch];
+            if (k.isEmpty()) continue;
+            Rectangle<float> r (k.getX() + 1.5f, yFor (tn.endBeat), k.getWidth() - 3.0f, 0);
+            r.setBottom (jmin (keys.getY(), yFor (tn.startBeat)) - 2.0f);
+            if (r.getHeight() < 6.0f) r.setTop (r.getBottom() - 6.0f);
+            const float corner = jmin (5.0f, r.getWidth() * 0.25f, r.getHeight() * 0.4f);
+
+            if (tn.status == TakeNote::onTime)
+            {
+                g.setColour (Colours::white.withAlpha (0.9f));
+                g.drawRoundedRectangle (r, corner, 2.0f);
+            }
+            else if (tn.status == TakeNote::early || tn.status == TakeNote::late)
+            {
+                g.setColour (Colour (0xffffb74d));
+                g.drawRoundedRectangle (r, corner, 2.0f);
+                // Directional chevron (^ for early, v for late) so timing is clear without colour alone.
+                const float cx = r.getCentreX(), cy = r.getBottom() - jmin (8.0f, r.getHeight() * 0.5f);
+                const float dir = tn.status == TakeNote::early ? -1.0f : 1.0f;
+                Path chevron;
+                chevron.startNewSubPath (cx - 4.0f, cy - dir * 2.5f);
+                chevron.lineTo (cx, cy + dir * 2.5f);
+                chevron.lineTo (cx + 4.0f, cy - dir * 2.5f);
+                g.strokePath (chevron, PathStrokeType (1.8f));
+            }
+            else
+            {
+                // Wrong key: dashed red outline + X mark.
+                g.setColour (Colour (0xffff5252));
+                Path box;
+                box.addRoundedRectangle (r, corner);
+                const float dashes[] { 4.0f, 3.0f };
+                Path dashed;
+                PathStrokeType (2.0f).createDashedStroke (dashed, box, dashes, 2);
+                g.fillPath (dashed);
+                const float cx = r.getCentreX(), cy = r.getBottom() - jmin (8.0f, r.getHeight() * 0.5f);
+                g.drawLine (cx - 3.5f, cy - 3.5f, cx + 3.5f, cy + 3.5f, 1.8f);
+                g.drawLine (cx + 3.5f, cy - 3.5f, cx - 3.5f, cy + 3.5f, 1.8f);
+            }
+        }
+    }
+
+    void startHearBack()
+    {
+        if (lastTake == nullptr || ! lastTake->valid) return;
+        closeCard();
+        closeProgress();
+        if (waiting) setWaiting (false);
+        if (drill.active) stopDrill (false, true);
+        stopCountdown();
+        run.active = false;
+        held.clear();
+        fresh.clear();
+        replayMode = true;
+        replayWithSong = false;
+        replayToggle.setButtonText ("Only me");
+        placeReplayBanner();
+        engine.startReplay (lastTake, false, 0.0);
+        refresh();
+    }
+
+    void stopHearBack()
+    {
+        if (! replayMode) return;
+        engine.stopReplay();
+        replayMode = false;
+        placeReplayBanner();
+        refresh();
+    }
+
+    //==============================================================================
+    // Practice my trouble spots: loops weak bars, starts slow and speeds up as you play them cleanly.
+    struct DrillDone
+    {
+        DrillSpot spot;
+        double reachedSpeed = 0;
+        int passes = 0;
+        bool skipped = false;
+    };
+
+    struct ActiveDrill
+    {
+        bool active = false, waitingToStart = false;
+        int hands = 3;
+        double savedSpeed = 100, savedLoopStart = 0, savedLoopEnd = 0;
+        LoopMode savedLoopMode = LoopMode::off;
+        std::vector<DrillSpot> spots;
+        size_t index = 0;
+        double spotStart = 0, spotEnd = 0, readyBeat = 0;
+        std::set<int> firstChord;
+        Drill::SpotState state;
+        std::vector<TimedKey> keys;
+        double lastPos = 0;
+        String feedback;
+        std::vector<DrillDone> results;
+    };
+
+    String drillBannerText() const
+    {
+        if (! drill.active || drill.index >= drill.spots.size()) return {};
+        const auto& spot = drill.spots[drill.index];
+        return spot.label() + ", spot " + String ((int) drill.index + 1) + " of " + String ((int) drill.spots.size())
+               + ", " + String (roundToInt (drill.state.speed * 100)) + "% speed";
+    }
+
+    String drillPromptText() const
+    {
+        if (! drill.waitingToStart) return drill.feedback;
+        const String prompt = drill.firstChord.size() > 1 ? "Play the first keys to start." : "Play the first note to start.";
+        return drill.feedback.isEmpty() ? prompt : drill.feedback + "  " + prompt;
+    }
+
+    Rectangle<int> drillBannerBounds() const
+    {
+        const int w = jmin (600, getWidth() - 140);
+        const int h = drillPromptText().isNotEmpty() ? 54 : 36;
+        return { (getWidth() - w) / 2, stripBottom + 8, w, h };
+    }
+
+    void placeDrillBanner()
+    {
+        drillSkip.setVisible (drill.active);
+        drillStop.setVisible (drill.active);
+        if (! drill.active) return;
+        const auto box = drillBannerBounds();
+        const int by = box.getY() + (box.getHeight() - 24) / 2;
+        drillStop.setBounds (box.getRight() - 62, by, 54, 24);
+        drillSkip.setBounds (box.getRight() - 122, by, 54, 24);
+    }
+
+    void drawDrillBanner (Graphics& g)
+    {
+        if (! drill.active || test != nullptr || panel != nullptr) return;
+        const auto box = drillBannerBounds().toFloat();
+        g.setColour (theme->back.interpolatedWith (theme->button, 0.7f).withAlpha (0.93f));
+        g.fillRoundedRectangle (box, 9);
+        g.setColour (theme->accent);
+        g.drawRoundedRectangle (box.reduced (0.5f), 9, 1.5f);
+        auto textArea = box.toNearestInt().reduced (12, 4).withTrimmedRight (124);
+        const auto sub = drillPromptText();
+        g.setColour (theme->text);
+        g.setFont (FontOptions (14.5f));
+        if (sub.isEmpty())
+            g.drawFittedText (drillBannerText(), textArea, Justification::centredLeft, 1);
+        else
+        {
+            g.drawFittedText (drillBannerText(), textArea.removeFromTop (24), Justification::centredLeft, 1);
+            g.setColour (theme->bar);
+            g.setFont (FontOptions (12.5f));
+            g.drawFittedText (sub, textArea, Justification::centredLeft, 1);
+        }
+    }
+
+    void startDrill (int forHands = 0)
+    {
+        closeCard();
+        closeProgress();
+        stopHearBack();
+        if (isGoing()) togglePlay();
+        if (waiting) setWaiting (false);
+        if (forHands >= 1 && forHands <= 3 && forHands != hands) choose (forHands);
+
+        std::vector<const Performance*> matching;
+        for (auto& r : progress.runs) if (r.hands == hands) matching.push_back (&r);
+        if (matching.empty())
+        {
+            ResultCard::Content c;
+            c.title = "No playthroughs yet";
+            c.subtitle = engine.song.name;
+            c.headline = "Play this song from start to end once first.";
+            c.lines.add ("Finish one full playthrough with Play or Wait for me, and I will find the bars that need practice.");
+            c.buttons = { { "Close", later ([this] { closeCard(); }) } };
+            showCard (std::move (c));
+            return;
+        }
+
+        const auto weak = SongProgress::weakBars (matching);
+        const int totalBars = jmax (1, (int) std::ceil (engine.song.lengthInBars() - 0.001));
+        auto spots = Drill::chooseSpots (weak, totalBars);
+        if (spots.empty())
+        {
+            ResultCard::Content c;
+            c.title = "No trouble spots!";
+            c.subtitle = engine.song.name;
+            c.headline = "No bars have been going wrong lately.";
+            c.lines.add ("You are ready to play the whole song.");
+            c.buttons = { { "Play whole song", later ([this] { closeCard(); setLoop (LoopMode::off); playAgain(); }) },
+                          { "Close", later ([this] { closeCard(); }) } };
+            showCard (std::move (c));
+            return;
+        }
+
+        drill = {};
+        drill.active = true;
+        drill.hands = hands;
+        drill.savedSpeed = speed.getValue();
+        drill.savedLoopMode = loopMode;
+        drill.savedLoopStart = engine.getLoopStart();
+        drill.savedLoopEnd = engine.getLoopEnd();
+        drill.spots = std::move (spots);
+        drill.index = 0;
+        beginDrillSpot();
+    }
+
+    void beginDrillSpot()
+    {
+        if (! drill.active || drill.index >= drill.spots.size()) return;
+        const auto& spot = drill.spots[drill.index];
+        drill.state.reset (drill.savedSpeed / 100.0);
+        drill.feedback.clear();
+        drill.spotStart = spot.startBeat (engine.song.beatsPerBar);
+        drill.spotEnd = jmin (engine.song.length + 0.01, spot.endBeat (engine.song.beatsPerBar));
+        loopMode = LoopMode::off;
+        engine.setLoop (0, 0);
+        prepareDrillPass();
+    }
+
+    // Parks at the first note of the spot and waits for the player to press it (or Space) before rolling.
+    void prepareDrillPass()
+    {
+        stopCountdown();
+        engine.playing = false;
+        engine.silence();
+        speed.setValue (roundToInt (drill.state.speed * 100), dontSendNotification);
+        engine.speed = drill.state.speed;
+        drill.keys.clear();
+        drill.firstChord.clear();
+        const auto want = wantedNotes (drill.spotStart, drill.spotEnd);
+        drill.readyBeat = want.empty() ? drill.spotStart : want.front().start;
+        for (auto& n : want)
+            if (n.start <= drill.readyBeat + 0.05) drill.firstChord.insert (n.pitch);
+            else break;
+        goTo (drill.readyBeat);
+        fresh.clear();
+        drill.lastPos = drill.readyBeat;
+        drill.waitingToStart = true;
+        placeDrillBanner();
+        refresh();
+    }
+
+    void launchDrillPass (bool fromKeys)
+    {
+        if (! drill.active || ! drill.waitingToStart) return;
+        drill.waitingToStart = false;
+        drill.keys.clear();
+        if (fromKeys)
+            for (int p : drill.firstChord) drill.keys.push_back ({ p, drill.readyBeat });
+        drill.lastPos = drill.readyBeat;
+        engine.position = drill.readyBeat;
+        measureLatency();
+        engine.playing = true;
+        placeDrillBanner();
+        refresh();
+    }
+
+    void followDrill()
+    {
+        if (! drill.active || drill.waitingToStart || drill.index >= drill.spots.size()) return;
+        const double now = engine.position;
+        if (engine.playing && now >= drill.spotEnd - 0.02)
+        {
+            engine.playing = false;
+            engine.silence();
+            const auto want = wantedNotes (drill.spotStart, drill.spotEnd);
+            auto msPerBeat = [this] (double beat) { return 60000.0 / (engine.song.bpmAt (beat) * engine.speed); };
+
+            if (! want.empty() && ! drill.keys.empty())
+            {
+                const auto res = gradeTimed (want, drill.keys, msPerBeat, drill.spotEnd, engine.song.beatsPerBar);
+                const int pct = Drill::passPercent (res);
+                const auto outcome = drill.state.finishedPass (pct);
+                const auto& spot = drill.spots[drill.index];
+                progress.recordDrill (spot.firstBar, spot.lastBar, drill.hands, Time::currentTimeMillis(),
+                                      drill.state.bestSpeed > 0 ? drill.state.bestSpeed : drill.state.speed);
+                progressChanged = true;
+                saveProgress();
+
+                if (outcome == Drill::spotDone)
+                {
+                    advanceDrillSpot (false);
+                    return;
+                }
+                if (outcome == Drill::faster || outcome == Drill::slower)
+                    drill.feedback = String (pct) + "% - " + (outcome == Drill::faster ? "speeding up to " : "slowing down to ")
+                                     + String (roundToInt (drill.state.speed * 100)) + "%.";
+                else if (pct >= Drill::cleanPercent)
+                    drill.feedback = String (pct) + "% - clean! One more like that to "
+                                     + (drill.state.speed >= drill.state.targetSpeed - 0.001 ? "finish this spot." : "speed up.");
+                else
+                    drill.feedback = String (pct) + "% - keep going.";
+            }
+            prepareDrillPass();
+            return;
+        }
+        drill.lastPos = now;
+    }
+
+    void skipDrillSpot()
+    {
+        if (! drill.active) return;
+        advanceDrillSpot (true);
+    }
+
+    void advanceDrillSpot (bool skipped)
+    {
+        if (! drill.active || drill.index >= drill.spots.size()) return;
+        const auto& spot = drill.spots[drill.index];
+        drill.results.push_back ({ spot, drill.state.bestSpeed, drill.state.passes, skipped });
+        ++drill.index;
+        if (drill.index < drill.spots.size())
+        {
+            stopCountdown();
+            engine.playing = false;
+            engine.silence();
+            beginDrillSpot();
+        }
+        else stopDrill (true, true);
+    }
+
+    void stopDrill (bool showSummary, bool restoreLoop)
+    {
+        if (! drill.active) return;
+        stopCountdown();
+        engine.playing = false;
+        engine.silence();
+        drill.active = false;
+        placeDrillBanner();
+        speed.setValue (drill.savedSpeed, dontSendNotification);
+        engine.speed = drill.savedSpeed / 100.0;
+        if (restoreLoop)
+        {
+            loopMode = drill.savedLoopMode;
+            engine.setLoop (drill.savedLoopStart, drill.savedLoopEnd);
+        }
+        refresh();
+        if (! showSummary) return;
+
+        int completed = 0;
+        ResultCard::Content c;
+        c.title = "Trouble spots done!";
+        c.subtitle = engine.song.name;
+        for (auto& r : drill.results)
+        {
+            if (! r.skipped) ++completed;
+            String line = r.spot.label() + ": ";
+            if (r.skipped)
+                line << "skipped" << (r.reachedSpeed > 0 ? " (reached " + String (roundToInt (r.reachedSpeed * 100)) + "%)" : String());
+            else
+                line << "done at " + String (roundToInt (r.reachedSpeed * 100)) + "% (" + String (r.passes) + (r.passes == 1 ? " pass)" : " passes)");
+            c.lines.add (line);
+        }
+        c.big = String (completed) + " of " + String ((int) drill.results.size()) + " spots";
+        c.headline = completed == (int) drill.results.size() ? "Nice work! Ready to try the whole song?" : "Good practice. Try the whole song when you are ready.";
+        c.buttons = { { "Play whole song", later ([this] { closeCard(); setLoop (LoopMode::off); playAgain(); }) },
+                      { "Close", later ([this] { closeCard(); }) } };
+        showCard (std::move (c));
+        if (completed > 0) celebrate (completed == (int) drill.results.size() ? 100 : 85);
+    }
 
     //==============================================================================
     void celebrate (int percent)
@@ -1366,8 +1991,11 @@ private:
             menu.addItem ("End session now", [this] { endSession(); });
         }
         menu.addSeparator();
-        const bool countdown = settingsFile.getBoolValue ("countdown", true);
-        menu.addItem ("3 second countdown before playing", true, countdown, [this, countdown] { settingsFile.setValue ("countdown", ! countdown); });
+        menu.addSectionHeader ("Before playing");
+        const auto mode = startMode();
+        menu.addItem ("Start when I press the first keys", true, mode == "keys", [this] { settingsFile.setValue ("startMode", "keys"); });
+        menu.addItem ("3 second countdown", true, mode == "countdown", [this] { settingsFile.setValue ("startMode", "countdown"); });
+        menu.addItem ("Start right away", true, mode == "now", [this] { settingsFile.setValue ("startMode", "now"); });
         menu.showMenuAsync (PopupMenu::Options().withTargetComponent (session));
     }
 
@@ -1407,7 +2035,7 @@ private:
     {
         const double now = clock(), passed = jlimit (0.0, 1.0, now - lastTick);
         lastTick = now;
-        if (now - lastKeyTime < 10)             // time counts while you are playing keys
+        if (! replayMode && now - lastKeyTime < 10)             // time counts while you are playing keys
         {
             progress.seconds += passed;
             progressChanged = true;
@@ -1429,6 +2057,8 @@ private:
 
     void setWaiting (bool on)
     {
+        if (on && drill.active) stopDrill (false, true);
+        if (on && replayMode) stopHearBack();
         waiting = on;
         wrong = 0;
         run.active = false;
@@ -1444,6 +2074,7 @@ private:
 
     void choose (int which)
     {
+        if (drill.active && which != drill.hands) stopDrill (false, true);
         hands = which;
         fresh.clear();
         pickGaps();                 // each choice of hands has its own level
@@ -1525,6 +2156,10 @@ private:
     void useSong (Song next, const String& id)
     {
         endTest();
+        stopHearBack();
+        lastTake.reset();
+        pendingTake.clear();
+        if (drill.active) stopDrill (false, false);
         closeProgress();
         closeCard();
         run.active = false;
@@ -1831,13 +2466,24 @@ private:
         PropertiesFile::Options o;
         o.applicationName = "settings";
         o.filenameSuffix = ".xml";
-        o.folderName = "Falling Notes";
+#ifndef FALLING_NOTES_SETTINGS_FOLDER
+#define FALLING_NOTES_SETTINGS_FOLDER "Falling Notes"
+#endif
+        o.folderName = FALLING_NOTES_SETTINGS_FOLDER;
         o.osxLibrarySubFolder = "Application Support";
+#ifdef FALLING_NOTES_TEST
+        o.millisecondsBeforeSaving = -1;
+#else
         o.millisecondsBeforeSaving = 1000;
+#endif
         return o;
     }
 
+#ifdef FALLING_NOTES_TEST
+    PropertiesFile settingsFile { File::getSpecialLocation (File::tempDirectory).getChildFile (FALLING_NOTES_SETTINGS_FOLDER).getChildFile ("settings.xml"), settingsOptions() };
+#else
     PropertiesFile settingsFile { settingsOptions() };
+#endif
     Engine engine;
     AudioDeviceManager devices;
     AudioSourcePlayer player;
@@ -1863,6 +2509,15 @@ private:
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     TextButton session { "Timer" }, progressButton { "My progress" }, metronome { "Metronome" };
     TextButton levelButton { "Level 1 of 5" }, hintButton { "Hint (H)" };    // only shown for scales
+    TextButton drillSkip { "Skip" }, drillStop { "Stop" };                     // only shown while drilling trouble spots
+    TextButton startNow { "Start now" };                                       // shown while waiting for first keys to start Play
+    TextButton replayToggle { "Only me" }, replayClose { "Done" };             // shown while hearing a take back
+    bool readyToPlay = false, replayMode = false, replayWithSong = false;
+    double readyBeat = 0;
+    std::set<int> readyChord;
+    std::vector<TakeEvent> pendingTake;
+    std::shared_ptr<const Take> lastTake;
+    ActiveDrill drill;
     std::set<double> hidden, hinted;    // when hidden notes start, and those you asked to see
     std::vector<Chord> visibleChords[2];
     double lastPosition = 0;
@@ -1887,6 +2542,7 @@ private:
     OwnedArray<TextButton> sectionButtons;
     LoopMode loopMode = LoopMode::off;
     std::vector<std::pair<Rectangle<int>, String>> captions;    // names above the button groups
+    size_t speedCaption = 0;            // which of those shows the live BPM
     size_t velocityCaption = 0;         // which of those shows the velocity numbers
     int infoTop = 50;                   // the line with the song name and volume
     int stripBottom = 100;              // where the falling notes start

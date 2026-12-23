@@ -23,7 +23,7 @@ struct PianoStyle
         static const std::vector<PianoStyle> styles {
             { "built-in:bright", "Bright grand", "Clear and lively. Good for pop, and for hearing every note.",     0.30f, 0.62f, 16000, 3, 0, -1.5f,  4.0f, 3.0f, 1.0f, 0.20f },
             { "built-in:dark",   "Dark grand",   "Warm and round. Good for classical and slow pieces.",             0.50f, 0.88f,  4200, 3, 0,  2.5f, -5.0f, 3.5f, 1.2f, 0.35f },
-            { "built-in:felt",   "Soft felt",    "Quiet and close, as if felt lies on the strings. Good for calm music.", 0.85f, 2.0f,    700, 1.2f, 14, 1.0f, -12.0f, 3.5f, 1.6f, 0.45f } };
+            { "built-in:felt",   "Soft felt",    "Gentle and intimate, with a soft touch. Good for calm music.", 0.85f, 2.0f,    1700, 2.0f, 7, 0.0f, -6.5f, 3.5f, 1.6f, 0.45f } };
         return styles;
     }
 

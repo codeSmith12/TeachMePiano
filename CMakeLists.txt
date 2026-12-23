@@ -48,3 +48,8 @@ target_link_libraries(FallingNotes PRIVATE
   juce::juce_audio_utils
   juce::juce_audio_processors
   PUBLIC juce::juce_recommended_config_flags)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
