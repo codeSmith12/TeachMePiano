@@ -1,0 +1,15 @@
+# Build output (includes the JUCE download)
+/build/
+/build-*/
+/out/
+
+# Editor and local settings
+.vs/
+.vscode/
+CMakeUserPresets.json
+.claude/settings.local.json
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
