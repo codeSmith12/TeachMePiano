@@ -228,7 +228,8 @@ public:
             g.drawText ("Wrong keys: " + String (wrong), info, Justification::centredRight);
 
         area.setTop ((float) stripBottom);
-        if (showHands.getToggleState()) area.removeFromBottom (HandOverlay::space);
+        const float handSpace = showHands.getToggleState() ? HandOverlay::spaceFor (area.getHeight()) : 0.0f;
+        area.removeFromBottom (handSpace);
         const auto keys = area.removeFromBottom (jlimit (70.0f, 140.0f, area.getHeight() * 0.2f));
         int lo = 127, hi = 0;
         for (auto& n : song.notes) { lo = jmin (lo, n.pitch); hi = jmax (hi, n.pitch); }
@@ -371,7 +372,7 @@ public:
 
         if (showHands.getToggleState())
             for (int h = 0; h < 2; ++h)
-                if (hands & (1 << h)) HandOverlay { keys, key, w }.draw (g, song, h, now, theme->hand[h][1]);
+                if (hands & (1 << h)) handView[h].draw (g, song, h, { keys, key, w, handSpace, now, song.bpm * engine.speed / 60.0, engine.playing, glow }, theme->hand[h][1]);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -985,6 +986,7 @@ private:
     struct Sounding { int pitch; Colour colour; float age; };
     std::map<int, Sounding> sounding;   // by note number in the song, or below 0 for your own keys
     Rectangle<float> keyArea[128];      // where each key was last drawn; empty if off the screen
+    HandOverlay handView[2];            // right, left
     NoteGlow noteGlow;
     Sparks sparks;
     Smoke smoke;
