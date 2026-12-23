@@ -2,6 +2,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Progress.h"
+#include "PickList.h"
 #include "Theme.h"
 
 inline juce::String barList (const std::vector<int>& bars)
@@ -19,6 +20,7 @@ public:
     {
         juce::String title, subtitle, big, headline;
         juce::String hand[2];               // right and left, shown side by side if not empty
+        int stars = -1;                     // of 3, or -1 to show none
         juce::StringArray lines;
         std::vector<std::pair<juce::String, std::function<void()>>> buttons;
     };
@@ -33,7 +35,7 @@ public:
             addAndMakeVisible (button);
         }
         if (! buttons.isEmpty()) buttons[0]->setToggleState (true, juce::dontSendNotification);      // stands out as the main one
-        setSize (560, 208 + content.lines.size() * 23 + handSpace());
+        setSize (560, 208 + content.lines.size() * 23 + handSpace() + starSpace());
     }
 
     void pressMain() { if (! content.buttons.empty()) content.buttons[0].second(); }
@@ -62,13 +64,14 @@ public:
         line (content.title, 14, 22, theme->text);
         line (content.subtitle, 44, 14, theme->dimText);
         line (content.big, 66, 38, theme->text);
-        line (content.headline, 116, 17, theme->bar);
-        int y = 146;
+        if (content.stars >= 0) drawStars (g, juce::Rectangle<float> (132, 40).withCentre ({ getWidth() * 0.5f, 134.0f }), content.stars, theme->dimText.withAlpha (0.6f));
+        line (content.headline, 116 + starSpace(), 17, theme->bar);
+        int y = 146 + starSpace();
         if (handSpace() > 0)
         {
             for (int h = 0; h < 2; ++h)
             {
-                const juce::Rectangle<float> half (h == 1 ? 40.0f : getWidth() / 2 + 8.0f, 146, getWidth() / 2 - 48.0f, 34);
+                const juce::Rectangle<float> half (h == 1 ? 40.0f : getWidth() / 2 + 8.0f, (float) y, getWidth() / 2 - 48.0f, 34);
                 g.setColour (theme->button);
                 g.fillRoundedRectangle (half, 7);
                 g.setColour (theme->hand[h][1]);        // the colour of that hand's notes
@@ -83,6 +86,7 @@ public:
     }
 
 private:
+    int starSpace() const { return content.stars >= 0 ? 44 : 0; }
     int handSpace() const { return content.hand[0].isNotEmpty() ? 44 : 0; }
 
     Content content;
@@ -97,8 +101,8 @@ public:
     std::function<void()> onClose;
     std::function<void (int hands)> onDrill;
 
-    ProgressPanel (const juce::String& songName, SongProgress p, const Theme* const& t, std::vector<SongProgress> others = {})
-        : currentId (p.id), name (songName), progress (std::move (p)), theme (t)
+    ProgressPanel (const juce::String& songName, SongProgress p, const Theme* const& t, std::vector<SongProgress> others = {}, juce::String practiceText = {})
+        : allPractice (std::move (practiceText)), currentId (p.id), name (songName), progress (std::move (p)), theme (t)
     {
         setOpaque (true);
         addAndMakeVisible (close);
@@ -171,7 +175,14 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (theme->back);
-        text (g, "My progress: " + name, { 30, 22, getWidth() - 210, 34 }, 24, theme->text);
+        text (g, "My progress: " + name, { 30, 22, getWidth() - 390, 34 }, 24, theme->text);
+        // over all songs, not only this one
+        const juce::Rectangle<int> practice (660, 68, getWidth() - 690, 36);
+        g.setColour (theme->accent.withAlpha (0.35f));
+        if (allPractice.isNotEmpty()) g.fillRoundedRectangle (practice.toFloat(), 8);
+        g.setColour (theme->text);
+        g.setFont (juce::FontOptions (15.0f));
+        g.drawFittedText (allPractice, practice.reduced (10, 0), juce::Justification::centred, 1);
         if (shown.empty())
         {
             text (g, "No finished playthroughs yet.", { 30, 90, getWidth() - 60, 26 }, 18, theme->text);
@@ -371,7 +382,7 @@ private:
         }
     }
 
-    juce::String currentId, name;
+    juce::String allPractice, currentId, name;
     SongProgress progress;
     std::vector<SongProgress> songs;
     const Theme* const& theme;

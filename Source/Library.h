@@ -13,7 +13,8 @@ struct SongLibrary
     }
 
     // Songs in subfolders show the subfolder's name, so folders work as levels or collections.
-    // The built-in songs stay first, in the order given.
+    // The built-in songs stay first, in the order given, and your own come last.
+    static constexpr const char* own = "My songs";
     static std::vector<PickItem> items (const juce::File& dir, const std::vector<PickItem>& included)
     {
         std::vector<PickItem> out;
@@ -21,7 +22,7 @@ struct SongLibrary
         {
             const auto parent = f.getParentDirectory();
             out.push_back ({ f.getFullPathName(), f.getFileNameWithoutExtension(),
-                             parent == dir ? juce::String() : parent.getRelativePathFrom (dir) });
+                             parent == dir ? juce::String() : parent.getRelativePathFrom (dir), own });
         }
         std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.name.compareNatural (b.name) < 0; });
         out.insert (out.begin(), included.begin(), included.end());

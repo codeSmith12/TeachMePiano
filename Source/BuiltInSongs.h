@@ -56,7 +56,14 @@ inline const std::vector<BuiltInSong>& builtInSongs()
 
 inline std::vector<PickItem> builtInItems()
 {
+    // by level, easiest first, and by name within each level
     std::vector<PickItem> out;
-    for (auto& s : builtInSongs()) out.push_back ({ juce::String (SongLibrary::builtIn) + s.name, s.name, juce::String (s.level) + ", built in" });
+    for (auto* level : { "Beginner", "Medium", "Hard", "Expert" })
+    {
+        const auto from = (std::ptrdiff_t) out.size();
+        for (auto& s : builtInSongs())
+            if (juce::String (s.level) == level) out.push_back ({ juce::String (SongLibrary::builtIn) + s.name, s.name, {}, level });
+        std::sort (out.begin() + from, out.end(), [] (auto& a, auto& b) { return a.name.compareNatural (b.name) < 0; });
+    }
     return out;
 }

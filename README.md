@@ -62,13 +62,18 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   to load. Only the one you pick is opened, and ones you have used before come first.
 - Your piano's own settings are saved when you close its panel, switch pianos or quit,
   and come back when you load it again. The app reopens your last piano and volume.
-- Exercises: scales and chords. They work like songs: slow them down, loop them, practice one hand, use Wait for me and
+- Song library: by difficulty and then by name, with your own songs last. Each song has three stars, for whole playthroughs with
+  both hands: 75%, 90%, and 95% with Play at full speed or in a test.
+- Practice time: My progress and the Timer menu show how long you have practiced in all, in the last 7 days and today.
+- Exercises: scales, arpeggios and chords. They work like songs: slow them down, loop them, practice one hand, use Wait for me and
   the tests, and see your progress.
 - Scales: all 12 major, natural minor and harmonic minor scales, one or two octaves, with the usual textbook fingers.
+- Arpeggios: all 12 major and 12 minor, one or two octaves, with the usual fingers. A badge says whether the key you press is
+  the root, 3rd or 5th.
 - Chords: every major and minor chord with its inversions, and the progressions I-IV-V-I (i-iv-V-i in minor) and I-V-vi-IV in
   each key, with the usual fingers and the name and number (I, IV, V, vi) of each chord beside it. A badge at the right shows
   the number of the chord you press.
-- Learning scales and chords by heart: the notes disappear in five levels, from all shown to nothing shown. Two clean runs in a row
+- Learning scales, arpeggios and chords by heart: the notes disappear in five levels, from all shown to nothing shown. Two clean runs in a row
   (95% or better, no hints) take you up a level and a rough one takes you down. The gaps differ each time. Press H for a
   hint. Use the Level button to pick a level yourself or stop it changing. Each hand has its own level.
 - Two files, one for each hand: select both in Open and they play as one song. In the song library,
@@ -94,7 +99,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder
 - Source/BuiltInSongs.h the songs that come with the app
-- Source/Scales.h  the scales and their fingers (no UI, reusable), and Source/Chords.h the chords
+- Source/Scales.h  the scales and their fingers (no UI, reusable), and Source/Chords.h and Source/Arpeggios.h the chords and arpeggios
 - Songs/make_songs.ps1 the beginner arrangements as text; run it to write the MIDI files
 - Songs/convert_classics.pl makes the other built-in songs from Mutopia Project files
 - Songs/fingerings.txt fingers printed in the scores of some built-in songs; the app estimates the others

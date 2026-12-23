@@ -49,6 +49,7 @@ set(FALLING_NOTES_LOGIC_TESTS
   ped
   sl
   songs
+  stars
   state
   t
   tempo
@@ -56,6 +57,7 @@ set(FALLING_NOTES_LOGIC_TESTS
   vel)
 
 set(FALLING_NOTES_GUI_TESTS
+  arps
   chords
   classic
   drill

@@ -130,16 +130,17 @@ data, and uninstalls cleanly.
   scales test compares two scales at level 5 pixel by pixel: do the same here.
 - Hints only when asked for (owner's choice).
 
-## 5. Chords (DONE), arpeggios and melodic minor
+## 5. Chords and arpeggios (DONE), 7th chords and melodic minor
 
 Chords are done: `Source/Chords.h`, `tests/chords.cpp`, 60 exercises, and the **Scales** button is now **Exercises**, with a Scales/Chords switch
-in its list. Arpeggios, 7th chords and melodic minor are still to do.
+in its list. Major and minor arpeggios are done too: `Source/Arpeggios.h`, `tests/arps.cpp`.
+7th chord arpeggios and melodic minor are still to do.
 
 - Follow `Source/Scales.h`: made as songs, fingers set as `printed`, progress under their own id prefix (`arpeggio:`,
   `chord:`). Allow those prefixes in `canFade()`.
 - **Melodic minor:** raised 6th and 7th going up, natural minor coming down. Fingers can differ each way, so `Fingers`
   needs a separate set for going down.
-- **Arpeggios:** major and minor in 12 keys, root position first, one and two octaves. Then dominant and diminished 7ths.
+- **Arpeggios:** dominant and diminished 7ths.
 - Fingers must come from standard textbook patterns. Check them against at least two sources, and leave out any that
   cannot be confirmed. Reuse the scale tests where they apply; a thumb on a black key can be right in some arpeggios.
 

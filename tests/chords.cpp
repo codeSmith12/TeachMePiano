@@ -25,7 +25,7 @@ int main()
     auto shot = [&] (const String& n) { save (m.createComponentSnapshot (m.getLocalBounds()), n); };
     int bad = 0; auto ok = [&] (const char* n, bool b) { bad += ! b; std::printf ("%s  %s\n", b ? "PASS" : "FAIL", n); std::fflush (stdout); };
     const File folder = m.settingsFile.getFile().getSiblingFile ("progress"); if (! folder.getFullPathName().contains ("Falling Notes Test")) return 9;
-    folder.deleteRecursively(); for (auto* k : { "showChords", "scaleOctaves", "autoLevel" }) m.settingsFile.removeValue (k); m.settingsFile.setValue ("startMode", "now");
+    folder.deleteRecursively(); for (auto* k : { "exercises", "scaleOctaves", "autoLevel" }) m.settingsFile.removeValue (k); m.settingsFile.setValue ("startMode", "now");
 
     // written out by hand, not worked out by the code
     auto text = [] (const String& name)
@@ -68,8 +68,8 @@ int main()
     ok ("only notes of the key", inKey); ok ("names match the notes", spelled); ok ("progressions hardly move the hand", hugs);
 
     // in the window
-    m.setTheme ("Aurora"); m.showScales(); loop (100); ok ("opens with scales", m.pickScales->getToggleState() && m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 36);
-    m.pickChords->onClick(); loop (100); ok ("switches to chords", m.pickChords->getToggleState() && ! m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 60);
+    m.setTheme ("Aurora"); m.showScales(); loop (100); ok ("opens with scales", m.kindButtons[0]->getToggleState() && m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 36);
+    m.kindButtons[2]->onClick(); loop (100); ok ("switches to chords", m.kindButtons[2]->getToggleState() && ! m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 60);
     save (m.scaleList->list.createComponentSnapshot (m.scaleList->list.getLocalBounds()), "ch_list.png");
     ok ("toolbar still has two rows", m.scales.getY() == m.speed.getY());
     m.scaleList->list.onChoose ("C major chord, inversions"); loop (150); ok ("opens", m.engine.song.name == "C major chord, inversions" && ! m.scaleList->isVisible() && m.canFade()); shot ("ch_inv.png");

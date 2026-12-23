@@ -6,6 +6,7 @@
 #include "BuiltInSongs.h"
 #include "Scales.h"
 #include "Chords.h"
+#include "Arpeggios.h"
 #include "SongTest.h"
 #include "ProgressView.h"
 #include "Drill.h"
@@ -724,6 +725,9 @@ private:
         badge = {};
         if (chordPlayed.name.isEmpty() || test != nullptr) return;
         badge = Rectangle<float> (150, 104).withPosition (keys.getRight() - 158, area.getBottom() - 116);
+        // exercises that go very high on a small piano leave room at the left instead
+        for (auto& n : engine.song.notes)
+            if (keyArea[n.pitch].getRight() > badge.getX() - 4) { badge.setX (keys.getX() + 8); break; }
         const float flash = (float) jlimit (0.0, 1.0, 1.0 - (clock() - chordPlayedAt) / 0.45);
         g.setColour (theme->window().interpolatedWith (theme->accent, chordHeld ? 0.45f + 0.55f * flash : 0.0f).withAlpha (0.92f));
         g.fillRoundedRectangle (badge, 10);
@@ -740,6 +744,17 @@ private:
         if (numbered) g.drawText (chordPlayed.name, r.removeFromTop (22), Justification::centred, false);
         g.setFont (FontOptions (13.0f));
         g.drawText (chordPlayed.detail, r, Justification::centred, false);
+    }
+
+    // In an arpeggio, the badge says what the key you pressed last is in the chord.
+    void findNoteRole (int pitch, bool down)
+    {
+        const auto role = engine.song.noteRoles.find (pitch % 12);
+        if (down) chordHeld = role != engine.song.noteRoles.end();
+        else if (held.empty()) chordHeld = false;
+        if (! down || ! chordHeld) return;
+        chordPlayed = role->second;
+        chordPlayedAt = clock();
     }
 
     // Is what you hold one of the exercise's chords? Any octave will do; the lowest note tells its positions apart.
@@ -789,7 +804,8 @@ private:
             countKey (pitch, beat);
         }
         if (! down) fresh.erase (pitch);
-        findChordPlayed();
+        if (engine.song.noteRoles.empty()) findChordPlayed();
+        else findNoteRole (pitch, down);
         if (drill.active && drill.waitingToStart && card == nullptr && panel == nullptr)
         {
             if (down && ! drill.firstChord.empty())
@@ -1452,10 +1468,12 @@ private:
         p.seconds = clock() - run.began;
         p.level = level();
         const int hints = (int) hinted.size(), hiddenHere = (int) hidden.size();
+        const bool starred = p.whole && ! canFade();                // songs have stars, exercises have levels
+        const int starsBefore = progress.stars();
         auto headline = p.whole ? record (p) : "You started at bar " + String (barAt (run.from)) + ", so this is not saved in your progress.";
 
         ResultCard::Content c;
-        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? (isChords() ? "Chords complete!" : canFade() ? "Scale complete!" : "Song complete!") : "You reached the end!";
+        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? (isChords() ? "Chords complete!" : isArpeggio() ? "Arpeggio complete!" : canFade() ? "Scale complete!" : "Song complete!") : "You reached the end!";
         c.subtitle = engine.song.name + "  -  " + p.kindName() + ", " + p.handsName() + (p.hasTiming() ? ", " + p.speedText() + " speed" : String());
         c.big = String (p.percent()) + "% accuracy";
         if (canFade() && p.whole)
@@ -1465,6 +1483,16 @@ private:
             if (news.second.isNotEmpty()) c.lines.add (news.second);
         }
         if (hiddenHere > 0) c.subtitle << ", level " << p.level;
+        if (starred)
+        {
+            c.stars = progress.stars();
+            if (c.stars > starsBefore)
+            {
+                c.lines.add (headline);
+                headline = c.stars == Stars::most ? String ("All 3 stars! You can really play this one.") : c.stars - starsBefore > 1 ? String ("You earned 2 stars!") : String ("You earned a star!");
+            }
+            if (c.stars < Stars::most) c.lines.add (Stars::next (c.stars));
+        }
         c.headline = headline;
         if (p.hasHands())
             for (int h = 0; h < 2; ++h) c.hand[h] = (h == 0 ? "Right hand  " : "Left hand  ") + String (p.hand[h].percent()) + "%";
@@ -1503,19 +1531,33 @@ private:
         return text;
     }
 
+    // over all songs and exercises, since the start
+    double totalPractice() const
+    {
+        double sum = progress.seconds;          // the newest, perhaps not saved yet
+        for (auto& s : store.loadAll()) if (s.id != progress.id) sum += s.seconds;
+        return sum;
+    }
+
+    String practiceText() const
+    {
+        return "All practice: " + durationText (totalPractice()) + "      Last 7 days: " + durationText (practiceLog.lastDays (7)) + "      Today: " + durationText (practiceLog.lastDays (1));
+    }
+
     void saveProgress()
     {
-        if (progressChanged) store.save (progress);
+        if (progressChanged) { store.save (progress); practiceLog.save(); }
         progressChanged = false;
         lastSave = clock();
     }
 
     //==============================================================================
     bool isChords() const { return progress.id.startsWith ("chord:"); }
+    bool isArpeggio() const { return progress.id.startsWith ("arpeggio:"); }
 
     // Learning a scale or chords by heart. The notes to hide are picked anew for each playthrough, so that you learn
     // what is written and not the gaps. Only what is drawn changes: what you have to play stays the same.
-    bool canFade() const { return progress.id.startsWith ("scale:") || isChords(); }
+    bool canFade() const { return progress.id.startsWith ("scale:") || isChords() || isArpeggio(); }
     int level() const    { return canFade() ? progress.fading[hands].level : 1; }
     bool isHidden (const Note& n) const { return hidden.count (n.start) > 0 && hinted.count (n.start) == 0; }
 
@@ -1584,7 +1626,7 @@ private:
             return { true, (change == Fading::up ? "Level up! Level " : "Back to level ") + String (f.level) + ": " + Fading::describe (f.level) + "." };
         }
         if (f.clean == 0) return { false, {} };
-        if (f.level == Fading::levels) return { false, f.clean > 1 ? String ("You know ") + (isChords() ? "these chords" : "this scale") + " by heart!" : String ("All from memory! Do it once more to be sure.") };
+        if (f.level == Fading::levels) return { false, f.clean > 1 ? String ("You know ") + (isChords() ? "these chords" : isArpeggio() ? "this arpeggio" : "this scale") + " by heart!" : String ("All from memory! Do it once more to be sure.") };
         return { false, "Clean! One more like this takes you to level " + String (f.level + 1) + "." };
     }
 
@@ -1655,7 +1697,7 @@ private:
     {
         if (isGoing()) togglePlay();
         closeCard();
-        panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme, store.loadAll());
+        panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme, store.loadAll(), practiceText());
         panel->onClose = later ([this] { closeProgress(); });
         panel->onDrill = [safe = SafePointer<MainComponent> (this)] (int h)
         {
@@ -2120,6 +2162,8 @@ private:
     {
         PopupMenu menu;
         const bool on = sessionEnd > 0 || sessionPaused > 0;
+        menu.addItem (practiceText(), false, false, [] {});
+        menu.addSeparator();
         menu.addSectionHeader ("Practice session");
         for (int minutes : { 10, 15, 20, 25, 30, 45, 60 })
             menu.addItem (String (minutes) + " minutes", true, on && sessionMinutes == minutes, [this, minutes] { startSession (minutes); });
@@ -2161,6 +2205,7 @@ private:
         c.title = "Practice session done";
         c.subtitle = "Timer: " + durationText (sessionMinutes * 60 - left);
         c.big = durationText (sessionPlayed) + " of playing";
+        c.lines.add (practiceText());
         c.headline = sessionPlayed < 1 ? "Your next session is a fresh start." : "Nice work. Regular practice adds up.";
         c.lines.add (sessionRuns == 0 ? String ("No songs finished this time.")
                                       : "Songs finished: " + String (sessionRuns) + "     Average accuracy: " + String (roundToInt (100 * sessionAccuracy / sessionRuns)) + "%");
@@ -2177,6 +2222,7 @@ private:
         if (! replayMode && now - lastKeyTime < 10)             // time counts while you are playing keys
         {
             progress.seconds += passed;
+            practiceLog.add (passed);
             progressChanged = true;
             if (sessionEnd > 0) sessionPlayed += passed;
         }
@@ -2331,8 +2377,17 @@ private:
             });
             songList = std::make_unique<PickWindow> ("Song library", std::move (list));
         }
-        songList->list.setItems (SongLibrary::items (SongLibrary::folder(), builtInItems()));
+        listSongs();
         songList->open();
+    }
+
+    void listSongs()
+    {
+        std::map<String, int> stars;
+        for (auto& s : store.loadAll()) stars[s.id] = s.stars();
+        auto items = SongLibrary::items (SongLibrary::folder(), builtInItems());
+        for (auto& i : items) i.stars = stars[i.id.startsWith (SongLibrary::builtIn) ? i.id : i.name];     // as in useSong
+        songList->list.setItems (std::move (items));
     }
 
     void loadFromLibrary (const String& id)
@@ -2358,13 +2413,19 @@ private:
         if (scaleList == nullptr)
         {
             auto list = std::make_unique<PickList> ("Type to filter, for example: C major", "exercise", "Open");
-            list->onChoose = [this] (const String& name) { if (showingChords()) loadChords (name); else loadScale (name); };
-            for (bool chords : { false, true })
-                (chords ? pickChords : pickScales) = &list->addButton (chords ? "Chords" : "Scales", [this, chords]
+            list->setSize (620, 520);
+            list->onChoose = [this] (const String& name)
+            {
+                if (exerciseKind() == "chords") loadChords (name);
+                else if (exerciseKind() == "arpeggios") loadArpeggio (name);
+                else loadScale (name);
+            };
+            for (auto* kind : { "Scales", "Arpeggios", "Chords" })
+                kindButtons.push_back (&list->addButton (kind, [this, name = String (kind).toLowerCase()]
                 {
-                    settingsFile.setValue ("showChords", chords);
+                    settingsFile.setValue ("exercises", name);
                     listScales();
-                });
+                }));
             scaleOctaves = &list->addButton ({}, [this]
             {
                 settingsFile.setValue ("scaleOctaves", octaves() == 1 ? 2 : 1);
@@ -2376,17 +2437,19 @@ private:
         scaleList->open();
     }
 
-    bool showingChords() const { return settingsFile.getBoolValue ("showChords", false); }
+    String exerciseKind() const { return settingsFile.getValue ("exercises", "scales"); }     // or arpeggios or chords
     int octaves() const { return jlimit (1, 2, settingsFile.getIntValue ("scaleOctaves", 1)); }
 
     void listScales()
     {
         std::vector<PickItem> items;
-        if (showingChords()) for (auto& c : ChordExercise::all()) items.push_back ({ c.name(), c.name(), c.signature });
-        else for (auto& s : Scale::all()) items.push_back ({ s.name(), s.name() + (octaves() == 1 ? ", 1 octave" : ", 2 octaves"), s.signature() });
-        pickScales->setToggleState (! showingChords(), dontSendNotification);
-        pickChords->setToggleState (showingChords(), dontSendNotification);
-        scaleOctaves->setVisible (! showingChords());
+        const auto kind = exerciseKind();
+        const String size = octaves() == 1 ? ", 1 octave" : ", 2 octaves";
+        if (kind == "chords") for (auto& c : ChordExercise::all()) items.push_back ({ c.name(), c.name(), c.signature });
+        else if (kind == "arpeggios") for (auto& a : Arpeggio::all()) items.push_back ({ a.name(), a.name() + size, a.signature });
+        else for (auto& s : Scale::all()) items.push_back ({ s.name(), s.name() + size, s.signature() });
+        for (auto* b : kindButtons) b->setToggleState (b->getButtonText().equalsIgnoreCase (kind), dontSendNotification);
+        scaleOctaves->setVisible (kind != "chords");
         scaleList->list.setItems (std::move (items));
         scaleOctaves->setButtonText (octaves() == 1 ? "Use 2 octaves" : "Use 1 octave");
     }
@@ -2410,6 +2473,18 @@ private:
         closeExercises();
     }
 
+    void loadArpeggio (const String& name)
+    {
+        for (auto& a : Arpeggio::all())
+        {
+            if (a.name() != name) continue;
+            auto next = a.song (octaves());
+            const String id = "arpeggio:" + next.name;
+            useSong (std::move (next), id);
+        }
+        closeExercises();
+    }
+
     void closeExercises()
     {
         if (scaleList != nullptr) scaleList->setVisible (false);
@@ -2425,7 +2500,7 @@ private:
         {
             if (c.getResults().isEmpty()) return;
             const auto failed = SongLibrary::add (c.getResults(), SongLibrary::folder());
-            songList->list.setItems (SongLibrary::items (SongLibrary::folder(), builtInItems()));
+            listSongs();
             if (! failed.isEmpty()) fail ("These could not be added: " + failed.joinIntoString (", "));
         });
     }
@@ -2665,7 +2740,8 @@ private:
     int ticksToLoad = 0;
     std::function<void()> startLoading;
     std::unique_ptr<PickWindow> pianoList, songList, scaleList;
-    TextButton *scaleOctaves = nullptr, *pickScales = nullptr, *pickChords = nullptr;         // in scaleList
+    TextButton* scaleOctaves = nullptr;         // in scaleList
+    std::vector<TextButton*> kindButtons;       // in scaleList: scales, arpeggios, chords
     TextButton open { "Open" }, library { "Library" }, scales { "Exercises" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
@@ -2687,6 +2763,7 @@ private:
     std::vector<Chord> visibleChords[2];
     double lastPosition = 0;
     ProgressStore store { settingsFile.getFile().getSiblingFile ("progress") };
+    PracticeLog practiceLog { settingsFile.getFile().getSiblingFile ("practice-days.json") };
     SongProgress progress;              // of the song that is open
     bool progressChanged = false;       // and not saved yet
     double lastSave = 0, lastKeyTime = -1e9, lastTick = 0;

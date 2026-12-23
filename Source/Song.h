@@ -86,6 +86,7 @@ struct Song
     std::vector<Section> sections;
     std::vector<Chord> chords[2];                // for each hand, set by updateFingering
     std::vector<ChordName> chordNames;          // shown beside the notes, for chord exercises
+    std::map<int, ChordName> noteRoles;         // for arpeggios: what each note (0 is C, 11 is B) is in the chord
     std::vector<Tempo> tempos;                  // changes after the start, in order; bpm is the first
     std::vector<Pedal> pedals;                  // when the sustain pedal is held, in order, not overlapping
     juce::String name;

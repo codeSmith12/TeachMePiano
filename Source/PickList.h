@@ -1,8 +1,28 @@
 // A list you can filter by typing. Used by Load piano and Song library.
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <utility>
 
-struct PickItem { juce::String id, name, note; };     // note is the small text on the right
+struct PickItem
+{
+    juce::String id, name, note;        // note is the small text on the right
+    juce::String group {};              // items with the same group, one after another, get a heading
+    int stars = -1;                     // of 3, or -1 to show none
+};
+
+// Three stars in a row, the earned ones filled.
+inline void drawStars (juce::Graphics& g, juce::Rectangle<float> area, int earned, juce::Colour empty)
+{
+    const float step = area.getWidth() / 3, size = juce::jmin (step, area.getHeight()) * 0.46f;
+    for (int i = 0; i < 3; ++i)
+    {
+        juce::Path star;
+        star.addStar ({ area.getX() + step * ((float) i + 0.5f), area.getCentreY() + size * 0.05f }, 5, size * 0.45f, size);
+        g.setColour (i < earned ? juce::Colour (0xffffc94d) : empty);
+        if (i < earned) g.fillPath (star);
+        else g.strokePath (star, juce::PathStrokeType (juce::jmax (1.0f, size * 0.09f)));
+    }
+}
 
 // Double-click, press Enter or use the button to choose.
 class PickList : public juce::Component, private juce::ListBoxModel
@@ -15,7 +35,7 @@ public:
         for (auto* c : std::initializer_list<juce::Component*> { &filter, &list, &status, &load }) addAndMakeVisible (c);
         filter.setTextToShowWhenEmpty (hint, juce::Colours::grey);
         filter.onTextChange = [this] { update(); };
-        filter.onReturnKey  = [this] { choose (juce::jmax (0, list.getSelectedRow())); };
+        filter.onReturnKey  = [this] { choose (juce::jmax (firstItem(), list.getSelectedRow())); };
         list.setModel (this);
         list.setRowHeight (26);
         load.onClick = [this] { choose (list.getSelectedRow()); };
@@ -53,16 +73,42 @@ public:
     void paint (juce::Graphics& g) override { g.fillAll (findColour (juce::ResizableWindow::backgroundColourId)); }
 
 private:
+    static constexpr int starWidth = 60;
+
     int getNumRows() override { return (int) shown.size(); }
+
+    bool isItem (int row) const { return juce::isPositiveAndBelow (row, (int) shown.size()) && shown[(size_t) row].id.isNotEmpty(); }
+    int firstItem() const
+    {
+        for (int i = 0; i < (int) shown.size(); ++i) if (isItem (i)) return i;
+        return 0;
+    }
 
     void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool selected) override
     {
         if (! juce::isPositiveAndBelow (row, (int) shown.size())) return;
         const auto& item = shown[(size_t) row];
+        if (! isItem (row))             // a heading
+        {
+            g.setColour (findColour (juce::ToggleButton::tickColourId));
+            g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+            g.drawText (item.name, 8, 0, w - 170, h, juce::Justification::centredLeft);
+            g.setFont (juce::FontOptions (13.0f));
+            g.drawText (item.note, w - 150, 0, 142, h, juce::Justification::centredRight);
+            g.fillRect (8, h - 2, w - 16, 1);
+            return;
+        }
         if (selected) g.fillAll (findColour (juce::TextButton::buttonOnColourId));
         g.setFont (juce::FontOptions (15.0f));
         g.setColour (selected ? juce::Colours::white : findColour (juce::ListBox::textColourId));
-        g.drawText (item.name, 8, 0, w - 160, h, juce::Justification::centredLeft);
+        if (item.stars >= 0)
+        {
+            drawStars (g, juce::Rectangle<int> (w - starWidth - 8, 0, starWidth, h).toFloat(), item.stars, findColour (juce::ListBox::textColourId).withAlpha (0.35f));
+            w -= starWidth + 8;
+            g.setColour (selected ? juce::Colours::white : findColour (juce::ListBox::textColourId));
+        }
+        const int indent = item.group.isEmpty() ? 8 : 18;
+        g.drawText (item.name, indent, 0, w - 152 - indent, h, juce::Justification::centredLeft);
         g.setColour (findColour (juce::ListBox::textColourId).withAlpha (0.6f));
         g.drawText (item.note, w - 150, 0, 142, h, juce::Justification::centredRight);
     }
@@ -74,11 +120,19 @@ private:
 
     void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override { choose (row); }
     void returnKeyPressed (int row) override { choose (row); }
-    void selectedRowsChanged (int) override { load.setEnabled (list.getSelectedRow() >= 0); }
+    void selectedRowsChanged (int) override
+    {
+        const int row = list.getSelectedRow(), from = std::exchange (lastRow, row);
+        load.setEnabled (isItem (row));
+        if (row < 0 || isItem (row)) return;
+        // the arrow keys skip headings
+        const int next = row < from && row > 0 ? row - 1 : row + 1;
+        if (isItem (next)) list.selectRow (next);
+    }
 
     void choose (int row)
     {
-        if (! juce::isPositiveAndBelow (row, (int) shown.size()) || onChoose == nullptr) return;
+        if (! isItem (row) || onChoose == nullptr) return;
         const auto id = shown[(size_t) row].id;     // a copy, in case choosing changes the list
         onChoose (id);
     }
@@ -86,16 +140,36 @@ private:
     void update()
     {
         shown.clear();
-        for (auto& p : all) if ((p.name + " " + p.note).containsIgnoreCase (filter.getText().trim())) shown.push_back (p);
+        int count = 0, heading = -1, earned = 0, possible = 0;
+        const auto finishHeading = [&] { if (heading >= 0 && possible > 0) shown[(size_t) heading].note = juce::String (earned) + " of " + juce::String (possible) + " stars"; };
+        juce::String group;
+        for (auto& p : all)
+        {
+            if (! (p.name + " " + p.note + " " + p.group).containsIgnoreCase (filter.getText().trim())) continue;
+            if (p.group != group && p.group.isNotEmpty())
+            {
+                finishHeading();
+                heading = (int) shown.size();
+                earned = possible = 0;
+                shown.push_back ({ {}, p.group, {} });
+            }
+            group = p.group;
+            if (p.stars >= 0) { earned += p.stars; possible += 3; }
+            shown.push_back (p);
+            ++count;
+        }
+        finishHeading();
+        lastRow = -1;
         list.updateContent();
         list.deselectAllRows();
         list.repaint();
         load.setEnabled (false);
-        status.setText (juce::String (shown.size()) + " " + countNoun + (shown.size() == 1 ? "" : "s"), juce::dontSendNotification);
+        status.setText (juce::String (count) + " " + countNoun + (count == 1 ? "" : "s"), juce::dontSendNotification);
     }
 
     juce::String countNoun;
-    std::vector<PickItem> all, shown;
+    std::vector<PickItem> all, shown;       // shown has the headings too, which have no id
+    int lastRow = -1;
     juce::TextEditor filter;
     juce::ListBox list;
     juce::Label status;

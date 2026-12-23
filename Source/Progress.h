@@ -66,6 +66,28 @@ struct DrillRecord
     double speed = 0;
 };
 
+// Three stars for each song, for whole playthroughs with both hands. The third is for really playing it: at full speed,
+// or from memory, without the song waiting for you.
+struct Stars
+{
+    static constexpr int most = 3;
+    static constexpr int percent[most] { 75, 90, 95 };
+
+    static int earned (const Performance& p)
+    {
+        if (p.hands != 3 || ! p.whole) return 0;
+        const bool really = p.kind == Performance::memory || (p.kind != Performance::wait && p.speed >= 0.995);
+        const int score = p.percent();
+        return score >= percent[2] && really ? 3 : score >= percent[1] ? 2 : score >= percent[0] ? 1 : 0;
+    }
+
+    static juce::String next (int have)         // what the next star takes; empty if there are none left
+    {
+        if (have >= most) return {};
+        return "Next star: " + juce::String (percent[have]) + "% with both hands" + (have == 2 ? ", using Play at full speed" : "");
+    }
+};
+
 struct SongProgress
 {
     juce::String id;                    // what the file is named after
@@ -75,6 +97,13 @@ struct SongProgress
     std::vector<HandFix> handFixes;
     Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
     std::vector<DrillRecord> drills;
+
+    int stars() const
+    {
+        int most = 0;
+        for (auto& r : runs) most = juce::jmax (most, Stars::earned (r));
+        return most;
+    }
 
     void recordDrill (int firstBar, int lastBar, int hands, juce::int64 when, double speed)
     {
@@ -164,6 +193,46 @@ struct SongProgress
     }
 };
 
+// How long you practiced on each day, over all songs and exercises.
+class PracticeLog
+{
+public:
+    explicit PracticeLog (juce::File f) : file (std::move (f))
+    {
+        const auto data = juce::JSON::parse (file.loadFileAsString());
+        if (auto* o = data.getDynamicObject())
+            for (auto& d : o->getProperties()) days[d.name.toString()] = juce::jmax (0.0, (double) d.value);
+    }
+
+    void add (double seconds, juce::Time now = juce::Time::getCurrentTime()) { days[nameOf (now)] += seconds; }
+
+    // today and the days before it, this many in all
+    double lastDays (int count, juce::Time now = juce::Time::getCurrentTime()) const
+    {
+        // counted from noon, so that a change of the clocks cannot skip a day
+        const juce::Time noon (now.getYear(), now.getMonth(), now.getDayOfMonth(), 12, 0);
+        double sum = 0;
+        for (int i = 0; i < count; ++i)
+            if (const auto d = days.find (nameOf (noon - juce::RelativeTime::days (i))); d != days.end()) sum += d->second;
+        return sum;
+    }
+
+    bool save() const
+    {
+        auto* o = new juce::DynamicObject();
+        const juce::var data (o);
+        for (auto& [day, seconds] : days) o->setProperty (day, seconds);
+        file.getParentDirectory().createDirectory();
+        return file.replaceWithText (juce::JSON::toString (data));
+    }
+
+private:
+    static juce::String nameOf (juce::Time t) { return t.formatted ("%Y-%m-%d"); }
+
+    juce::File file;
+    std::map<juce::String, double> days;        // seconds
+};
+
 class ProgressStore
 {
 public:
@@ -211,7 +280,7 @@ public:
     {
         if (id.startsWith ("built-in:")) return id.fromFirstOccurrenceOf (":", false, false);
         if (id.startsWith ("scale:")) return id.fromFirstOccurrenceOf (":", false, false) + " (scale)";
-        if (id.startsWith ("chord:")) return id.fromFirstOccurrenceOf (":", false, false);
+        if (id.startsWith ("chord:") || id.startsWith ("arpeggio:")) return id.fromFirstOccurrenceOf (":", false, false);
         return id;
     }
 

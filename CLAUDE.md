@@ -28,6 +28,8 @@ notes hit just before stopping a timed test count in the total). Key times allow
 Progress for each song (Source/Progress.h): each whole playthrough with Play, Wait for me or a test is marked and saved. A run is
 only compared with ones of the same kind and hands that were at least as fast. Practice time counts while keys are being played.
 With both hands, each gets its own score; a wrong key goes to the hand with the nearest written note (handOfWrongKey).
+Stars (Stars in Source/Progress.h) are worked out from the saved runs, not stored: 75%, 90%, then 95% without Wait for me at full speed. Songs only.
+Practice time per day is in practice-days.json (PracticeLog, from Dec 23, 2026); the total is the sum over all songs' files.
 Switched hands are saved there too, by start and pitch (HandFix), and put back when the song is opened.
 Metronome while practicing (Engine::click), with a count-in that the audio side ends exactly in time.
 3 second countdown before Play, result card with fireworks at the end, practice session timer that never interrupts playing.
@@ -47,6 +49,9 @@ partway through is not supported: the last one is used for the whole song.
 Scales (Source/Scales.h): made as songs, progress kept under "scale:" names. Fingers are the usual textbook ones, set as printed.
 Chords (Source/Chords.h) work the same way under "chord:" names: inversions and progressions, both hands an octave apart, chord names beside
 the notes (Song::chordNames, hidden with them). The badge (drawChordBadge) shows the number of the chord pressed last, never the next one. Fingers checked against two teachers' pages. Both are opened with the Exercises button.
+Arpeggios (Source/Arpeggios.h, "arpeggio:" names): root position, major and minor. Fingers from two full charts that agree, robertkelleyphd.com/home/arpfing.htm and
+www.cs.miami.edu/~burt/music/finger-charts.html, except the left hand in Gb (3 as in Kelley, 4 in Miami) and which finger starts the right hand on Ab, Db, Eb, F#m,
+C#m and G#m (2 as in Kelley, 3 in Miami). Song::noteRoles gives the badge its root, 3rd and 5th.
 Melodic minor is left out: its fingers differ going up and coming down.
 
 Built-in pianos (Source/Pianos.h): Bright grand, Dark grand and Soft felt are one set of recordings (Salamander Grand Piano V3, CC BY 3.0:
@@ -54,7 +59,7 @@ keep the credit in Piano/CREDITS.md, README and the piano panel) with different 
 of memory while used, freed when a plugin loads. Always measure at full velocity too: the owner plays loud (62 to 127) and heard crackling
 when only 0.7 was measured. Source/Limiter.h is last in the chain, after the volume, for plugins too. Voiced by measuring only: adjust PianoStyle::all() to the owner's ears.
 
-Learning by heart (Source/Fading.h): scales and chords only, as a first try before songs. Notes fade in five levels, changed automatically with
+Learning by heart (Source/Fading.h): scales, arpeggios and chords only, as a first try before songs. Notes fade in five levels, changed automatically with
 a manual override. Hints only when asked for, never by themselves (owner's choice). A hidden note must not be given away by
 the other hand, a lit key, sparks or the hands overlay. Ideas for later: hide often missed notes more, a daily mix, speed steps.
 
@@ -107,7 +112,7 @@ plugin target.
   List file names and open only the one picked.
 
 ## Notes
-- User data: %APPDATA%\Falling Notes (settings.xml, used-plugins.txt, pianos\*.state, progress\*.json) and
+- User data: %APPDATA%\Falling Notes (settings.xml, used-plugins.txt, pianos\*.state, progress\*.json, practice-days.json) and
   Documents\Falling Notes Songs.
 - For automated checks start the app with --test: it opens normally but does not reopen the last
   piano, so no plugin is loaded.
