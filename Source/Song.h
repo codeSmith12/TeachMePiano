@@ -147,7 +147,49 @@ struct Song
         }
 
         for (auto& n : s.notes) s.length = juce::jmax (s.length, n.start + n.length);
+        s.prepareSections();
         *this = std::move (s);
         return true;
+    }
+
+    double lengthInBars() const { return std::ceil (length / beatsPerBar - 0.001); }
+
+    // Tidies the file's markers. Without useful ones, makes sections of 8 bars, or longer in long songs.
+    void prepareSections()
+    {
+        std::stable_sort (sections.begin(), sections.end(), [] (auto& a, auto& b) { return a.start < b.start; });
+        std::vector<Section> tidy;
+        for (auto& m : sections)
+            if (m.name.trim().isNotEmpty() && m.start < length && (tidy.empty() || m.start > tidy.back().start + 0.01))
+                tidy.push_back ({ m.start, m.name.trim() });
+        sections.clear();
+        if (tidy.size() >= 2 && tidy.size() <= 40)
+        {
+            if (! notes.empty() && notes[0].start < tidy[0].start - 0.01) sections.push_back ({ 0, "Start" });
+            sections.insert (sections.end(), tidy.begin(), tidy.end());
+            return;
+        }
+        const int bars = juce::jmax (1, (int) lengthInBars());
+        int size = 8;
+        while (bars > size * 24) size *= 2;
+        for (int b = 0; b < bars; b += size)
+        {
+            const int last = juce::jmin (bars, b + size);
+            sections.push_back ({ (double) b * beatsPerBar, last == b + 1 ? "Bar " + juce::String (last)
+                                                                        : "Bars " + juce::String (b + 1) + "-" + juce::String (last) });
+        }
+    }
+
+    // the section playing at this beat, or -1 before the first one
+    int sectionAt (double beat) const
+    {
+        int found = -1;
+        for (size_t i = 0; i < sections.size(); ++i) if (sections[i].start <= beat + 0.01) found = (int) i;
+        return found;
+    }
+
+    double sectionEnd (int i) const
+    {
+        return i + 1 < (int) sections.size() ? sections[(size_t) i + 1].start : lengthInBars() * beatsPerBar;
     }
 };

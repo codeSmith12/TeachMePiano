@@ -20,11 +20,11 @@ are unconfirmed. Hand splitting matches the JavaScript version (92.6% on one son
 Done: MIDI open, falling notes, hand auto-split and click-to-switch, play/speed, hand select,
 mute my part, arrow-key note stepping, Wait for me, built-in placeholder tone, VST3/AU load
 from a list of installed plugins, volume (0 to 400%), song library window, saved plugin settings,
-last piano and volume reopened at start.
+last piano and volume reopened at start, section buttons, section and 2-bar looping.
 
 ## Still to port from max-device/falling_notes.js
-Section buttons and section/2-bar looping; memory test; timed test (metronome, early/late);
-estimated fingering and hand overlay. Suggested order: looping, then the two tests.
+Memory test; timed test (metronome, early/late);
+estimated fingering and hand overlay. Suggested order: the two tests first.
 
 ## Also not built
 More built-in songs (only Ode to Joy so far), saving hand corrections, real piano samples,
@@ -34,7 +34,8 @@ plugin target.
 - Wait for me advances only when all notes are held together, freshly pressed, with no
   wrong key held.
 - Left/right arrows move one note or chord, not a bar or section.
-- Picking a section then Play starts from that section.
+- Picking a section then Play starts from that section. (App: if a section is looping, the loop
+  moves to the one picked. The device turns looping off.)
 - Hiding a hand should also silence it (device behaviour).
 - Hands overlay must be possible to turn off.
 - Held keys keep sounding until released, even when Wait for me moves on.

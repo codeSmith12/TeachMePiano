@@ -15,7 +15,7 @@ class MainComponent : public Component, private Timer
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings })
+        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -24,7 +24,9 @@ public:
         open.onClick     = [this] { chooseSong(); };
         library.onClick  = [this] { showLibrary(); };
         play.onClick     = [this] { togglePlay(); };
-        restart.onClick  = [this] { goTo (0); };
+        restart.onClick  = [this] { goTo (engine.isLooping() ? engine.getLoopStart() : 0); };
+        loopSection.onClick = [this] { setLoop (loopMode == LoopMode::section ? LoopMode::off : LoopMode::section); };
+        loopBars.onClick    = [this] { setLoop (loopMode == LoopMode::twoBars ? LoopMode::off : LoopMode::twoBars); };
         both.onClick     = [this] { choose (3); };
         left.onClick     = [this] { choose (2); };
         right.onClick    = [this] { choose (1); };
@@ -58,6 +60,8 @@ public:
 
         MemoryInputStream demo (BinaryData::OdeToJoy_mid, BinaryData::OdeToJoy_midSize, false);
         engine.song.load (demo, "Ode to Joy");
+
+        makeSectionButtons();
 
         addDefaultFormatsToManager (formats);
         devices.initialiseWithDefaultDevices (0, 2);
@@ -115,6 +119,20 @@ public:
             b->setBounds (row.removeFromLeft (w).reduced (2));
         speed.setBounds (row.reduced (2));
         volume.setBounds (getLocalBounds().withTrimmedTop (44).removeFromTop (24).removeFromRight (280).reduced (6, 1));
+
+        // loop buttons, then the sections, wrapping onto more rows if needed
+        int x = 4, y = 70;
+        auto place = [&] (TextButton& b, int w)
+        {
+            if (x + w > getWidth() - 4 && x > 4) { x = 4; y += 28; }
+            b.setBounds (Rectangle<int> (x, y, w, 28).reduced (2));
+            x += w;
+        };
+        place (loopSection, 105);
+        place (loopBars, 95);
+        x += 10;
+        for (auto* b : sectionButtons) place (*b, jlimit (50, 200, b->getButtonText().length() * 8 + 24));
+        stripBottom = y + 30;
     }
 
     bool keyPressed (const KeyPress& k) override
@@ -135,11 +153,13 @@ public:
         info.removeFromRight (280);     // the volume slider sits here
         const auto& song = engine.song;
         g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
-                        + (song.guessedHands ? "   (hands are guessed: click a note to switch it)" : ""),
+                        + (song.guessedHands ? "   (hands are guessed: click a note to switch it)" : "")
+                        + loopText(),
                     info, Justification::centredLeft);
         if (waiting)
             g.drawText ("Wrong keys: " + String (wrong), info, Justification::centredRight);
 
+        area.setTop ((float) stripBottom);
         const auto keys = area.removeFromBottom (jlimit (70.0f, 140.0f, area.getHeight() * 0.2f));
         int lo = 127, hi = 0;
         for (auto& n : song.notes) { lo = jmin (lo, n.pitch); hi = jmax (hi, n.pitch); }
@@ -233,6 +253,7 @@ private:
             messages.swap (engine.input);
         }
         for (auto& m : messages) key (m.getNoteNumber(), m.isNoteOn());
+        showCurrentSection();
         if (play.getButtonText() != (engine.playing ? "Stop" : "Play")) refresh();
         repaint();
     }
@@ -281,6 +302,14 @@ private:
             if (direction > 0 && n.start > now + 0.02) { target = n.start; break; }
             if (direction < 0) { if (n.start >= now - 0.02) break; target = n.start; }
         }
+        if (engine.isLooping())
+        {
+            // stay inside the loop: forward from its last note goes back to its first
+            double first = -1;
+            for (auto& n : engine.song.notes)
+                if (mine (n) && n.start >= engine.getLoopStart() - 0.02 && n.start < engine.getLoopEnd() - 0.02) { first = n.start; break; }
+            if (first >= 0 && (target < first || target >= engine.getLoopEnd() - 0.02)) target = first;
+        }
         if (target < 0) return;
         engine.playing = false;
         goTo (target);
@@ -296,10 +325,78 @@ private:
         refresh();
     }
 
-    void togglePlay()
+    enum class LoopMode { off, section, twoBars };
+
+    // Loops the current section, or two bars from the current bar, and goes to its start.
+    void setLoop (LoopMode mode)
     {
+        const auto& song = engine.song;
+        double start = 0, end = 0;
+        if (mode == LoopMode::section)
+        {
+            const int i = jmax (0, song.sectionAt (engine.position));
+            start = song.sections[(size_t) i].start;
+            end = song.sectionEnd (i);
+        }
+        else if (mode == LoopMode::twoBars)
+        {
+            const double bar = jmin (std::floor (engine.position / song.beatsPerBar + 0.001), jmax (0.0, song.lengthInBars() - 1));
+            start = bar * song.beatsPerBar;
+            end = start + 2 * song.beatsPerBar;
+        }
+        loopMode = mode;
+        engine.setLoop (start, end);
+        if (mode != LoopMode::off) goTo (start);
+        refresh();
+    }
+
+    // Goes to a section. If a section is looping, the loop moves there; a two-bar loop ends.
+    void chooseSection (int i)
+    {
+        const auto mode = loopMode;
+        setLoop (LoopMode::off);
+        goTo (engine.song.sections[(size_t) i].start);
+        if (mode != LoopMode::section) return;
+        engine.seek (engine.song.sections[(size_t) i].start);
+        setLoop (LoopMode::section);
+    }
+
+    void makeSectionButtons()
+    {
+        sectionButtons.clear();
+        for (int i = 0; i < (int) engine.song.sections.size(); ++i)
+        {
+            auto* b = sectionButtons.add (new TextButton (engine.song.sections[(size_t) i].name));
+            b->setWantsKeyboardFocus (false);
+            b->setColour (TextButton::buttonOnColourId, Colour (0xff4f8cf2));
+            b->onClick = [this, i] { chooseSection (i); };
+            addAndMakeVisible (b);
+        }
+        resized();
+    }
+
+    void showCurrentSection()
+    {
+        const int now = engine.song.sectionAt (engine.position);
+        for (int i = 0; i < sectionButtons.size(); ++i) sectionButtons[i]->setToggleState (i == now, dontSendNotification);
+    }
+
+    String loopText() const
+    {
+        if (! engine.isLooping()) return {};
+        const int first = (int) (engine.getLoopStart() / engine.song.beatsPerBar + 0.001) + 1;
+        const int last = jmax (first, (int) std::ceil (engine.getLoopEnd() / engine.song.beatsPerBar - 0.001));
+        return "   looping bars " + String (first) + "-" + String (last);
+    }
+
+    void togglePlay()    {
         if (waiting) setWaiting (false);
-        if (! engine.playing && engine.position >= engine.song.length) engine.seek (0);
+        if (! engine.playing)
+        {
+            const double now = engine.position;
+            if (engine.isLooping() && (now < engine.getLoopStart() || now >= engine.getLoopEnd())) engine.seek (engine.getLoopStart());
+            else if (! engine.isLooping() && now >= engine.song.length) engine.seek (0);
+        }
         engine.playing = ! engine.playing;
         if (! engine.playing) engine.silence();
         refresh();
@@ -328,6 +425,9 @@ private:
         both.setToggleState (hands == 3, dontSendNotification);
         wait.setToggleState (waiting, dontSendNotification);
         mute.setToggleState (muteMine, dontSendNotification);
+        loopSection.setToggleState (loopMode == LoopMode::section, dontSendNotification);
+        loopBars.setToggleState (loopMode == LoopMode::twoBars, dontSendNotification);
+        showCurrentSection();
         pianoWindow.setEnabled (engine.getPlugin() != nullptr);
         repaint();
     }
@@ -361,6 +461,8 @@ private:
             const ScopedLock sl (engine.lock);
             engine.song = std::move (next);
         }
+        makeSectionButtons();
+        setLoop (LoopMode::off);
         goTo (0);
     }
 
@@ -529,7 +631,11 @@ private:
     std::unique_ptr<PickWindow> pianoList, songList;
     TextButton open { "Open song" }, library { "Song library" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
-               pianoWindow { "Piano panel" }, settings { "Settings" };
+               pianoWindow { "Piano panel" }, settings { "Settings" },
+               loopSection { "Loop section" }, loopBars { "Loop 2 bars" };
+    OwnedArray<TextButton> sectionButtons;
+    LoopMode loopMode = LoopMode::off;
+    int stripBottom = 100;              // where the falling notes start
     Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight }, volume { Slider::LinearHorizontal, Slider::TextBoxRight };
     std::vector<std::pair<Rectangle<float>, size_t>> shown;
     std::map<int, bool> held;           // pitch -> was it a wanted note

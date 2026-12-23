@@ -83,6 +83,18 @@ public:
         flush = true;
     }
 
+    // Repeats this range of beats while playing. An end of 0 turns looping off.
+    void setLoop (double start, double end)
+    {
+        const juce::ScopedLock sl (lock);
+        loopStart = start;
+        loopEnd = end;
+    }
+
+    bool isLooping() const       { return loopEnd > loopStart; }
+    double getLoopStart() const  { return loopStart; }
+    double getLoopEnd() const    { return loopEnd; }
+
     void setPlugin (std::unique_ptr<juce::AudioPluginInstance> next)
     {
         if (next != nullptr && rate > 0) next->prepareToPlay (rate, block);
@@ -132,22 +144,23 @@ public:
 
         if (playing)
         {
-            const double from = position, perSample = song.bpm * speed / 60.0 / rate;
-            const double to = from + perSample * info.numSamples;
-            auto offset = [&] (double beat) { return juce::jlimit (0, info.numSamples - 1, (int) ((beat - from) / perSample)); };
-            for (auto& n : song.notes)
+            const double perSample = song.bpm * speed / 60.0 / rate;
+            double pos = position, at = 0;               // at: how far into this block, in samples
+            bool wraps = true;
+            while (wraps && at < info.numSamples)
             {
-                if (mutedHands & (1 << n.hand)) continue;
-                const double end = n.start + n.length - 0.02;
-                if (end >= from && end < to) stopSongNote (n.pitch, offset (end));
-                if (n.start >= from && n.start < to)
-                {
-                    midi.addEvent (juce::MidiMessage::noteOn (1, n.pitch, 0.7f), offset (n.start));
-                    songSounding[n.pitch] = 1 << n.hand;
-                }
+                double to = pos + perSample * (info.numSamples - at);
+                wraps = isLooping() && pos < loopEnd && to >= loopEnd;
+                if (wraps) to = loopEnd;
+                playNotes (midi, pos, to, perSample, at, info.numSamples, stopSongNote);
+                at += (to - pos) / perSample;
+                pos = to;
+                if (! wraps) break;
+                for (int p = 0; p < 128; ++p) stopSongNote (p, juce::jlimit (0, info.numSamples - 1, (int) at));
+                pos = loopStart;
             }
-            position = to;
-            if (to > song.length + 1) playing = false;
+            position = pos;
+            if (pos > song.length + 1 && ! (isLooping() && pos < loopEnd)) playing = false;
         }
 
         if (plugin != nullptr)
@@ -173,11 +186,30 @@ public:
     }
 
 private:
+    // the song's notes that start or end between two beats
+    template <typename Stop>
+    void playNotes (juce::MidiBuffer& midi, double from, double to, double perSample, double at, int numSamples, Stop& stopSongNote)
+    {
+        auto offset = [&] (double beat) { return juce::jlimit (0, numSamples - 1, (int) (at + (beat - from) / perSample)); };
+        for (auto& n : song.notes)
+        {
+            if (mutedHands & (1 << n.hand)) continue;
+            const double end = n.start + n.length - 0.02;
+            if (end >= from && end < to) stopSongNote (n.pitch, offset (end));
+            if (n.start >= from && n.start < to)
+            {
+                midi.addEvent (juce::MidiMessage::noteOn (1, n.pitch, 0.7f), offset (n.start));
+                songSounding[n.pitch] = 1 << n.hand;
+            }
+        }
+    }
+
     juce::Synthesiser synth;
     juce::MidiMessageCollector collector;
     std::unique_ptr<juce::AudioPluginInstance> plugin;
     juce::AudioBuffer<float> scratch;
     std::atomic<bool> flush { false };
+    double loopStart = 0, loopEnd = 0;          // changed on the UI thread, guarded by lock
     int songSounding[128] {};                   // notes the song has on: 0 or the hand's bit, as in mutedHands. Audio thread only
     float lastGain = 1;
     double rate = 44100;

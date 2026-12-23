@@ -22,6 +22,10 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 - Space: play or stop. Left and right arrows: one note or chord back or forward.
 - Right / Left / Both: the hand you are practicing.
+- Section buttons: jump to that part of the song; Play starts from there. Songs without markers
+  are divided every 8 bars, or more for long songs.
+- Loop section / Loop 2 bars: repeat the current section, or two bars from where you are.
+  Works with Play, Wait for me and the arrow keys. Click again to stop looping.
 - Wait for me: holds until you press the right keys.
 - Mute my part: silences the hand you are practicing during playback.
 - Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
@@ -44,7 +48,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 ## Not done yet
 
-Memory and timed tests, finger numbers and hands, section buttons and looping,
+Memory and timed tests, finger numbers and hands,
 saving your hand corrections, real piano samples,
 plugin (VST3/AU) version.
 
