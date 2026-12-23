@@ -9,11 +9,11 @@ public:
     struct Setup
     {
         std::vector<Note> want;         // the notes to play, sorted by start
-        int beatsPerBar = 4;
+        double beatsPerBar = 4;
         juce::String heading;           // for example "right hand, bars 9-16"
         bool timed = false;
         double from = 0, to = 0;        // timed only: first beat, and the beat where it ends by itself
-        double msPerBeat = 600;
+        std::function<double (double)> msPerBeat = [] (double) { return 600.0; };     // at that beat
         juce::Colour background { 0xff141418 };
     };
 
@@ -46,7 +46,7 @@ public:
     void press (int pitch, double when)
     {
         // keys tried out during the count-in are ignored, but a slightly early first note is not
-        if (! running || (setup.timed && when < setup.from - 400 / setup.msPerBeat)) return;
+        if (! running || (setup.timed && when < setup.from - 400 / setup.msPerBeat (setup.from))) return;
         got.push_back ({ pitch, when });
         repaint();
     }
@@ -67,7 +67,7 @@ public:
         if (setup.timed)
         {
             // a note counts as missed only once there was time to play it
-            const double stopped = beat >= setup.to - 1.5 ? setup.to : beat - 400 / setup.msPerBeat;
+            const double stopped = beat >= setup.to - 1.5 ? setup.to : beat - 400 / setup.msPerBeat (beat);
             timedResult = gradeTimed (setup.want, got, setup.msPerBeat, stopped, setup.beatsPerBar);
         }
         else

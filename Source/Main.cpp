@@ -240,6 +240,14 @@ public:
 
         int whites = 0;
         for (int p = lo; p <= hi; ++p) if (! isBlackKey (p)) ++whites;
+        // with the hands on, show enough keys for a hand to have its real size beside them
+        const int least = handSpace > 0 ? (int) std::ceil (keys.getWidth() / HandOverlay::widestKey (handSpace)) : 0;
+        for (bool up = true; whites < least && (lo > 21 || hi < 108); up = ! up)
+        {
+            if (up ? hi >= 108 : lo <= 21) continue;
+            do up ? ++hi : --lo; while (isBlackKey (up ? hi : lo));
+            ++whites;
+        }
         const float w = keys.getWidth() / (float) whites;
         auto& key = keyArea;
         for (auto& k : key) k = {};
@@ -329,6 +337,7 @@ public:
             if (n.start <= now + 0.001) lit[n.pitch] = theme->hand[n.hand][0].interpolatedWith (theme->hand[n.hand][1], 0.4f).darker (isBlackKey (n.pitch) ? 0.3f : 0.0f);
         }
 
+        drawPedal (g, area, now, perBeat);
         sparks.draw (g, glow);
         g.restoreState();
 
@@ -372,7 +381,35 @@ public:
 
         if (showHands.getToggleState())
             for (int h = 0; h < 2; ++h)
-                if (hands & (1 << h)) handView[h].draw (g, song, h, { keys, key, w, handSpace, now, song.bpm * engine.speed / 60.0, engine.playing, glow }, theme->hand[h][1]);
+                if (hands & (1 << h)) handView[h].draw (g, song, h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow }, theme->hand[h][1]);
+    }
+
+    // A strip at the right shows when the song's pedal is held, and falls with the notes. The label
+    // above it lights up while the song's pedal is down, and gets a bright edge while yours is.
+    // Nothing is shown if the song has no pedal and you have not used one.
+    void drawPedal (Graphics& g, Rectangle<float> area, double now, float perBeat)
+    {
+        const auto& song = engine.song;
+        if (song.pedals.empty() && ! engine.pedalUsed) return;
+        const auto label = Rectangle<float> (area.getRight() - 58, area.getY() + 4, 52, 18);
+        const auto lane = Rectangle<float> (area.getRight() - 15, area.getY(), 9, area.getHeight());
+        const bool down = song.isPedalDown (now);
+        for (auto& p : song.pedals)
+        {
+            const float top = area.getBottom() - (float) (p.up - now) * perBeat + 1, bottom = jmin (area.getBottom(), area.getBottom() - (float) (p.down - now) * perBeat) - 1;
+            if (top > area.getBottom() || bottom < area.getY()) continue;
+            const bool active = p.down <= now;
+            g.setColour (theme->bar.withAlpha (active ? 0.95f : 0.5f));
+            g.fillRoundedRectangle (lane.withTop (top).withBottom (jmax (top + 2, bottom)), 3.5f);
+        }
+        g.setColour (down ? theme->bar : theme->back.withAlpha (0.85f));
+        g.fillRoundedRectangle (label, 5);
+        const bool yours = engine.pedalDown;
+        g.setColour (yours ? theme->text : theme->dimText.withAlpha (0.5f));
+        g.drawRoundedRectangle (label, 5, yours ? 2.5f : 1.0f);
+        g.setColour (down ? Colour (0xff101014) : theme->dimText);
+        g.setFont (FontOptions (12.0f));
+        g.drawText ("Pedal", label, Justification::centred, false);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -604,13 +641,13 @@ private:
         s.timed = inTime;
         s.from = from;
         s.to = end + 0.5;
-        s.msPerBeat = 60000.0 / (song.bpm * engine.speed);
+        s.msPerBeat = [this, speedNow = (double) engine.speed] (double beat) { return 60000.0 / (engine.song.bpmAt (beat) * speedNow); };
 
         s.background = theme->back;
         test = std::make_unique<SongTest> (std::move (s));
         if (inTime)
         {
-            const int countIn = song.beatsPerBar < 3 ? song.beatsPerBar * 2 : song.beatsPerBar;
+            const double countIn = song.beatsPerBar < 3 ? song.beatsPerBar * 2 : song.beatsPerBar;
             test->onStart = [this, from, end, countIn]
             {
                 if (auto* d = devices.getCurrentAudioDevice())

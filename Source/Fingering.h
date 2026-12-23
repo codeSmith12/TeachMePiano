@@ -5,7 +5,15 @@
 #include <cmath>
 #include <vector>
 
-struct Note { int pitch; double start, length; int hand; int finger = 0; };   // times in beats; hand 0 = right; finger 1 = thumb, 0 = none
+struct Note         // times in beats
+{
+    int pitch;
+    double start, length;       // length: how long the key is held
+    int hand;                   // 0 = right, 1 = left
+    int finger = 0;             // 1 = thumb, 0 = none
+    int channel = 0;            // in the MIDI file
+    double ring = 0;            // how long it sounds if the pedal holds it longer than the key, otherwise 0
+};
 
 struct Chord { double start, end; std::vector<size_t> notes; };      // notes one hand plays together
 

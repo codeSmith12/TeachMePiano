@@ -1,5 +1,6 @@
 // Marks what you played in the memory and timed tests against what is written. No UI here.
 #pragma once
+#include <functional>
 #include "Song.h"
 #include <set>
 
@@ -15,7 +16,7 @@ struct MemoryResult
 // Matches your keys to the written notes in order. Timing is not marked, and the notes of a chord
 // can come in any order. Notes after the last one you got right do not count as missed.
 // want must be sorted by start. Same method as grade() in max-device/falling_notes.js.
-inline MemoryResult gradeMemory (const std::vector<Note>& want, const std::vector<int>& got, int beatsPerBar)
+inline MemoryResult gradeMemory (const std::vector<Note>& want, const std::vector<int>& got, double beatsPerBar)
 {
     const int n = (int) want.size(), m = (int) got.size();
     auto barOf = [&] (double beat) { return (int) std::floor (beat / beatsPerBar + 0.001) + 1; };
@@ -88,11 +89,12 @@ struct TimedResult
     int timingPercent() const { return correct > 0 ? juce::roundToInt (100.0 * onTime / correct) : 0; }
 };
 
+// msPerBeat gives the length of a beat at that point of the song.
 // Matches each key to the nearest written note of that pitch within 0.4 s. Within 0.12 s is on time.
 // Same method as gradeTimed() in max-device/falling_notes.js, except that notes you hit just before
 // stopping always count in the total.
 inline TimedResult gradeTimed (const std::vector<Note>& want, const std::vector<TimedKey>& got,
-                               double msPerBeat, double stoppedAt, int beatsPerBar)
+                               const std::function<double (double)>& msPerBeat, double stoppedAt, double beatsPerBar)
 {
     auto barOf = [&] (double beat) { return (int) std::floor (std::max (0.0, beat) / beatsPerBar + 0.001) + 1; };
     TimedResult r;
@@ -101,7 +103,7 @@ inline TimedResult gradeTimed (const std::vector<Note>& want, const std::vector<
     for (auto& k : got)
     {
         int best = -1;
-        double gap = 400 / msPerBeat;
+        double gap = 400 / msPerBeat (k.beat);
         for (size_t i = 0; i < want.size(); ++i)
         {
             const double d = std::abs (want[i].start - k.beat);
@@ -110,7 +112,7 @@ inline TimedResult gradeTimed (const std::vector<Note>& want, const std::vector<
         if (best < 0) { ++r.wrong; r.barsToPractice.insert (barOf (k.beat)); continue; }
         used[(size_t) best] = true;
         ++r.correct;
-        const double off = (k.beat - want[(size_t) best].start) * msPerBeat;
+        const double off = (k.beat - want[(size_t) best].start) * msPerBeat (k.beat);
         offsets.push_back (off);
         if (std::abs (off) <= 120) ++r.onTime;
         else

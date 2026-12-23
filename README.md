@@ -33,14 +33,16 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Timed test: counts in, then plays the song with your part silent and a metronome. Grades the notes
   and how early or late they were (within 0.12 s is on time). Uses the current speed.
 - Finger numbers: a suggested finger on each note, 1 is the thumb. An estimate, not a rule.
-- Show hands: draws see-through hands over the keyboard that glide to the next notes just before you need them. Both switches are remembered.
+- Show hands: draws see-through hands over the keyboard that glide to the next notes just before you need them. The fingers keep their natural length, so when a chord is too wide for one hand the number stays on the key and the finger falls short. Both switches are remembered.
 - Theme: five colour themes, plus switches for the glow, particles and smoke.
 - Lines on the screen: the upright ones mark each C, and the ones across mark each bar. C4 is middle C.
+- Pedal: if a MIDI file includes the sustain pedal, the song uses it and a strip at the right shows when
+  it is held. The Pedal label lights up with the song's pedal and gets a bright edge with yours. You never have to use one.
 - Mute my part: silences the hand you are practicing during playback.
 - Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
 - Key velocity: if your keyboard plays too softly, raise the left handle; lower the right one if it is
   too loud. Your presses are spread between the two. Affects your keys, not the song, and is remembered.
-- Song library: eleven built-in beginner songs, easiest first, plus your own MIDI files. Add songs copies files into
+- Song library: 41 built-in songs, easiest first (11 beginner, 10 medium, 10 hard, 10 expert), plus your own MIDI files. Add songs copies files into
   Documents/Falling Notes Songs. Subfolders there show up as labels, for example Beginner.
 - Load piano: pick from the plugins installed on your computer. Type to filter, double-click
   to load. Only the one you pick is opened, and ones you have used before come first.
@@ -59,7 +61,9 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder
 - Source/BuiltInSongs.h the songs that come with the app
-- Songs/make_songs.ps1 the built-in arrangements as text; run it to write the MIDI files
+- Songs/make_songs.ps1 the beginner arrangements as text; run it to write the MIDI files
+- Songs/convert_classics.pl makes the other built-in songs from Mutopia Project files
+- Songs/CREDITS.md where each built-in song comes from
 - Source/Grading.h marks the memory and timed tests (no UI, reusable)
 - Source/SongTest.h the screen for both tests
 - Source/PickList.h the filterable list both windows use

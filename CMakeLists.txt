@@ -13,11 +13,19 @@ else()
 endif()
 
 juce_add_gui_app(FallingNotes PRODUCT_NAME "Falling Notes")
-# Made by Songs/make_songs.ps1, except OdeToJoy.mid
+# Beginner songs: made by Songs/make_songs.ps1, except OdeToJoy.mid. The others: Songs/convert_classics.pl
 juce_add_binary_data(Songs SOURCES
   Songs/HotCrossBuns.mid Songs/MaryHadALittleLamb.mid Songs/AuClairDeLaLune.mid Songs/LightlyRow.mid
   Songs/OdeToJoy.mid Songs/TwinkleTwinkle.mid Songs/FrereJacques.mid Songs/LondonBridge.mid
-  Songs/WhenTheSaints.mid Songs/JingleBells.mid Songs/AmazingGrace.mid)
+  Songs/WhenTheSaints.mid Songs/JingleBells.mid Songs/AmazingGrace.mid
+  Songs/OldFrenchSong.mid Songs/ForeignLands.mid Songs/BurgmullerArabesque.mid Songs/PreludeInC.mid
+  Songs/Gymnopedie1.mid Songs/PreludeInA.mid Songs/PreludeInEMinor.mid Songs/BurgmullerBallade.mid
+  Songs/SonatinaMinuet.mid Songs/FurElise.mid Songs/Entertainer.mid Songs/WaltzInBMinor.mid
+  Songs/TurkishMarch.mid Songs/RaindropPrelude.mid Songs/PathetiqueAdagio.mid Songs/DebussyArabesque.mid
+  Songs/MapleLeafRag.mid Songs/ClairDeLune.mid Songs/PathetiqueRondo.mid Songs/ImpromptuInEFlat.mid
+  Songs/EtudeOp25No2.mid Songs/EtudeOp25No1.mid Songs/EtudeOp10No9.mid Songs/FantaisieImpromptu.mid
+  Songs/RevolutionaryEtude.mid Songs/BlackKeyEtude.mid Songs/AppassionataFinale.mid Songs/EtudeOp10No2.mid
+  Songs/EtudeOp10No1.mid Songs/Ballade4.mid)
 target_sources(FallingNotes PRIVATE Source/Main.cpp)
 target_compile_definitions(FallingNotes PRIVATE
   $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>

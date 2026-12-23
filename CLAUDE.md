@@ -28,15 +28,22 @@ method, then was changed to keep the hand still: 95% of notes match the usual fi
 not tuned on, against 74% for the device. The device still has the old method.)
 
 Velocity range slider for the player's own keys (softest and hardest, spread evenly between).
+The song's sustain pedal (controller 64) lengthens the song's own notes (Note::ring), so that it does not
+affect the player's keys. It is shown at the right, and is never required.
 Five colour themes (Source/Theme.h), glow, sparks and smoke (Source/Effects.h), each effect with a switch.
 Drawing measured at 60 frames a second with 1,480 sparks on the owner's PC.
+
+41 built-in songs. The 30 medium, hard and expert ones are public domain Mutopia Project files, adapted by
+Songs/convert_classics.pl (credits in Songs/CREDITS.md). Check the license in each source file before adding more.
+Songs can change tempo (Song::bpmAt) and have bars that are not whole beats (3/8, 9/8). A change of time signature
+partway through is not supported: the last one is used for the whole song.
 
 ## Still to port from max-device/falling_notes.js
 Nothing from the original list. The device also has zoom, octave shift, a hit/miss score while
 playing, choosing which track is which hand, and hiding a hand; the app does not.
 
 ## Also not built
-Built-in songs past beginner level (eleven beginner songs so far, see Songs/make_songs.ps1), saving hand corrections, real piano samples,
+Saving hand corrections, real piano samples,
 plugin target.
 
 ## Behaviour the owner asked for
@@ -47,6 +54,7 @@ plugin target.
   moves to the one picked. The device turns looping off.)
 - Hiding a hand should also silence it (device behaviour).
 - Hands overlay must be possible to turn off.
+- The hands' fingers have fixed lengths: only the spread and the angle of the hand change (Source/HandOverlay.h).
 - Held keys keep sounding until released, even when Wait for me moves on.
 - Never scan plugins by opening them: many are effects, and opening one can bring up its own windows.
   List file names and open only the one picked.

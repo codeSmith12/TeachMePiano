@@ -2,9 +2,12 @@
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <algorithm>
+#include <map>
+#include <set>
 #include <vector>
 #include "Fingering.h"
 
+struct Tempo { double start, bpm; };
 struct Section { double start; juce::String name; };
 
 // Guess hands for a one-track file: a beam search that follows where each hand has been.
@@ -73,14 +76,18 @@ inline void autoSplit (std::vector<Note>& notes)
     }
 }
 
+struct Pedal { double down, up; };           // in beats
+
 struct Song
 {
     std::vector<Note> notes;
     std::vector<Section> sections;
     std::vector<Chord> chords[2];                // for each hand, set by updateFingering
+    std::vector<Tempo> tempos;                  // changes after the start, in order; bpm is the first
+    std::vector<Pedal> pedals;                  // when the sustain pedal is held, in order, not overlapping
     juce::String name;
     double bpm = 100, length = 0;
-    int beatsPerBar = 4;
+    double beatsPerBar = 4;                     // in quarter notes, so 1.5 for 3/8
     bool guessedHands = false;
 
     bool load (juce::InputStream& in, const juce::String& title)
@@ -93,6 +100,7 @@ struct Song
         s.name = title;
         std::vector<std::vector<Note>> parts;
         bool haveTempo = false;
+        std::map<int, std::vector<std::pair<double, bool>>> pedalMoves;     // by channel: when, and whether it went down
 
         for (int t = 0; t < file.getNumTracks(); ++t)
         {
@@ -103,26 +111,31 @@ struct Song
             {
                 const auto& m = e->message;
                 const double beat = m.getTimeStamp() / ticks;
-                if (m.isTempoMetaEvent() && ! haveTempo)
+                if (m.isTempoMetaEvent())
                 {
-                    s.bpm = 60.0 / m.getTempoSecondsPerQuarterNote();
-                    haveTempo = true;                    // one tempo per song for now
+                    const double bpm = juce::jlimit (5.0, 1000.0, 60.0 / juce::jmax (0.001, m.getTempoSecondsPerQuarterNote()));
+                    if (! haveTempo) s.bpm = bpm;
+                    else s.tempos.push_back ({ beat, bpm });
+                    haveTempo = true;
                 }
                 else if (m.isTimeSignatureMetaEvent())
                 {
                     int num = 4, den = 4;
                     m.getTimeSignatureInfo (num, den);
-                    s.beatsPerBar = juce::jmax (1, num * 4 / juce::jmax (1, den));
+                    s.beatsPerBar = juce::jmax (0.25, num * 4.0 / juce::jmax (1, den));
                 }
                 else if (m.isTextMetaEvent() && m.getMetaEventType() == 6)
                     s.sections.push_back ({ beat, m.getTextFromTextMetaEvent() });
+                else if (m.isSustainPedalOn() || m.isSustainPedalOff())
+                    pedalMoves[m.getChannel()].push_back ({ beat, m.isSustainPedalOn() });
                 else if (m.isNoteOn() && m.getChannel() != 10 && e->noteOffObject != nullptr)   // 10 = drums
                     part.push_back ({ m.getNoteNumber(), beat,
-                                      e->noteOffObject->message.getTimeStamp() / ticks - beat, 0 });
+                                      e->noteOffObject->message.getTimeStamp() / ticks - beat, 0, 0, m.getChannel() });
             }
             if (! part.empty()) parts.push_back (std::move (part));
         }
         if (parts.empty()) return false;
+        std::stable_sort (s.tempos.begin(), s.tempos.end(), [] (auto& a, auto& b) { return a.start < b.start; });
 
         auto byTime = [] (const Note& a, const Note& b) { return a.start != b.start ? a.start < b.start : a.pitch < b.pitch; };
 
@@ -147,16 +160,82 @@ struct Song
         }
 
         for (auto& n : s.notes) s.length = juce::jmax (s.length, n.start + n.length);
+        s.applyPedal (pedalMoves);
         s.prepareSections();
         s.updateFingering();
         *this = std::move (s);
         return true;
     }
 
+    // Works out when the pedal is held, and how long it keeps each note sounding.
+    void applyPedal (std::map<int, std::vector<std::pair<double, bool>>>& moves)
+    {
+        const double end = length + 0.9;        // the song stops soon after this
+        std::map<int, std::vector<Pedal>> held;
+        for (auto& [channel, list] : moves)
+        {
+            std::stable_sort (list.begin(), list.end(), [] (auto& a, auto& b) { return a.first < b.first; });
+            double down = -1;
+            const auto add = [&, c = channel] (double up) { if (down >= 0 && up > down) held[c].push_back ({ down, up }); down = -1; };
+            for (auto& [beat, pressed] : list)
+            {
+                if (! pressed) add (juce::jmin (beat, end));
+                else if (down < 0) down = beat;
+            }
+            add (end);
+        }
+
+        // the pedals of the channels that are played, joined together
+        std::set<int> played;
+        for (auto& n : notes) played.insert (n.channel);
+        pedals.clear();
+        for (int c : played) pedals.insert (pedals.end(), held[c].begin(), held[c].end());
+        std::sort (pedals.begin(), pedals.end(), [] (auto& a, auto& b) { return a.down < b.down; });
+        std::vector<Pedal> joined;
+        for (auto& p : pedals)
+            if (! joined.empty() && p.down < joined.back().up) joined.back().up = juce::jmax (joined.back().up, p.up);
+            else joined.push_back (p);
+        pedals = std::move (joined);
+
+        // A channel without a pedal of its own shares the others': often each hand has a channel,
+        // but the pedal is only in one. A note stops ringing when its key is played again.
+        double nextStart[128];
+        std::fill (std::begin (nextStart), std::end (nextStart), 1e9);
+        for (auto n = notes.rbegin(); n != notes.rend(); ++n)
+        {
+            const auto& mine = held[n->channel].empty() ? pedals : held[n->channel];
+            const double release = n->start + n->length;
+            auto p = std::lower_bound (mine.begin(), mine.end(), release, [] (const Pedal& a, double beat) { return a.up <= beat; });
+            n->ring = p != mine.end() && p->down < release ? juce::jmin (p->up, nextStart[n->pitch]) - n->start : 0.0;
+            if (n->ring <= n->length) n->ring = 0;
+            nextStart[n->pitch] = juce::jmin (nextStart[n->pitch], n->start);
+        }
+    }
+
+    bool isPedalDown (double beat) const
+    {
+        for (auto& p : pedals) if (p.down <= beat && beat < p.up) return true;
+        return false;
+    }
+
     // call again after changing which hand plays a note
     void updateFingering()
     {
         for (int h = 0; h < 2; ++h) chords[h] = fingerHand (notes, h);
+    }
+
+    double bpmAt (double beat) const
+    {
+        double now = bpm;
+        for (auto& t : tempos) { if (t.start > beat + 0.001) break; now = t.bpm; }
+        return now;
+    }
+
+    // how far apart the metronome clicks: quarter notes, unless they do not fit the bar
+    double pulse() const
+    {
+        if (std::fmod (beatsPerBar, 1.0) == 0) return 1;
+        return beatsPerBar > 1.5 && std::fmod (beatsPerBar, 1.5) == 0 ? 1.5 : 0.5;
     }
 
     double lengthInBars() const { return std::ceil (length / beatsPerBar - 0.001); }

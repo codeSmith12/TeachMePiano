@@ -53,6 +53,7 @@ public:
     std::atomic<float> volume { 1.0f };         // 1 is unchanged; applies to the song and your keyboard
     std::atomic<int> softest { 1 }, hardest { 127 };        // the velocities your softest and hardest key presses become
     std::atomic<int> lastPlayed { 0 }, lastSent { 0 };      // your latest key press, before and after that
+    std::atomic<bool> pedalDown { false }, pedalUsed { false };     // your own pedal: now, and ever
     std::atomic<int> mutedHands { 0 };          // bit 0 right, bit 1 left
     juce::MidiKeyboardState keyboard;
 
@@ -80,6 +81,11 @@ public:
             collector.addMessageToQueue (changed);
         }
         else collector.addMessageToQueue (m);
+        if (m.isSustainPedalOn() || m.isSustainPedalOff())
+        {
+            pedalDown = m.isSustainPedalOn();
+            pedalUsed = true;
+        }
         if (m.isNoteOnOrOff())
         {
             const juce::ScopedLock sl (inputLock);
@@ -116,7 +122,7 @@ public:
     double getLoopEnd() const    { return loopEnd; }
 
     // Timed test: counts in with the metronome, then plays only what starts between two beats.
-    void startTimed (double from, double to, int countIn)
+    void startTimed (double from, double to, double countIn)
     {
         const juce::ScopedLock sl (lock);
         loopStart = loopEnd = 0;
@@ -139,7 +145,7 @@ public:
     }
 
     // where the song is right now, as you hear it
-    double heardBeat() const { return position - latency * song.bpm * speed / 60.0; }
+    double heardBeat() const { return position - latency * song.bpmAt (position) * speed / 60.0; }
 
     void setPlugin (std::unique_ptr<juce::AudioPluginInstance> next)
     {
@@ -171,7 +177,7 @@ public:
             const juce::ScopedLock sl (inputLock);
             clockTime = juce::Time::getMillisecondCounterHiRes() * 0.001;
             clockBeat = position;
-            clockRate = playing ? song.bpm * speed / 60.0 : 0.0;
+            clockRate = playing ? song.bpmAt (position) * speed / 60.0 : 0.0;
         }
         numClicks = 0;
         juce::MidiBuffer midi;
@@ -198,7 +204,7 @@ public:
 
         if (playing)
         {
-            const double perSample = song.bpm * speed / 60.0 / rate;
+            const double perSample = song.bpmAt (position) * speed / 60.0 / rate;
             double pos = position, at = 0;               // at: how far into this block, in samples
             bool wraps = true;
             while (wraps && at < info.numSamples)
@@ -247,12 +253,12 @@ private:
     {
         auto offset = [&] (double beat) { return juce::jlimit (0, numSamples - 1, (int) (at + (beat - from) / perSample)); };
         if (metronome)
-            for (double b = std::ceil (from); b < to && b < playTo && numClicks < 16; ++b)
+            for (double step = song.pulse(), b = std::ceil (from / step) * step; b < to && b < playTo && numClicks < 16; b += step)
                 clicks[numClicks++] = { offset (b), std::fmod (b, song.beatsPerBar) == 0 };
         for (auto& n : song.notes)
         {
             if (mutedHands & (1 << n.hand)) continue;
-            const double end = n.start + n.length - 0.02;
+            const double end = n.start + juce::jmax (n.length, n.ring) - 0.02;
             if (end >= from && end < to) stopSongNote (n.pitch, offset (end));
             if (n.start >= from && n.start < to && n.start >= playFrom && n.start < playTo)
             {

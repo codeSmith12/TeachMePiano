@@ -9,6 +9,9 @@ public:
     // room the hands need below the keys, given the height for notes, keys and hands together
     static float spaceFor (float height) { return juce::jlimit (56.0f, 160.0f, height * 0.265f); }
 
+    // Wider keys than this would need a bigger hand than there is room for.
+    static float widestKey (float space) { return space * 0.27f; }
+
     struct View
     {
         juce::Rectangle<float> keyboard;
@@ -30,12 +33,13 @@ public:
         if (index < 0) return;
         const auto& chord = chords[(size_t) index];
 
+        const bool moved = v.white != lastWhite || v.keyboard != lastKeyboard;
         Pose target;
-        if (! findPose (target, song, chord, hand, v)) return;
+        if (! findPose (target, song, chord, hand, v, moved || seconds > 0.3f)) return;
 
         // Glide there. Fast passages move faster, so that the hand still arrives in time. After a
         // change of song or window size, or if it was not being drawn, it starts in place.
-        const bool jump = seconds > 0.3f || v.white != lastWhite || v.keyboard != lastKeyboard;
+        const bool jump = seconds > 0.3f || moved;
         lastWhite = v.white;
         lastKeyboard = v.keyboard;
         const float time = v.playing ? juce::jlimit (0.02f, 0.09f, (float) travel * 0.16f) : 0.09f;
@@ -51,16 +55,17 @@ public:
             t.shown += ((to.used ? 1.0f : 0.0f) - t.shown) * (1 - std::exp (-seconds / 0.06f));
         }
 
-        if (jump) { pose.palm = target.palm; pose.spread = target.spread; }
+        if (jump) { pose.palm = target.palm; pose.shape = target.shape; }
         else
         {
             glide (pose.palm.x, pose.palm.speedX, target.palm.x, time, seconds);
             glide (pose.palm.y, pose.palm.speedY, target.palm.y, time, seconds);
-            pose.spread += (target.spread - pose.spread) * (1 - std::exp (-seconds * 2 / time));
+            glide (pose.shape.x, pose.shape.speedX, target.shape.x, time, seconds);
+            glide (pose.shape.y, pose.shape.speedY, target.shape.y, time, seconds);
         }
 
         bool same = ! jump && colour == lastColour && v.glow == lastGlow;
-        same = same && std::abs (pose.palm.x - drawn.palm.x) < 0.05f && std::abs (pose.palm.y - drawn.palm.y) < 0.05f && std::abs (pose.spread - drawn.spread) < 0.02f;
+        same = same && std::abs (pose.palm.x - drawn.palm.x) < 0.05f && std::abs (pose.palm.y - drawn.palm.y) < 0.05f && std::abs (pose.shape.x - drawn.shape.x) < 0.0005f && std::abs (pose.shape.y - drawn.shape.y) < 0.02f;
         for (int f = 1; f <= 5; ++f)
             same = same && std::abs (pose.tip[f].x - drawn.tip[f].x) < 0.05f && std::abs (pose.tip[f].y - drawn.tip[f].y) < 0.05f
                         && std::abs (pose.tip[f].press - drawn.tip[f].press) < 0.01f;
@@ -78,6 +83,14 @@ public:
 
     juce::Point<float> getTip (int finger) const { return { pose.tip[finger].x, pose.tip[finger].y }; }
 
+    // for testing: how much of its length a finger is using, and how far its end is from where it should be
+    std::pair<float, float> getReach (int finger, int hand, const View& v) const
+    {
+        const Frame h (pose, Size (v), hand);
+        const auto root = h.root (finger), end = h.end (finger, getTip (finger));
+        return { end.getDistanceFrom (root) / h.size.finger (finger), end.getDistanceFrom (getTip (finger)) };
+    }
+
     // Which chord the hand should be at, or heading for. travel is how many seconds it has to get there.
     static int chordFor (const std::vector<Chord>& chords, const View& v, double& travel)
     {
@@ -94,44 +107,91 @@ public:
 
 private:
     struct Tip { float x = 0, y = 0, speedX = 0, speedY = 0, press = 0, shown = 0; bool used = false; };
-    struct Pose { Tip tip[6], palm; float spread = 0; };    // tip 1 is the thumb; palm: the middle of the knuckles; spread: between knuckles
+    struct Pose { Tip tip[6], palm, shape; };       // tip 1 is the thumb; palm: the middle of the knuckles; shape: x is the turn of the wrist, y the space between knuckles
 
-    // The hand's measurements. A finger is always about the same length: the palm moves to suit it.
+    // The hand's measurements, in the proportions of a real one. The lengths never change.
     struct Size
     {
-        float thick, length, step;          // half the width of a finger, length of the middle finger, a key's width between fingertips
-        explicit Size (const View& v)
-            : thick (juce::jlimit (5.5f, 11.8f, v.white * 0.27f)),
-              length (juce::jmin (thick * 8.2f, v.space * 0.42f + v.keyboard.getHeight() * 0.3f)), step (v.white * 0.95f) {}
-        float finger (int f) const   { static constexpr float part[6] { 0, 0.9f, 0.9f, 1.0f, 0.92f, 0.72f }; return length * part[f]; }
-        float knuckle (int f) const  { static constexpr float part[6] { 0, 0, 0.06f, 0, 0.04f, 0.15f }; return length * part[f]; }      // how far below the middle one
+        float thick;                // half the width of a finger
+        explicit Size (const View& v) : thick (juce::jmax (4.0f, juce::jmin (v.white * 0.33f, v.space * 0.09f))) {}
+        float finger (int f) const   { static constexpr float part[6] { 0, 8.6f, 10.2f, 11.2f, 10.4f, 8.5f }; return thick * part[f]; }
+        float knuckle (int f) const  { static constexpr float part[6] { 0, 4.6f, 0.5f, 0, 0.4f, 1.5f }; return thick * part[f]; }       // how far below the middle one
+        static float fan (int f)     { static constexpr float angle[6] { 0, -0.9f, -0.14f, -0.02f, 0.11f, 0.27f }; return angle[f]; }  // which way each points at rest
     };
 
-    // how far up a finger of this length reaches when it also goes this far sideways
-    static float rise (float length, float sideways) { return std::sqrt (juce::jmax (length * length * 0.35f, length * length - sideways * sideways)); }
-
-    static juce::Point<float> knuckleAt (const Pose& p, const Size& s, int f, float dir)
+    // Turns the hand's own directions into places on the screen.
+    struct Frame
     {
-        return { p.palm.x + dir * ((float) f - 3.5f) * p.spread, p.palm.y + s.knuckle (f) };
+        Size size;
+        juce::Point<float> palm, side, up;      // side: towards the little finger; up: towards the fingertips
+        float spread;
+        Frame (const Pose& p, const Size& s, int hand) : Frame (s, hand, p.palm.x, p.palm.y, p.shape.x, p.shape.y) {}
+        Frame (const Size& s, int hand, float x, float y, float turn, float knuckles) : size (s), palm (x, y), spread (knuckles)
+        {
+            const float c = std::cos (turn), n = std::sin (turn), dir = hand == 0 ? 1.0f : -1.0f;
+            side = { dir * c, dir * n };
+            up = { n, -c };
+        }
+        juce::Point<float> at (float across, float below) const { return palm + side * across - up * below; }
+        juce::Point<float> root (int f) const
+        {
+            return f == 1 ? at (-1.5f * spread - size.thick * 0.1f, size.knuckle (1)) : at (((float) f - 3.5f) * spread, size.knuckle (f));
+        }
+        float angle (int f, juce::Point<float> tip) const       // 0 is straight ahead, more is towards the little finger
+        {
+            const auto v = tip - root (f);
+            return std::atan2 (v.x * side.x + v.y * side.y, v.x * up.x + v.y * up.y);
+        }
+        juce::Point<float> along (int f, float direction, float length) const
+        {
+            return root (f) + side * (std::sin (direction) * length) + up * (std::cos (direction) * length);
+        }
+        // where the finger ends if it reaches for this: never further than its length
+        juce::Point<float> end (int f, juce::Point<float> tip) const
+        {
+            const auto from = root (f);
+            const float away = tip.getDistanceFrom (from), most = size.finger (f);
+            return away <= most ? tip : from + (tip - from) * (most / away);
+        }
+    };
+
+    // How awkward it is to play these keys with the hand like this. Out of reach costs by far the most.
+    static float strain (const Pose& p, const Frame& h, float turn, const View& v)
+    {
+        const float u = h.size.thick, bottom = v.keyboard.getBottom();
+        float cost = 1.6f * turn * turn + 0.5f * juce::square (h.spread / u - 2.4f);
+        // the hand moves further in to play black keys
+        float inwards = 0;
+        for (int f = 1; f <= 5; ++f)
+            if (p.tip[f].used) inwards = juce::jmax (inwards, v.keyboard.getY() + v.keyboard.getHeight() * (f == 1 ? 0.88f : 0.7f) - p.tip[f].y);
+        const float high = (bottom + u * 1.5f - inwards - h.palm.y) / u, low = (h.palm.y - bottom - v.space * 0.62f) / u;
+        cost += 0.25f * juce::square (juce::jmax (0.0f, high)) + 6 * juce::square (juce::jmax (0.0f, high - 1.2f)) + 0.25f * juce::square (juce::jmax (0.0f, low));
+        for (int f = 1; f <= 5; ++f)
+        {
+            if (! p.tip[f].used) continue;
+            const juce::Point<float> tip (p.tip[f].x, p.tip[f].y);
+            const float reach = tip.getDistanceFrom (h.root (f)) / h.size.finger (f);
+            const float bend = std::abs (h.angle (f, tip) - Size::fan (f)), free = f == 1 ? 0.5f : 0.3f;
+            // a key that is a little too far is worth a stretch, but the hand is not bent out of shape for a hopeless one
+            const float missing = juce::jmax (0.0f, reach - 0.985f);
+            cost += (reach < 0.8f ? 0.8f : 1.5f) * juce::square (juce::jmin (1.0f, reach) - 0.8f) + (missing < 0.1f ? 900 * missing * missing : 9 + 35 * (missing - 0.1f)) + 12 * juce::square (juce::jmax (0.0f, 0.4f - reach))
+                  + 0.8f * bend * bend + 8 * juce::square (juce::jmax (0.0f, bend - free)) + 60 * juce::square (juce::jmax (0.0f, bend - 0.75f));
+        }
+        return cost;
     }
 
-    // the thumb leaves the side of the palm, well below the fingers
-    static float thumbSide (const Pose& p, const Size& s)  { return 1.5f * p.spread + s.thick * 0.1f; }
-    static float thumbDrop (const Size& s)                 { return s.thick * 4.9f; }
-
-    static juce::Point<float> thumbAt (const Pose& p, const Size& s, float dir)
+    // Where the hand goes for a chord. The places of the keys are given; this looks for the palm position,
+    // turn of the wrist and spread of the knuckles that reach them most comfortably.
+    bool findPose (Pose& p, const Song& song, const Chord& chord, int hand, const View& v, bool fresh)
     {
-        return { p.palm.x - dir * thumbSide (p, s), p.palm.y + thumbDrop (s) };
-    }
-
-    // where the fingers go for a chord; the ones not in use rest beside the others
-    static bool findPose (Pose& p, const Song& song, const Chord& chord, int hand, const View& v)
-    {
-        const float top = v.keyboard.getY(), height = v.keyboard.getHeight(), bottom = v.keyboard.getBottom();
-        const float dir = hand == 0 ? 1.0f : -1.0f;
-        const Size s (v);
+        const float top = v.keyboard.getY(), height = v.keyboard.getHeight();
         const bool now = chord.start <= v.now + 0.02 && v.now < chord.end;
-        bool any = false;
+        const Size s (v);
+        juce::uint64 keys = 0;
+        // with black and white keys together, the white ones are played further in and the black ones nearer their front
+        bool black = false, white = false;
+        for (auto i : chord.notes) (isBlackKey (song.notes[i].pitch) ? black : white) = true;
+        const bool mixed = black && white;
         for (auto i : chord.notes)
         {
             const auto& n = song.notes[i];
@@ -139,76 +199,104 @@ private:
             if (n.finger < 1 || n.finger > 5 || k.isEmpty()) continue;
             auto& t = p.tip[n.finger];
             t.x = k.getCentreX();
-            t.y = top + height * ((isBlackKey (n.pitch) ? 0.44f : n.finger == 1 ? 0.9f : 0.7f) - (now ? 0 : 0.02f));
-            t.press = now ? 1.0f : 0.0f;
+            t.y = top + height * (isBlackKey (n.pitch) ? (mixed ? 0.52f : 0.44f) : n.finger == 1 ? (mixed ? 0.8f : 0.88f) : mixed ? 0.66f : 0.7f);
             t.shown = 1;
-            t.used = any = true;
+            t.used = true;
+            keys |= (juce::uint64) (n.pitch + 1) << (8 * (n.finger - 1));
         }
-        if (! any) return false;
+        if (keys == 0) return false;
 
-        // the knuckles spread for wide chords
-        float least = 1e9f, most = -1e9f;
-        int first = 0, last = 0;
-        for (int f = 2; f <= 5; ++f)
-            if (p.tip[f].used)
+        if (fresh || keys != solvedKeys)
+        {
+            float at[4] {}, count = 0;      // palm x and y, turn, spread
+            at[3] = s.thick * 2.4f;
+            for (int f = 1; f <= 5; ++f)
+                if (p.tip[f].used)
+                {
+                    const Frame h (s, hand, 0, 0, 0, at[3]);
+                    const auto rest = h.along (f, Size::fan (f), s.finger (f) * 0.8f);
+                    at[0] += p.tip[f].x - rest.x;
+                    at[1] += p.tip[f].y - rest.y;
+                    ++count;
+                }
+            at[0] /= count;
+            at[1] /= count;
+            const float before = solved.palm.x;
+            const auto cost = [&]
             {
-                if (first == 0) first = f;
-                last = f;
-                least = juce::jmin (least, p.tip[f].x);
-                most = juce::jmax (most, p.tip[f].x);
-            }
-        const float apart = last > first ? (most - least) / (float) (last - first) : s.step;
-        p.spread = juce::jlimit (s.thick * 2.3f, s.thick * 3.0f, apart * 0.6f);
-
-        // the palm goes where the fingers in use reach best
-        const float thumb = s.finger (1), natural = juce::jmin (s.step, p.spread + s.length * 0.24f);
-        float x = 0, y = 0;
-        int count = 0;
-        for (int f = 1; f <= 5; ++f)
-            if (p.tip[f].used)
+                // staying where it was is a little easier, so that the fingers do the small moves
+                const float moved = fresh ? 0.0f : juce::jmin (3.0f, std::abs (at[0] - before) / v.white);
+                return strain (p, Frame (s, hand, at[0], at[1], at[2], at[3]), at[2], v) + 0.02f * moved * moved;
+            };
+            // try from three turns of the wrist and keep the best, as one alone can get stuck
+            const float startX = at[0], startY = at[1];
+            float found[4] {}, least = 1e12f;
+            for (float turn : { 0.0f, -0.25f, 0.25f })
             {
-                x += f == 1 ? p.tip[1].x + dir * (thumbSide (p, s) + thumb * 0.92f) : p.tip[f].x - dir * ((float) f - 3.5f) * natural;
-                ++count;
+                at[0] = startX; at[1] = startY; at[2] = turn; at[3] = s.thick * 2.4f;
+                float step[4] { v.white, v.white, 0.2f, s.thick * 0.3f }, best = cost();
+                for (int round = 0; round < 60; ++round)
+                {
+                    bool better = false;
+                    for (int i = 0; i < 4; ++i)
+                        for (float way : { 1.0f, -1.0f })
+                        {
+                            const float was = at[i];
+                            at[i] += way * step[i];
+                            at[2] = juce::jlimit (-0.45f, 0.45f, at[2]);
+                            at[3] = juce::jlimit (s.thick * 2.2f, s.thick * 3.0f, at[3]);
+                            const float c = cost();
+                            if (c < best) { best = c; better = true; break; }
+                            at[i] = was;
+                        }
+                    if (! better) for (auto& d : step) d *= 0.5f;
+                    if (step[0] < 0.1f) break;
+                }
+                if (best < least) { least = best; std::copy (at, at + 4, found); }
             }
-        p.palm.x = x / (float) count;
-        for (int f = 1; f <= 5; ++f)
-            if (p.tip[f].used)
-                y += f == 1 ? p.tip[1].y + rise (thumb, p.tip[1].x - thumbAt (p, s, dir).x) - thumbDrop (s)
-                            : p.tip[f].y + rise (s.finger (f), p.tip[f].x - knuckleAt (p, s, f, dir).x) - s.knuckle (f);
-        p.palm.y = juce::jlimit (bottom + s.thick * 2.2f, bottom + v.space * 0.5f, y / (float) count);
+            solved.palm.x = found[0];
+            solved.palm.y = found[1];
+            solved.shape.x = found[2];
+            solved.shape.y = found[3];
+            solvedKeys = keys;
+        }
+        p.palm = solved.palm;
+        p.shape = solved.shape;
 
-        // The fingers not in use keep their length, a little apart, without crossing the ones that are.
-        const float loose = juce::jmin (s.step, p.spread + s.length * 0.16f), gap = s.thick * 2.1f;
-        for (int f = 2; f <= 5; ++f)
+        // The fingers not in use curl a little, and lean the same way as those beside them.
+        const Frame h (p, s, hand);
+        float lean[6] {};
+        for (int f = 1; f <= 5; ++f)
+            if (p.tip[f].used) lean[f] = h.angle (f, { p.tip[f].x, p.tip[f].y }) - Size::fan (f);
+        for (int f = 1; f <= 5; ++f)
         {
             auto& t = p.tip[f];
-            if (t.used) continue;
-            int below = f - 1, above = f + 1;
-            while (below > 1 && ! p.tip[below].used) --below;
-            while (above < 6 && ! p.tip[above].used) ++above;
-            t.x = p.palm.x + dir * ((float) f - 3.5f) * loose;
-            if (below > 1 && above < 6)
-                t.x = p.tip[below].x + (p.tip[above].x - p.tip[below].x) * (float) (f - below) / (float) (above - below);
-            else for (int other = 2; other <= 5; ++other)
-                if (p.tip[other].used)
-                {
-                    const float room = p.tip[other].x + dir * (float) (f - other) * gap;
-                    t.x = (f > other) == (dir > 0) ? juce::jmax (t.x, room) : juce::jmin (t.x, room);
-                }
-            // always a clear gap beside the thumb
-            if (p.tip[1].used)
+            if (t.used)
             {
-                const float room = p.tip[1].x + dir * s.thick * (3.6f + 2.1f * (float) (f - 2));
-                t.x = dir > 0 ? juce::jmax (t.x, room) : juce::jmin (t.x, room);
+                t.press = now ? 1.0f : 0.0f;
+                if (! now) t.y -= height * 0.02f;
+                continue;
             }
-            const auto root = knuckleAt (p, s, f, dir);
-            t.y = juce::jmax (top + height * 0.12f, root.y - rise (s.finger (f) * 0.97f, t.x - root.x));
-        }
-        if (! p.tip[1].used)
-        {
-            const auto root = thumbAt (p, s, dir);
-            p.tip[1].x = root.x - dir * thumb * 0.8f;
-            p.tip[1].y = root.y - thumb * 0.6f;
+            float angle = Size::fan (f);
+            if (f > 1)
+            {
+                int below = f - 1, above = f + 1;
+                while (below > 1 && ! p.tip[below].used) --below;
+                while (above < 6 && ! p.tip[above].used) ++above;
+                const bool a = below > 1, b = above < 6;
+                angle += a && b ? lean[below] + (lean[above] - lean[below]) * (float) (f - below) / (float) (above - below)
+                       : a ? lean[below] * 0.5f : b ? lean[above] * 0.5f : 0.0f;
+            }
+            float length = s.finger (f) * (f == 1 ? 0.88f : 0.8f);
+            auto tip = h.along (f, angle, length);
+            const float highest = top + height * 0.14f;
+            if (tip.y < highest && f > 1)
+            {
+                const auto from = h.root (f);
+                tip = from + (tip - from) * juce::jlimit (0.45f, 1.0f, (from.y - highest) / juce::jmax (1.0f, from.y - tip.y));
+            }
+            t.x = tip.x;
+            t.y = tip.y;
         }
         return true;
     }
@@ -266,24 +354,26 @@ private:
     {
         using P = juce::Point<float>;
         const auto* t = pose.tip;
-        const Size s (v);
-        const float dir = hand == 0 ? 1.0f : -1.0f, u = s.thick, bottom = v.keyboard.getBottom();
-        const auto spot = [&] (float across, float below) { return P (pose.palm.x + dir * across * u, pose.palm.y + below * u); };
-        const auto index = knuckleAt (pose, s, 2, dir), little = knuckleAt (pose, s, 5, dir);
-        const Palm palm { { index + P (-dir * u * 0.05f, u * 0.55f), little + P (dir * u * 0.02f, u * 0.55f), spot (2.7f, 8.4f), spot (2.6f, 20), spot (-2.3f, 20), spot (-2.3f, 8.8f) }, u * 0.95f };
+        const Frame frame (pose, Size (v), hand);
+        const float u = frame.size.thick, bottom = v.keyboard.getBottom();
+        const auto spot = [&] (float across, float below) { return frame.at (across * u, below * u); };
+        P end[6];
+        for (int f = 1; f <= 5; ++f) end[f] = frame.end (f, { t[f].x, t[f].y });
+        const float half = 1.5f * frame.spread / u;
+        const Palm palm { { spot (-half - 0.05f, 1.05f), spot (half + 0.02f, 2.05f), spot (2.75f, 9.4f), spot (2.6f, 24), spot (-2.4f, 24), spot (-2.4f, 9.8f) }, u * 0.95f };
 
         Bone bones[16];
         int count = 0;
         static constexpr float size[6] { 0, 1.1f, 1.0f, 1.04f, 1.0f, 0.86f };
         for (int f = 2; f <= 5; ++f)
         {
-            const auto root = knuckleAt (pose, s, f, dir) + P (0, u * 0.4f);
+            const auto root = frame.root (f) - frame.up * (u * 0.4f);
             // one smooth taper from knuckle to tip
-            bones[count++] = { root, { t[f].x, t[f].y }, u * size[f] * 1.1f, u * size[f] * 0.88f };
+            bones[count++] = { root, end[f], u * size[f] * 1.1f, u * size[f] * 0.88f };
         }
-        const P base = thumbAt (pose, s, dir);
+        const P base = frame.root (1);
         bones[count++] = { spot (-0.8f, 7.2f), base, u * 1.8f, u * 1.45f };
-        bones[count++] = { base, { t[1].x, t[1].y }, u * 1.45f, u * 0.95f };
+        bones[count++] = { base, end[1], u * 1.45f, u * 0.95f };
 
         // the part of the screen it covers
         float left = 1e9f, right = -1e9f, top = 1e9f;
@@ -295,8 +385,8 @@ private:
             top = juce::jmin (top, b.y, b.y + b.dy);
         }
         const float margin = u * 1.8f + 10;
-        left = juce::jmin (left, pose.palm.x - u * 4);
-        right = juce::jmax (right, pose.palm.x + u * 4);
+        left = juce::jmin (left, pose.palm.x - u * 9);
+        right = juce::jmax (right, pose.palm.x + u * 9);
         area = { std::floor (left - margin), std::floor (top - margin), std::ceil (right - left + margin * 2), 0 };
         area.setBottom (bottom + v.space);
         const int w = juce::jlimit (1, 1600, (int) (area.getWidth() * detail)), h = juce::jlimit (1, 600, (int) (area.getHeight() * detail));
@@ -306,14 +396,14 @@ private:
             image.clear (image.getBounds());
 
         const float red = colour.getFloatRed(), green = colour.getFloatGreen(), blue = colour.getFloatBlue();
-        const float blend = u * 0.8f, fadeFrom = pose.palm.y + u * 3.5f, fadeLength = juce::jmax (10.0f, juce::jmin (u * 9, bottom + v.space - fadeFrom));
+        const float blend = u * 0.8f, fadeFrom = pose.palm.y + u * 4.0f, fadeLength = juce::jmax (10.0f, juce::jmin (u * 9, bottom + v.space - fadeFrom));
         juce::Image::BitmapData data (image, 0, 0, w, h, juce::Image::BitmapData::writeOnly);
 
         P nail[6], lie[6];                      // the middle of each nail, and the way the finger points
         for (int f = 1; f <= 5; ++f)
         {
-            const P tip (t[f].x, t[f].y);
-            const P from = f == 1 ? base : knuckleAt (pose, s, f, dir);
+            const P tip = end[f];
+            const P from = frame.root (f);
             lie[f] = (tip - from) / juce::jmax (1.0f, tip.getDistanceFrom (from));
             nail[f] = tip + lie[f] * u * 0.05f;
         }
@@ -419,6 +509,8 @@ private:
     }
 
     static constexpr float detail = 1.0f;       // picture dots for each point on the screen
+    Pose solved;                                // the palm for the latest chord
+    juce::uint64 solvedKeys = 0;                // that chord: a pitch for each finger
     Pose pose, drawn;                           // now, and in the picture
     juce::Colour lastColour;
     bool lastGlow = false;
