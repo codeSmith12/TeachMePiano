@@ -26,6 +26,7 @@ notes hit just before stopping a timed test count in the total). Key times allow
 Progress for each song (Source/Progress.h): each whole playthrough with Play, Wait for me or a test is marked and saved. A run is
 only compared with ones of the same kind and hands that were at least as fast. Practice time counts while keys are being played.
 With both hands, each gets its own score; a wrong key goes to the hand with the nearest written note (handOfWrongKey).
+Switched hands are saved there too, by start and pitch (HandFix), and put back when the song is opened.
 3 second countdown before Play, result card with fireworks at the end, practice session timer that never interrupts playing.
 Finger numbers and hands overlay, each with a switch. The device still has its own, older fingering method.
 
@@ -54,7 +55,7 @@ Nothing from the original list. The device also has zoom, octave shift, a hit/mi
 playing, choosing which track is which hand, and hiding a hand; the app does not.
 
 ## Also not built
-Saving hand corrections, real piano samples,
+Real piano samples,
 plugin target.
 
 ## Behaviour the owner asked for

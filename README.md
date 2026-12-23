@@ -56,6 +56,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Your piano's own settings are saved when you close its panel, switch pianos or quit,
   and come back when you load it again. The app reopens your last piano and volume.
 - One-track MIDI files are split into hands by estimate. Click a note to switch it.
+  Your corrections are saved with the song's progress. Click a note again to undo one.
 
 ## Layout
 
@@ -84,7 +85,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 ## Not done yet
 
-saving your hand corrections, real piano samples,
+real piano samples,
 plugin (VST3/AU) version.
 
 ## Licensing

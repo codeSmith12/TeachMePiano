@@ -242,7 +242,8 @@ public:
         info.removeFromRight (485);     // the timer, progress button and volume slider sit here
         const auto& song = engine.song;
         g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
-                        + (song.guessedHands ? "   (hands are guessed: click a note to switch it)" : "")
+                        + (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   (hands are guessed: click a note to switch it)")
+                               : "   (hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it)")
                         + loopText() + sizeText(),
                     info, Justification::centredLeft);
         if (waiting)
@@ -447,6 +448,9 @@ public:
                     n.printed = 0;                  // it was for the other hand
                 }
                 engine.song.updateFingering();      // the audio side never reads this
+                progress.switched (engine.song.notes[it->second]);
+                progressChanged = true;
+                saveProgress();
                 engine.silence();
                 repaint();
                 return;
@@ -1314,6 +1318,7 @@ private:
         run.active = false;
         saveProgress();
         progress = store.load (id);
+        progress.applyHandFixes (next);
         engine.playing = false;
         {
             const ScopedLock sl (engine.lock);
@@ -1355,7 +1360,7 @@ private:
             }
         }
         else if (! loadSong (File (id))) return;
-        songList->setVisible (false);
+        if (songList != nullptr) songList->setVisible (false);
         getTopLevelComponent()->toFront (true);
         grabKeyboardFocus();
     }

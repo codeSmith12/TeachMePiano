@@ -53,11 +53,47 @@ inline juce::String durationText (double seconds)
     return minutes < 60 ? juce::String (minutes) + " min" : juce::String (minutes / 60) + " h " + juce::String (minutes % 60) + " min";
 }
 
+// A note whose guessed hand you switched.
+struct HandFix { double start; int pitch, hand; };
+
 struct SongProgress
 {
     juce::String id;                    // what the file is named after
     double seconds = 0;                 // time spent playing
     std::vector<Performance> runs;      // whole playthroughs, oldest first
+
+    std::vector<HandFix> handFixes;
+
+    // Remembers that a note is now played by the hand it has. Switching it back forgets it again.
+    void switched (const Note& n)
+    {
+        for (auto f = handFixes.begin(); f != handFixes.end(); ++f)
+            if (f->pitch == n.pitch && std::abs (f->start - n.start) < 0.01)
+            {
+                if (f->hand != n.hand) handFixes.erase (f);
+                return;
+            }
+        handFixes.push_back ({ n.start, n.pitch, n.hand });
+    }
+
+    // Puts your corrections into a song that has just been loaded. Ones without a matching note are
+    // skipped, in case the file has changed. Returns how many were used.
+    int applyHandFixes (Song& song) const
+    {
+        if (! song.guessedHands) return 0;
+        int used = 0;
+        for (auto& f : handFixes)
+            for (auto& n : song.notes)
+                if (n.pitch == f.pitch && std::abs (n.start - f.start) < 0.01)
+                {
+                    if (n.hand != f.hand) n.printed = 0;        // it was for the other hand
+                    n.hand = f.hand;
+                    ++used;
+                    break;
+                }
+        if (used > 0) song.updateFingering();
+        return used;
+    }
 
     // Runs that this one can fairly be compared with: the same kind and hands, and at least as fast.
     std::vector<const Performance*> comparable (const Performance& p) const
@@ -127,6 +163,10 @@ public:
             return s;
         }
         s.seconds = data["seconds"];
+        if (auto* list = data["handFixes"].getArray())
+            for (auto& v : *list)
+                if (auto* f = v.getArray(); f != nullptr && f->size() == 3)
+                    s.handFixes.push_back ({ (double) (*f)[0], (int) (*f)[1], juce::jlimit (0, 1, (int) (*f)[2]) });
         if (auto* list = data["runs"].getArray())
             for (auto& v : *list)
             {
@@ -184,6 +224,9 @@ public:
         top->setProperty ("song", s.id);
         top->setProperty ("seconds", s.seconds);
         top->setProperty ("runs", list);
+        juce::Array<juce::var> fixes;       // start in beats, pitch, hand
+        for (auto& f : s.handFixes) fixes.add (juce::Array<juce::var> { f.start, f.pitch, f.hand });
+        top->setProperty ("handFixes", fixes);
         folder.createDirectory();
         return fileFor (s.id).replaceWithText (juce::JSON::toString (data));
     }
