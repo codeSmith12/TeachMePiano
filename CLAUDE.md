@@ -28,7 +28,7 @@ method, then was changed to keep the hand still: 95% of notes match the usual fi
 not tuned on, against 74% for the device. The device still has the old method.)
 
 Velocity range slider for the player's own keys (softest and hardest, spread evenly between).
-Five colour themes (Source/Theme.h), glow and sparks (Source/Effects.h), each effect with a switch.
+Five colour themes (Source/Theme.h), glow, sparks and smoke (Source/Effects.h), each effect with a switch.
 Drawing measured at 60 frames a second with 1,480 sparks on the owner's PC.
 
 ## Still to port from max-device/falling_notes.js

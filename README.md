@@ -34,7 +34,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   and how early or late they were (within 0.12 s is on time). Uses the current speed.
 - Finger numbers: a suggested finger on each note, 1 is the thumb. An estimate, not a rule.
 - Show hands: draws the hand you are practicing over the keyboard. Both switches are remembered.
-- Theme: five colour themes, plus switches for the glow and the particles.
+- Theme: five colour themes, plus switches for the glow, particles and smoke.
+- Lines on the screen: the upright ones mark each C, and the ones across mark each bar. C4 is middle C.
 - Mute my part: silences the hand you are practicing during playback.
 - Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
 - Key velocity: if your keyboard plays too softly, raise the left handle; lower the right one if it is
@@ -53,7 +54,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Fingering.h which finger plays each note (no UI, reusable)
 - Source/HandOverlay.h draws the hands
 - Source/Theme.h   the colour themes; add your own to the list
-- Source/Effects.h glow and sparks
+- Source/Effects.h glow, sparks and smoke
 - Source/Engine.h  timing, playback, built-in placeholder sound, plugin audio
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder

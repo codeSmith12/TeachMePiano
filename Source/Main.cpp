@@ -7,6 +7,7 @@
 #include "HandOverlay.h"
 #include "Theme.h"
 #include "Effects.h"
+#include <deque>
 #include <set>
 
 using namespace juce;
@@ -208,8 +209,7 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.setGradientFill (ColourGradient::vertical (theme->backTop, 0, theme->backBottom, (float) getHeight()));
-        g.fillAll();
+        g.fillAll (theme->back);
         auto area = getLocalBounds().toFloat().withTrimmedTop ((float) infoTop);
         g.setColour (theme->dimText);
         g.setFont (FontOptions (12.5f));
@@ -253,26 +253,41 @@ public:
         const float perBeat = area.getHeight() / (float) ahead;
         auto yFor = [&] (double beat) { return keys.getY() - (float) (beat - now) * perBeat; };
 
-        // a faint line at each C, and a stronger one at each bar
-        g.setColour (theme->lines.withMultipliedAlpha (0.55f));
+        // a line at each C with its name at the top, and one at each bar with its number at the left
+        const auto octaveColour = theme->dimText.withAlpha (0.42f);
+        g.setFont (FontOptions (11.5f));
         for (int p = lo; p <= hi; ++p)
-            if (p % 12 == 0 && p > lo) g.fillRect (key[p].getX(), area.getY(), 1.0f, area.getHeight());
-        g.setColour (theme->lines);
+        {
+            if (p % 12 != 0) continue;
+            g.setColour (octaveColour);
+            if (p > lo) g.fillRect (key[p].getX() - 0.5f, area.getY(), 1.0f, area.getHeight());
+            g.setColour (theme->dimText);
+            g.drawText ("C" + String (p / 12 - 1), Rectangle<float> (key[p].getX() + 4, area.getY() + 2, 30, 14), Justification::centredLeft, false);
+        }
         for (double b = std::ceil (now / song.beatsPerBar) * song.beatsPerBar; b < now + ahead; b += song.beatsPerBar)
-            g.fillRect (0.0f, yFor (b), keys.getWidth(), 1.0f);
+        {
+            const float y = yFor (b);
+            g.setColour (theme->lines);
+            g.fillRect (0.0f, y, keys.getWidth(), 1.0f);
+            if (y < area.getY() + 32) continue;         // no room under the names of the Cs
+            g.setColour (theme->dimText);
+            g.drawText ("Bar " + String (roundToInt (b / song.beatsPerBar) + 1), Rectangle<float> (4, y - 15, 60, 14), Justification::centredLeft, false);
+        }
 
-        // each hand's colours run from the top of the screen to the keys; black keys are darker
+        // each hand's colours run from the top of the screen to the keys; black keys are a little darker
         const bool glow = settingsFile.getBoolValue ("glow", true);
         ColourGradient noteFill[2][2];
         for (int h = 0; h < 2; ++h)
             for (int black = 0; black < 2; ++black)
-                noteFill[h][black] = ColourGradient::vertical (theme->hand[h][0].darker (black ? 0.4f : 0.0f), area.getY(),
-                                                               theme->hand[h][1].darker (black ? 0.4f : 0.0f), keys.getY());
+                noteFill[h][black] = ColourGradient::vertical (theme->hand[h][0].withMultipliedBrightness (black ? 0.78f : 1.0f), area.getY(),
+                                                               theme->hand[h][1].withMultipliedBrightness (black ? 0.78f : 1.0f), keys.getY());
 
         Colour lit[128] {};
         shown.clear();
         g.saveState();
         g.reduceClipRegion (area.getSmallestIntegerContainer());
+        smoke.draw (g);         // behind the notes, so they stay easy to read
+        std::vector<std::pair<Rectangle<float>, size_t>> falling;
         for (size_t i = 0; i < song.notes.size(); ++i)
         {
             const auto& n = song.notes[i];
@@ -281,16 +296,25 @@ public:
             Rectangle<float> r (key[n.pitch].getX() + 1, yFor (n.start + n.length), key[n.pitch].getWidth() - 2, 0);
             r.setBottom (jmin (keys.getY(), yFor (n.start)) - 2);
             if (r.getHeight() < 2) r.setHeight (2);
-            const auto& fill = noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0];
-            const float corner = jmin (6.0f, r.getWidth() * 0.25f, r.getHeight() * 0.5f);
-            if (glow) drawGlow (g, r, corner, theme->hand[n.hand][1]);
-            g.setGradientFill (fill);
-            g.fillRoundedRectangle (r, corner);
-            if (glow && r.getHeight() > 6)
+            falling.push_back ({ r, i });
+        }
+
+        // all the light goes behind all the notes. Its colour follows the note's, in 16 steps
+        if (glow)
+            for (auto& [r, i] : falling)
             {
-                g.setColour (Colours::white.withAlpha (0.28f));
-                g.drawRoundedRectangle (r.reduced (0.75f), corner, 1.0f);
+                const auto& n = song.notes[i];
+                const float down = jlimit (0.0f, 1.0f, (r.getCentreY() - area.getY()) / jmax (1.0f, area.getHeight()));
+                noteGlow.drawLight (g, r, noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0].getColourAtPosition (std::round (down * 16) / 16.0));
             }
+
+        for (auto& [r, i] : falling)
+        {
+            const auto& n = song.notes[i];
+            const float corner = jmin (6.0f, r.getWidth() * 0.25f, r.getHeight() * 0.5f);
+            g.setGradientFill (noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0]);
+            g.fillRoundedRectangle (r, corner);
+            if (glow) noteGlow.drawHighlight (g, r, corner);
             shown.push_back ({ r.getIntersection (area), i });
             if (r.getHeight() > 14)
             {
@@ -308,7 +332,7 @@ public:
         g.restoreState();
 
         g.setFont (FontOptions (15.0f));
-        for (auto& [pitch, good] : held) lit[pitch] = heldColour (good);
+        for (auto& [pitch, h] : held) lit[pitch] = heldColour (h);
 
         for (int black = 0; black < 2; ++black)
             for (int p = lo; p <= hi; ++p)
@@ -325,10 +349,14 @@ public:
                 g.fillRect (r);
                 if (p % 12 == 0)
                 {
-                    g.setColour (Colours::grey);
+                    g.setColour (Colour (0xff50505a));
                     g.drawText ("C" + String (p / 12 - 1), key[p].withTrimmedTop (key[p].getHeight() - 18), Justification::centred);
                 }
             }
+        // the octave lines carry on between the keys, B to the left and C to the right
+        g.setColour (theme->accent);
+        for (int p = lo + 1; p <= hi; ++p)
+            if (p % 12 == 0) g.fillRect (key[p].getX() - 1, keys.getY(), 2.0f, keys.getHeight());
         g.setColour (theme->bar);
         g.fillRect (0.0f, keys.getY() - 2, keys.getWidth(), 2.0f);
         if (glow)
@@ -337,7 +365,7 @@ public:
             g.reduceClipRegion (area.withBottom (keys.getBottom()).getSmallestIntegerContainer());
             for (auto& [id, a] : sounding)
                 if (! key[a.pitch].isEmpty())
-                    drawFlare (g, { key[a.pitch].getCentreX(), keys.getY() - 1 }, jlimit (36.0f, 110.0f, w * 2.0f), a.colour, 0.5f + 0.5f * std::exp (-a.age * 5.0f));
+                    drawFlare (g, { key[a.pitch].getCentreX(), keys.getY() - 1 }, jlimit (36.0f, 110.0f, w * 2.0f), a.colour, 0.15f + 0.35f * std::exp (-a.age * 1.2f) + 0.5f * std::exp (-a.age * 5.0f));
             g.restoreState();
         }
 
@@ -381,7 +409,27 @@ private:
         repaint();
     }
 
-    Colour heldColour (bool good) const { return ! waiting ? theme->pressed : good ? theme->correct : Colour (0xffee3333); }
+    struct Held { bool good; int hand; };       // good: it was a wanted note
+
+    // a key you hold is a lighter shade of its note's colour, or red if it is wrong in Wait for me
+    Colour heldColour (const Held& h) const
+    {
+        if (waiting && ! h.good) return Colour (0xffee3333);
+        return theme->hand[h.hand][0].interpolatedWith (theme->hand[h.hand][1], 0.5f).interpolatedWith (Colours::white, 0.4f);
+    }
+
+    // which hand a key you press belongs to: that of the song's note there, or else a guess
+    int handFor (int pitch) const
+    {
+        const double now = engine.position;
+        const Note* nearest = nullptr;
+        for (auto& n : engine.song.notes)
+        {
+            if (n.start > now + 0.5) break;
+            if (n.pitch == pitch && n.start + n.length > now - 0.5 && (nearest == nullptr || mine (n) || ! mine (*nearest))) nearest = &n;
+        }
+        return nearest != nullptr ? nearest->hand : hands == 3 ? (pitch < 60 ? 1 : 0) : hands == 2 ? 1 : 0;
+    }
 
     // finds the notes sounding now, from the song and from your keys, and lets sparks fly from them
     void updateEffects()
@@ -389,7 +437,7 @@ private:
         const double time = Time::getMillisecondCounterHiRes() * 0.001;
         const float seconds = (float) jlimit (0.0, 0.05, time - lastEffects);
         lastEffects = time;
-        if (test != nullptr) { sounding.clear(); sparks.clear(); return; }
+        if (test != nullptr) { sounding.clear(); sparks.clear(); smoke.clear(); return; }
 
         std::map<int, Sounding> next;
         auto add = [&] (int id, int pitch, Colour colour)
@@ -405,21 +453,35 @@ private:
                 const auto& n = notes[(size_t) i];
                 if (n.start + n.length - 0.02 > now) add (i, n.pitch, theme->hand[n.hand][1]);
             }
-        for (auto& [pitch, good] : held)
-            if (! waiting || good) add (-1 - pitch, pitch, heldColour (good));
+        for (auto& [pitch, h] : held)
+            if (! waiting || h.good) add (-1 - pitch, pitch, theme->hand[h.hand][1]);
         sounding.swap (next);
 
-        if (! settingsFile.getBoolValue ("particles", true)) { sparks.clear(); return; }
+        const bool withSparks = settingsFile.getBoolValue ("particles", true), withSmoke = settingsFile.getBoolValue ("smoke", true);
+        if (! withSparks) sparks.clear();
+        if (! withSmoke) smoke.clear();
+        // The more notes the song plays, the less comes from each, so that busy parts stay readable.
+        // The total still grows: four times the notes give twice the sparks. Your own keys are not reduced.
+        for (auto& [id, a] : sounding) if (id >= 0 && a.age == 0) recentNotes.push_back (time);
+        while (! recentNotes.empty() && recentNotes.front() < time - 1.0) recentNotes.pop_front();
+        const float songShare = 1.0f / std::sqrt (jmax (1.0f, (float) recentNotes.size() / 2.0f));
+
         for (auto& [id, a] : sounding)
         {
+            const bool song = id >= 0;
             const auto& k = keyArea[a.pitch];
             if (k.isEmpty()) continue;
-            // a burst at the start, then a stream that thins out while the note is held
-            const float wanted = a.age == 0 ? 45.0f : seconds * (14.0f + 150.0f * std::exp (-a.age * 1.2f));
-            const int count = (int) wanted + (random.nextFloat() < wanted - std::floor (wanted) ? 1 : 0);
-            sparks.emit (k.getX(), k.getWidth(), k.getY() - 2, a.colour, count);
+            // a burst at the start, then a stream that dies away while the note is held
+            auto howMany = [&, age = a.age] (float burst, float stream)
+            {
+                const float wanted = (song ? songShare : 1.0f) * (age == 0 ? burst : age > 3 ? 0.0f : seconds * stream * std::exp (-age * 1.6f));
+                return (int) wanted + (random.nextFloat() < wanted - std::floor (wanted) ? 1 : 0);
+            };
+            if (withSparks) sparks.emit (k.getX(), k.getWidth(), k.getY() - 2, a.colour, howMany (45, 180), song ? Sparks::mostFromSong : Sparks::most);
+            if (withSmoke)  smoke.emit (k.getCentreX(), k.getY() - 2, a.colour, howMany (3, 9), song ? Smoke::mostFromSong : Smoke::most);
         }
         sparks.update (seconds);
+        smoke.update (seconds);
     }
 
     void setTheme (const String& name)
@@ -436,7 +498,7 @@ private:
         for (auto& t : Theme::all())
             menu.addItem (t.name, true, &t == theme, [this, name = String (t.name)] { settingsFile.setValue ("theme", name); setTheme (name); });
         menu.addSeparator();
-        for (auto [title, setting] : { std::pair<const char*, const char*> { "Glow", "glow" }, { "Particles", "particles" } })
+        for (auto [title, setting] : { std::pair<const char*, const char*> { "Glow", "glow" }, { "Particles", "particles" }, { "Smoke", "smoke" } })
         {
             const bool on = settingsFile.getBoolValue (setting, true);
             menu.addItem (title, true, on, [this, on, name = String (setting)] { settingsFile.setValue (name, ! on); });
@@ -459,7 +521,7 @@ private:
         {
             bool good = false;
             for (auto i : chord()) good = good || engine.song.notes[i].pitch == pitch;
-            held[pitch] = good;
+            held[pitch] = { good, handFor (pitch) };
             if (waiting && ! good) ++wrong;
             if (good) fresh.insert (pitch);
         }
@@ -469,7 +531,7 @@ private:
         const auto wanted = chord();
         if (wanted.empty()) return;
         for (auto i : wanted) if (fresh.count (engine.song.notes[i].pitch) == 0) return;
-        for (auto& [p, ok] : held) if (! ok) return;
+        for (auto& [p, h] : held) if (! h.good) return;
         stepNote (1);
     }
 
@@ -543,7 +605,7 @@ private:
         s.to = end + 0.5;
         s.msPerBeat = 60000.0 / (song.bpm * engine.speed);
 
-        s.background = theme->backTop;
+        s.background = theme->back;
         test = std::make_unique<SongTest> (std::move (s));
         if (inTime)
         {
@@ -923,10 +985,13 @@ private:
     struct Sounding { int pitch; Colour colour; float age; };
     std::map<int, Sounding> sounding;   // by note number in the song, or below 0 for your own keys
     Rectangle<float> keyArea[128];      // where each key was last drawn; empty if off the screen
+    NoteGlow noteGlow;
     Sparks sparks;
+    Smoke smoke;
     Random random;
     double lastEffects = 0;
-    std::map<int, bool> held;           // pitch -> was it a wanted note
+    std::deque<double> recentNotes;     // when the song's notes of the last second started
+    std::map<int, Held> held;           // by pitch
     std::set<int> fresh;                // wanted notes pressed for this step
     int hands = 3, wrong = 0;
     bool waiting = false, muteMine = false;
