@@ -46,6 +46,10 @@ partway through is not supported: the last one is used for the whole song.
 Scales (Source/Scales.h): made as songs, progress kept under "scale:" names. Fingers are the usual textbook ones, set as printed.
 Melodic minor is left out: its fingers differ going up and coming down.
 
+Learning by heart (Source/Fading.h): scales only, as a first try before songs. Notes fade in five levels, changed automatically with
+a manual override. Hints only when asked for, never by themselves (owner's choice). A hidden note must not be given away by
+the other hand, a lit key, sparks or the hands overlay. Ideas for later: hide often missed notes more, a daily mix, speed steps.
+
 Fingering: 11 built-in songs carry the fingers printed in their scores (Songs/fingerings.txt, 3,849 of them, stored as
 "finger pitch number" text events). fingerHand keeps those and estimates the rest, from hand-written costs plus
 weights learned from 10,328 printed fingers in 69 public domain scores (fingering/README.md). On 23 more pieces, kept out

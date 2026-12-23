@@ -289,6 +289,9 @@ private:
         if (both) heads.addArray (juce::StringArray { "Left", "Right" });
         heads.addArray (juce::StringArray { "Missed", "Wrong keys" });
         if (timing) heads.addArray (juce::StringArray { "On time", "Speed" });
+        bool levels = false;
+        for (auto* r : shown) levels = levels || r->level > 1;
+        if (levels) heads.add ("Level");
         heads.add ("Streak");
         const int width = (getWidth() - 60) / heads.size();
         auto row = [&] (int y, const juce::StringArray& cells, juce::Colour c)
@@ -306,6 +309,7 @@ private:
                 for (int h : { 1, 0 }) cells.add (r.hasHands() ? juce::String (r.hand[h].percent()) + "%" : juce::String ("-"));
             cells.addArray (juce::StringArray { juce::String (r.missed()), juce::String (r.wrong) });
             if (timing) cells.addArray (juce::StringArray { juce::String (r.timingPercent()) + "%", r.speedText() });
+            if (levels) cells.add (juce::String (r.level));
             cells.add (r.streak > 0 ? juce::String (r.streak) : juce::String ("-"));
             row (top + 22 * (i + 1), cells, theme->text);
         }

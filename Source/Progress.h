@@ -1,6 +1,7 @@
 // Your scores and practice time for each song, kept in one small file per song. No UI here.
 #pragma once
 #include "Grading.h"
+#include "Fading.h"
 
 // One playthrough of a song.
 struct Performance
@@ -11,6 +12,7 @@ struct Performance
     Kind kind = along;
     int hands = 3;                      // 1 right, 2 left, 3 both
     double speed = 1;                   // the slowest it went
+    int level = 1;                      // how much was hidden, see Fading
     int total = 0, correct = 0, wrong = 0;
     int onTime = 0, early = 0, late = 0, typicalMs = 0;     // not marked in Wait for me and the memory test
     int streak = 0;                     // most notes in a row without a mistake; 0 if not counted
@@ -63,6 +65,7 @@ struct SongProgress
     std::vector<Performance> runs;      // whole playthroughs, oldest first
 
     std::vector<HandFix> handFixes;
+    Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
 
     // Remembers that a note is now played by the hand it has. Switching it back forgets it again.
     void switched (const Note& n)
@@ -95,11 +98,11 @@ struct SongProgress
         return used;
     }
 
-    // Runs that this one can fairly be compared with: the same kind and hands, and at least as fast.
+    // Runs that this one can fairly be compared with: the same kind and hands, at least as fast and with at least as much hidden.
     std::vector<const Performance*> comparable (const Performance& p) const
     {
         std::vector<const Performance*> out;
-        for (auto& r : runs) if (r.kind == p.kind && r.hands == p.hands && r.speed >= p.speed - 0.001) out.push_back (&r);
+        for (auto& r : runs) if (r.kind == p.kind && r.hands == p.hands && r.speed >= p.speed - 0.001 && r.level >= p.level) out.push_back (&r);
         return out;
     }
 
@@ -109,6 +112,8 @@ struct SongProgress
         const auto before = comparable (p);
         if (before.empty())
         {
+            for (auto& r : runs)
+                if (r.kind == p.kind && r.hands == p.hands && r.speed >= p.speed - 0.001) return "Your first time at this level. This is the score to beat.";
             for (auto& r : runs) if (r.kind == p.kind && r.hands == p.hands) return "Your first time at this speed. This is the score to beat.";
             return "Your first full run. This is the score to beat.";
         }
@@ -167,6 +172,14 @@ public:
             for (auto& v : *list)
                 if (auto* f = v.getArray(); f != nullptr && f->size() == 3)
                     s.handFixes.push_back ({ (double) (*f)[0], (int) (*f)[1], juce::jlimit (0, 1, (int) (*f)[2]) });
+        if (auto* list = data["fading"].getArray())
+            for (int h = 1; h <= juce::jmin (3, list->size()); ++h)
+            {
+                auto* f = list->getReference (h - 1).getArray();
+                if (f == nullptr || f->size() != 2) continue;
+                s.fading[h].level = juce::jlimit (1, Fading::levels, (int) (*f)[0]);
+                s.fading[h].clean = juce::jmax (0, (int) (*f)[1]);
+            }
         if (auto* list = data["runs"].getArray())
             for (auto& v : *list)
             {
@@ -175,6 +188,7 @@ public:
                 p.kind = (Performance::Kind) juce::jlimit (0, 3, (int) v["kind"]);
                 p.hands = juce::jlimit (1, 3, (int) v["hands"]);
                 p.speed = v["speed"];
+                p.level = juce::jlimit (1, Fading::levels, (int) v.getProperty ("level", 1));
                 p.total = v["total"];
                 p.correct = v["correct"];
                 p.wrong = v["wrong"];
@@ -204,6 +218,7 @@ public:
             o->setProperty ("kind", (int) p.kind);
             o->setProperty ("hands", p.hands);
             o->setProperty ("speed", p.speed);
+            if (p.level > 1) o->setProperty ("level", p.level);
             o->setProperty ("total", p.total);
             o->setProperty ("correct", p.correct);
             o->setProperty ("wrong", p.wrong);
@@ -227,6 +242,9 @@ public:
         juce::Array<juce::var> fixes;       // start in beats, pitch, hand
         for (auto& f : s.handFixes) fixes.add (juce::Array<juce::var> { f.start, f.pitch, f.hand });
         top->setProperty ("handFixes", fixes);
+        juce::Array<juce::var> levels;      // level and clean runs, for the right hand, the left and both
+        for (int h = 1; h <= 3; ++h) levels.add (juce::Array<juce::var> { s.fading[h].level, s.fading[h].clean });
+        top->setProperty ("fading", levels);
         folder.createDirectory();
         return fileFor (s.id).replaceWithText (juce::JSON::toString (data));
     }

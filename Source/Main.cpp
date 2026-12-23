@@ -20,7 +20,7 @@ class MainComponent : public Component, private Timer
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &scales, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &session, &progressButton })
+        for (auto* b : { &open, &library, &scales, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &session, &progressButton, &levelButton, &hintButton })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -31,6 +31,8 @@ public:
         play.onClick     = [this] { togglePlay(); };
         restart.onClick  = [this] { restartSong(); };
         session.onClick  = [this] { showSessionMenu(); };
+        levelButton.onClick = [this] { showLevelMenu(); };
+        hintButton.onClick  = [this] { giveHint(); };
         progressButton.onClick = [this] { showProgress(); };
         loopSection.onClick = [this] { setLoop (loopMode == LoopMode::section ? LoopMode::off : LoopMode::section); };
         loopBars.onClick    = [this] { setLoop (loopMode == LoopMode::twoBars ? LoopMode::off : LoopMode::twoBars); };
@@ -202,7 +204,11 @@ public:
             group ("Jump to section", { { sectionButtons[0], width (*sectionButtons[0]) } });
             x -= gap;
             for (int i = 1; i < sectionButtons.size(); ++i) place (*sectionButtons[i], width (*sectionButtons[i]));
+            x += gap;
         }
+        levelButton.setVisible (canFade());
+        hintButton.setVisible (canFade());
+        if (canFade()) group ("From memory", { { &levelButton, 100 }, { &hintButton, 75 } });
         stripBottom = y + captionHeight + buttonHeight + 2;
         if (test != nullptr) test->setBounds (getLocalBounds());
         if (panel != nullptr) panel->setBounds (getLocalBounds());
@@ -225,6 +231,7 @@ public:
         if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
         if (card != nullptr && k == KeyPress::escapeKey) { closeCard(); return true; }
         if (k == KeyPress::spaceKey)     { togglePlay(); return true; }
+        if (k.getKeyCode() == 'H' || k.getKeyCode() == 'h') { giveHint(); return true; }
         if (k == KeyPress::leftKey)      { stepNote (-1); return true; }
         if (k == KeyPress::rightKey)     { stepNote (1); return true; }
         return false;
@@ -246,7 +253,7 @@ public:
         g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
                         + (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   (hands are guessed: click a note to switch it)")
                                : "   (hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it)")
-                        + loopText() + sizeText(),
+                        + loopText() + sizeText() + levelText(),
                     info, Justification::centredLeft);
         if (waiting)
             g.drawText ("Wrong keys: " + String (wrong), info, Justification::centredRight);
@@ -314,11 +321,19 @@ public:
         g.reduceClipRegion (area.getSmallestIntegerContainer());
         smoke.draw (g);         // behind the notes, so they stay easy to read
         std::vector<std::pair<Rectangle<float>, size_t>> falling;
+        // hidden notes leave only a faint dashed line, so that you can see when to play but not what
+        g.setColour (theme->dimText.withAlpha (0.4f));
+        for (double start : hidden)
+        {
+            if (start < now || start > now + ahead || hinted.count (start) > 0) continue;
+            const float dashes[] { 3, 9 }, y = yFor (start) - 2;
+            g.drawDashedLine ({ keys.getX(), y, keys.getRight(), y }, dashes, 2, 1.0f);
+        }
         for (size_t i = 0; i < song.notes.size(); ++i)
         {
             const auto& n = song.notes[i];
             if (n.start > now + ahead) break;
-            if (n.start + n.length <= now || n.pitch < lo || n.pitch > hi) continue;
+            if (n.start + n.length <= now || n.pitch < lo || n.pitch > hi || isHidden (n)) continue;
             Rectangle<float> r (key[n.pitch].getX() + 1, yFor (n.start + n.length), key[n.pitch].getWidth() - 2, 0);
             r.setBottom (jmin (keys.getY(), yFor (n.start)) - 2);
             if (r.getHeight() < 2) r.setHeight (2);
@@ -399,7 +414,7 @@ public:
         if (showHands.getToggleState())
         {
             for (int h = 0; h < 2; ++h)
-                if (hands & (1 << h)) handView[h].draw (g, song, h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow }, theme->hand[h][1]);
+                if ((hands & (1 << h)) && showsHand (h, now)) handView[h].draw (g, song, hidden.empty() ? song.chords[h] : visibleChords[h], h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow }, theme->hand[h][1]);
             g.setColour (theme->dimText);
             g.setFont (FontOptions (12.0f));
             g.drawText ("Hands and fingers are estimates. What works best varies from person to person.",
@@ -491,6 +506,7 @@ private:
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
         followRun();
+        followGaps();
         followSession();
         if (play.getButtonText() != (isGoing() ? "Stop" : "Play")) refresh();
         updateEffects();
@@ -541,7 +557,7 @@ private:
             for (int i = 0; i < (int) notes.size() && notes[(size_t) i].start <= now; ++i)
             {
                 const auto& n = notes[(size_t) i];
-                if (n.start + n.length - 0.02 > now) add (i, n.pitch, theme->hand[n.hand][1]);
+                if (n.start + n.length - 0.02 > now && ! isHidden (n)) add (i, n.pitch, theme->hand[n.hand][1]);
             }
         for (auto& [pitch, h] : held)
             if (! waiting || h.good) add (-1 - pitch, pitch, theme->hand[h.hand][1]);
@@ -663,6 +679,7 @@ private:
     // jumping to a place starts a new playthrough there; stepping by a note does not
     void goTo (double beat)
     {
+        pickGaps();
         moveTo (beat);
         if (engine.playing || waiting) beginRun();
     }
@@ -866,7 +883,7 @@ private:
         }
         const double now = engine.position;
         if (engine.isLooping() && (now < engine.getLoopStart() || now >= engine.getLoopEnd())) engine.seek (engine.getLoopStart());
-        else if (! engine.isLooping() && now >= engine.song.length) engine.seek (0);
+        else if (! engine.isLooping() && now >= engine.song.length) { engine.seek (0); pickGaps(); }
         startPlaying();
     }
 
@@ -1056,12 +1073,21 @@ private:
         p.hands = run.hands;
         p.whole = run.whole;
         p.seconds = clock() - run.began;
-        const auto headline = p.whole ? record (p) : "You started at bar " + String (barAt (run.from)) + ", so this is not saved in your progress.";
+        p.level = level();
+        const int hints = (int) hinted.size(), hiddenHere = (int) hidden.size();
+        auto headline = p.whole ? record (p) : "You started at bar " + String (barAt (run.from)) + ", so this is not saved in your progress.";
 
         ResultCard::Content c;
-        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? "Song complete!" : "You reached the end!";
+        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? (canFade() ? "Scale complete!" : "Song complete!") : "You reached the end!";
         c.subtitle = engine.song.name + "  -  " + p.kindName() + ", " + p.handsName() + (p.hasTiming() ? ", " + p.speedText() + " speed" : String());
         c.big = String (p.percent()) + "% accuracy";
+        if (canFade() && p.whole)
+        {
+            auto news = followLevel (p.percent(), hints, hiddenHere);
+            if (news.first) std::swap (news.second, headline);         // a new level is the main news
+            if (news.second.isNotEmpty()) c.lines.add (news.second);
+        }
+        if (hiddenHere > 0) c.subtitle << ", level " << p.level;
         c.headline = headline;
         if (p.hasHands())
             for (int h = 0; h < 2; ++h) c.hand[h] = (h == 0 ? "Right hand  " : "Left hand  ") + String (p.hand[h].percent()) + "%";
@@ -1073,6 +1099,7 @@ private:
             c.lines.add ("Longest streak: " + String (p.streak) + (p.streak == 1 ? " note" : " notes"));
         }
         else c.lines.add ("Longest streak: " + String (p.streak) + (p.streak == 1 ? " note" : " notes") + "     Time: " + durationText (p.seconds));
+        if (hiddenHere > 0) c.lines.add ("Hidden: " + String (hiddenHere) + (hiddenHere == 1 ? " moment" : " moments") + "     Hints: " + String (hints));
         std::vector<int> bars (p.bars.begin(), p.bars.end());
         const bool more = bars.size() > 12;
         if (more) bars.resize (12);
@@ -1100,6 +1127,116 @@ private:
         if (progressChanged) store.save (progress);
         progressChanged = false;
         lastSave = clock();
+    }
+
+    //==============================================================================
+    // Learning a scale by heart. The notes to hide are picked anew for each playthrough, so that you learn
+    // the scale and not the gaps. Only what is drawn changes: what you have to play stays the same.
+    bool canFade() const { return progress.id.startsWith ("scale:"); }
+    int level() const    { return canFade() ? progress.fading[hands].level : 1; }
+    bool isHidden (const Note& n) const { return hidden.count (n.start) > 0 && hinted.count (n.start) == 0; }
+
+    void pickGaps()
+    {
+        std::vector<double> starts;
+        if (level() > 1)
+            for (auto& n : engine.song.notes)
+                if (starts.empty() || n.start > starts.back()) starts.push_back (n.start);
+        hidden = Fading::pick (level(), starts, random);
+        hinted.clear();
+        gapsChanged();
+    }
+
+    void gapsChanged()
+    {
+        for (int h = 0; h < 2; ++h)
+        {
+            visibleChords[h].clear();
+            for (auto& c : engine.song.chords[h])
+                if (! isHidden (engine.song.notes[c.notes[0]])) visibleChords[h].push_back (c);
+        }
+        const String text = "Level " + String (level()) + " of " + String (Fading::levels);
+        if (levelButton.getButtonText() != text) levelButton.setButtonText (text);
+        hintButton.setEnabled (hinted.size() < hidden.size());
+        repaint();
+    }
+
+    // With notes hidden, a hand is not drawn once the last note it can show has gone by.
+    bool showsHand (int h, double now) const
+    {
+        return hidden.empty() || (! visibleChords[h].empty() && visibleChords[h].back().end > now + 0.001);
+    }
+
+    // Shows the next hidden notes until the next playthrough.
+    void giveHint()
+    {
+        if (test != nullptr || panel != nullptr || card != nullptr) return;
+        for (double start : hidden)
+        {
+            if (start < engine.position - 0.1 || hinted.count (start) > 0) continue;
+            hinted.insert (start);
+            return gapsChanged();
+        }
+    }
+
+    // While looping, each time around has new gaps.
+    void followGaps()
+    {
+        const double now = engine.position;
+        if (! hidden.empty() && engine.isLooping() && now < lastPosition - 1.5) pickGaps();      // more than an arrow key step
+        lastPosition = now;
+    }
+
+    // After a whole playthrough. Returns whether the level changed, and what to say.
+    std::pair<bool, String> followLevel (int percent, int hints, int hiddenHere)
+    {
+        auto& f = progress.fading[hands];
+        if (! settingsFile.getBoolValue ("autoLevel", true)) return { false, {} };
+        const auto change = f.finished (percent, hints, hiddenHere);
+        progressChanged = true;
+        saveProgress();
+        if (change != Fading::same)
+        {
+            pickGaps();
+            return { true, (change == Fading::up ? "Level up! Level " : "Back to level ") + String (f.level) + ": " + Fading::describe (f.level) + "." };
+        }
+        if (f.clean == 0) return { false, {} };
+        if (f.level == Fading::levels) return { false, f.clean > 1 ? "You know this scale by heart!" : "All from memory! Do it once more to be sure." };
+        return { false, "Clean! One more like this takes you to level " + String (f.level + 1) + "." };
+    }
+
+    void setLevel (int wanted)
+    {
+        progress.fading[hands].level = wanted;
+        progress.fading[hands].clean = 0;
+        progressChanged = true;
+        saveProgress();
+        if (waiting) goTo (engine.isLooping() ? engine.getLoopStart() : 0);
+        else
+        {
+            pickGaps();
+            if (engine.playing) beginRun();
+        }
+    }
+
+    void showLevelMenu()
+    {
+        PopupMenu menu;
+        menu.addSectionHeader ("How much to hide");
+        for (int i = 1; i <= Fading::levels; ++i)
+        {
+            const auto text = Fading::describe (i);
+            menu.addItem ("Level " + String (i) + ": " + text, true, i == level(), [this, i] { setLevel (i); });
+        }
+        menu.addSeparator();
+        const bool automatic = settingsFile.getBoolValue ("autoLevel", true);
+        menu.addItem ("Change level as I improve", true, automatic, [this, automatic] { settingsFile.setValue ("autoLevel", ! automatic); });
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (levelButton));
+    }
+
+    String levelText() const
+    {
+        return level() == 1 ? String() : "   " + Fading::describe (level()) + ", press H for a hint";
     }
 
     void playAgain()
@@ -1265,6 +1402,7 @@ private:
     {
         hands = which;
         fresh.clear();
+        pickGaps();                 // each choice of hands has its own level
         if (waiting) goTo (engine.position);
         else if (engine.playing) beginRun();
         refresh();
@@ -1609,6 +1747,10 @@ private:
                fingers { "Finger numbers" }, showHands { "Show hands" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     TextButton session { "Timer" }, progressButton { "My progress" };
+    TextButton levelButton { "Level 1 of 5" }, hintButton { "Hint (H)" };    // only shown for scales
+    std::set<double> hidden, hinted;    // when hidden notes start, and those you asked to see
+    std::vector<Chord> visibleChords[2];
+    double lastPosition = 0;
     ProgressStore store { settingsFile.getFile().getSiblingFile ("progress") };
     SongProgress progress;              // of the song that is open
     bool progressChanged = false;       // and not saved yet

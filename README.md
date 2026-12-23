@@ -57,6 +57,9 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   and come back when you load it again. The app reopens your last piano and volume.
 - Scales: all 12 major, natural minor and harmonic minor scales, one or two octaves, with the usual textbook fingers.
   They work like songs: slow them down, loop them, practice one hand, use Wait for me and the tests, and see your progress.
+- Learning scales by heart: the notes disappear in five levels, from all shown to nothing shown. Two clean runs in a row
+  (95% or better, no hints) take you up a level and a rough one takes you down. The gaps differ each time. Press H for a
+  hint. Use the Level button to pick a level yourself or stop it changing. Each hand has its own level.
 - Two files, one for each hand: select both in Open and they play as one song. In the song library,
   Add songs joins them if their names differ only in the hand, such as "Song left" and "Song right" (or LH and RH).
 - One-track MIDI files are split into hands by estimate. Click a note to switch it.
@@ -67,6 +70,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Song.h    MIDI loading, sections, hand splitting (no UI, reusable)
 - Source/Fingering.h which finger plays each note (no UI, reusable)
 - Source/FingerWeights.h what was learned about fingering from printed scores (made by fingering/learn.cpp)
+- Source/Fading.h  the levels for learning by heart (no UI, reusable)
 - Source/HandFiles.h joins a left hand file and a right hand file (no UI, reusable)
 - Source/HandOverlay.h draws the hands
 - Source/Theme.h   the colour themes; add your own to the list

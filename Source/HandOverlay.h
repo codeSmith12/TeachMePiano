@@ -21,13 +21,13 @@ public:
         bool playing, glow;
     };
 
-    void draw (juce::Graphics& g, const Song& song, int hand, const View& v, juce::Colour colour)
+    // chords: the ones to show the hand at, normally song.chords[hand]
+    void draw (juce::Graphics& g, const Song& song, const std::vector<Chord>& chords, int hand, const View& v, juce::Colour colour)
     {
         const double clock = juce::Time::getMillisecondCounterHiRes() * 0.001;
         const float seconds = (float) (clock - lastDrawn);
         lastDrawn = clock;
 
-        const auto& chords = song.chords[hand];
         double travel = 1;
         const int index = chordFor (chords, v, travel);
         if (index < 0) return;
