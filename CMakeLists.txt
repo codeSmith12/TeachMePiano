@@ -13,7 +13,11 @@ else()
 endif()
 
 juce_add_gui_app(FallingNotes PRODUCT_NAME "Falling Notes")
-juce_add_binary_data(Songs SOURCES Songs/OdeToJoy.mid)
+# Made by Songs/make_songs.ps1, except OdeToJoy.mid
+juce_add_binary_data(Songs SOURCES
+  Songs/HotCrossBuns.mid Songs/MaryHadALittleLamb.mid Songs/AuClairDeLaLune.mid Songs/LightlyRow.mid
+  Songs/OdeToJoy.mid Songs/TwinkleTwinkle.mid Songs/FrereJacques.mid Songs/LondonBridge.mid
+  Songs/WhenTheSaints.mid Songs/JingleBells.mid Songs/AmazingGrace.mid)
 target_sources(FallingNotes PRIVATE Source/Main.cpp)
 target_compile_definitions(FallingNotes PRIVATE
   $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>

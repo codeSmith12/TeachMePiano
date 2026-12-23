@@ -2,7 +2,7 @@
 #include "BinaryData.h"
 #include "Engine.h"
 #include "Plugins.h"
-#include "Library.h"
+#include "BuiltInSongs.h"
 #include "SongTest.h"
 #include "HandOverlay.h"
 #include <set>
@@ -588,7 +588,7 @@ private:
             });
             songList = std::make_unique<PickWindow> ("Song library", std::move (list));
         }
-        songList->list.setItems (SongLibrary::items (SongLibrary::folder()));
+        songList->list.setItems (SongLibrary::items (SongLibrary::folder(), builtInItems()));
         songList->open();
     }
 
@@ -596,10 +596,13 @@ private:
     {
         if (id.startsWith (SongLibrary::builtIn))
         {
-            MemoryInputStream in (BinaryData::OdeToJoy_mid, BinaryData::OdeToJoy_midSize, false);
-            Song next;
-            next.load (in, "Ode to Joy");
-            useSong (std::move (next));
+            for (auto& s : builtInSongs())
+            {
+                if (id != String (SongLibrary::builtIn) + s.name) continue;
+                MemoryInputStream in (s.data, (size_t) s.size, false);
+                Song next;
+                if (next.load (in, s.name)) useSong (std::move (next));
+            }
         }
         else if (! loadSong (File (id))) return;
         songList->setVisible (false);
@@ -615,7 +618,7 @@ private:
         {
             if (c.getResults().isEmpty()) return;
             const auto failed = SongLibrary::add (c.getResults(), SongLibrary::folder());
-            songList->list.setItems (SongLibrary::items (SongLibrary::folder()));
+            songList->list.setItems (SongLibrary::items (SongLibrary::folder(), builtInItems()));
             if (! failed.isEmpty()) fail ("These could not be added: " + failed.joinIntoString (", "));
         });
     }

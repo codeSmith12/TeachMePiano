@@ -36,7 +36,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Show hands: draws the hand you are practicing over the keyboard. Both switches are remembered.
 - Mute my part: silences the hand you are practicing during playback.
 - Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
-- Song library: the built-in song plus your own MIDI files. Add songs copies files into
+- Song library: eleven built-in beginner songs, easiest first, plus your own MIDI files. Add songs copies files into
   Documents/Falling Notes Songs. Subfolders there show up as labels, for example Beginner.
 - Load piano: pick from the plugins installed on your computer. Type to filter, double-click
   to load. Only the one you pick is opened, and ones you have used before come first.
@@ -52,6 +52,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Engine.h  timing, playback, built-in placeholder sound, plugin audio
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder
+- Source/BuiltInSongs.h the songs that come with the app
+- Songs/make_songs.ps1 the built-in arrangements as text; run it to write the MIDI files
 - Source/Grading.h marks the memory and timed tests (no UI, reusable)
 - Source/SongTest.h the screen for both tests
 - Source/PickList.h the filterable list both windows use

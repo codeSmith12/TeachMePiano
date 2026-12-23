@@ -32,7 +32,7 @@ Nothing from the original list. The device also has zoom, octave shift, a hit/mi
 playing, choosing which track is which hand, and hiding a hand; the app does not.
 
 ## Also not built
-More built-in songs (only Ode to Joy so far), saving hand corrections, real piano samples,
+Built-in songs past beginner level (eleven beginner songs so far, see Songs/make_songs.ps1), saving hand corrections, real piano samples,
 plugin target.
 
 ## Behaviour the owner asked for
