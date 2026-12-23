@@ -380,8 +380,14 @@ public:
         }
 
         if (showHands.getToggleState())
+        {
             for (int h = 0; h < 2; ++h)
                 if (hands & (1 << h)) handView[h].draw (g, song, h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow }, theme->hand[h][1]);
+            g.setColour (theme->dimText);
+            g.setFont (FontOptions (12.0f));
+            g.drawText ("Hands and fingers are estimates. What works best varies from person to person.",
+                        getLocalBounds().removeFromBottom (18).reduced (8, 0), Justification::centredLeft);
+        }
     }
 
     // A strip at the right shows when the song's pedal is held, and falls with the notes. The label
