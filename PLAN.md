@@ -69,7 +69,9 @@ Implemented in `Source/Drill.h`, `Source/Progress.h` (`DrillRecord` / `SongProgr
 - Starts at 60% speed (+10% after 2 clean passes ≥ 95%, −10% after < 80% down to 40%, done after 2 clean passes at target speed), with Skip/Stop, summary card, and previous speed/loop restored.
 - Entry points: ResultCard ("Trouble spots") and ProgressPanel ("Practice trouble spots"); ready for Feature 2 (Daily practice plan).
 
-## 2. Daily practice plan
+## 2. Daily practice plan (DONE)
+
+Built in `Source/Plan.h`, `Source/PlanPanel.h`, `tests/plan.cpp` and `tests/planrun.cpp`. "From memory" picks exercises only, until songs can fade too.
 
 **Goal:** press one button and get about 15 minutes of practice, chosen from what the owner has played.
 

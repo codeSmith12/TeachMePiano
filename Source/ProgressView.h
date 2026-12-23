@@ -100,6 +100,7 @@ class ProgressPanel : public juce::Component
 public:
     std::function<void()> onClose;
     std::function<void (int hands)> onDrill;
+    std::function<void()> onPlan;
 
     ProgressPanel (const juce::String& songName, SongProgress p, const Theme* const& t, std::vector<SongProgress> others = {}, juce::String practiceText = {})
         : allPractice (std::move (practiceText)), currentId (p.id), name (songName), progress (std::move (p)), theme (t)
@@ -108,6 +109,9 @@ public:
         addAndMakeVisible (close);
         close.setWantsKeyboardFocus (false);
         close.onClick = [this] { if (onClose) onClose(); };
+        addAndMakeVisible (plan);
+        plan.setWantsKeyboardFocus (false);
+        plan.onClick = [this] { if (onPlan) onPlan(); };
         addAndMakeVisible (drill);
         drill.setWantsKeyboardFocus (false);
         drill.onClick = [this] { if (onDrill) onDrill (shown.empty() ? 0 : shown.back()->hands); };
@@ -151,6 +155,7 @@ public:
     {
         close.setBounds (getWidth() - 160, 24, 130, 30);
         drill.setBounds (getWidth() - 350, 24, 180, 30);
+        plan.setBounds (getWidth() - 480, 24, 120, 30);
         if (songChoice.isVisible())
         {
             songChoice.setBounds (30, 72, 320, 28);
@@ -175,7 +180,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (theme->back);
-        text (g, "My progress: " + name, { 30, 22, getWidth() - 390, 34 }, 24, theme->text);
+        text (g, "My progress: " + name, { 30, 22, getWidth() - 520, 34 }, 24, theme->text);
         // over all songs, not only this one
         const juce::Rectangle<int> practice (660, 68, getWidth() - 690, 36);
         g.setColour (theme->accent.withAlpha (0.35f));
@@ -391,5 +396,6 @@ private:
     int hovered = -1;
     juce::ComboBox songChoice, choice;
     juce::TextButton drill { "Practice trouble spots" };
+    juce::TextButton plan { "Practice plan" };
     juce::TextButton close { "Back to practice" };
 };

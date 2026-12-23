@@ -58,6 +58,9 @@ struct HandFiles
 
     bool namesMatch() const { return names.left >= 0; }
 
+    // both files' places, one on each line
+    juce::String paths() const { return files[0].getFullPathName() + "\n" + files[1].getFullPathName(); }
+
     juce::String title() const
     {
         if (names.song.isNotEmpty()) return names.song;

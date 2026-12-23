@@ -91,6 +91,7 @@ struct Stars
 struct SongProgress
 {
     juce::String id;                    // what the file is named after
+    juce::String path;                  // where your own song is; a left and right hand file on two lines
     double seconds = 0;                 // time spent playing
     std::vector<Performance> runs;      // whole playthroughs, oldest first
 
@@ -290,6 +291,7 @@ private:
         SongProgress s;
         s.id = id;
         s.seconds = data["seconds"];
+        s.path = data["path"].toString();
         if (auto* list = data["handFixes"].getArray())
             for (auto& v : *list)
                 if (auto* f = v.getArray(); f != nullptr && f->size() == 3)
@@ -373,6 +375,7 @@ public:
         const juce::var data (top);
         top->setProperty ("song", s.id);
         top->setProperty ("seconds", s.seconds);
+        if (s.path.isNotEmpty()) top->setProperty ("path", s.path);
         top->setProperty ("runs", list);
         juce::Array<juce::var> fixes;       // start in beats, pitch, hand
         for (auto& f : s.handFixes) fixes.add (juce::Array<juce::var> { f.start, f.pitch, f.hand });

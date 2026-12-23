@@ -7,6 +7,7 @@
 #include "Scales.h"
 #include "Chords.h"
 #include "Arpeggios.h"
+#include "PlanPanel.h"
 #include "SongTest.h"
 #include "ProgressView.h"
 #include "Drill.h"
@@ -250,6 +251,7 @@ public:
         placeReplayBanner();
         if (test != nullptr) test->setBounds (getLocalBounds());
         if (panel != nullptr) panel->setBounds (getLocalBounds());
+        if (planPanel) planPanel->setBounds (getLocalBounds());
         placeCard();
     }
 
@@ -261,9 +263,10 @@ public:
             else if (k == KeyPress::escapeKey) endTest();
             return true;
         }
-        if (panel != nullptr)
+        if (hasPanel())
         {
             if (k == KeyPress::escapeKey) closeProgress();
+            else if (k == KeyPress::spaceKey && planPanel && ! planPanel->getPlan().items.empty()) startPlan (planPanel->getPlan());
             return true;
         }
         if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
@@ -289,18 +292,20 @@ public:
         auto info = area.removeFromTop (24).reduced (8, 0);
         info.removeFromRight (580);     // the metronome, timer, progress button and volume slider sit here
         const auto& song = engine.song;
-        g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
-                        + (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   (hands are guessed: click a note to switch it)")
-                               : "   (hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it)")
-                        + loopText() + sizeText() + levelText(),
-                    info, Justification::centredLeft);
         if (waiting)
         {
             String again;
             for (int p : letGo()) again << (again.isEmpty() ? "Press " : " and ") << MidiMessage::getMidiNoteName (p, true, true, 4);
             if (again.isNotEmpty()) again << " again     ";
-            g.drawText (again + "Wrong keys: " + String (wrong), info, Justification::centredRight);
+            again << "Wrong keys: " << wrong;
+            g.drawText (again, info, Justification::centredRight);
+            info.removeFromRight (GlyphArrangement::getStringWidth (g.getCurrentFont(), again) + 16.0f);     // the text on the left stops before it
         }
+        g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
+                        + (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   (hands are guessed: click a note to switch it)")
+                               : "   (hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it)")
+                        + loopText() + sizeText() + levelText(),
+                    info, Justification::centredLeft);
 
         area.setTop ((float) stripBottom);
         // The size of the keys and notes does not depend on whether the hands are shown, or on the song.
@@ -609,9 +614,10 @@ private:
         showCurrentSection();
         followRun();
         followDrill();
+        followPlan();
         followGaps();
         // Wait for me has no tempo of its own, so there it clicks steadily, until you stop playing for a while
-        engine.clickAlone = engine.click && waiting && test == nullptr && card == nullptr && panel == nullptr && clock() - jmax (lastKeyTime, waitingSince) < 15;
+        engine.clickAlone = engine.click && waiting && test == nullptr && card == nullptr && ! hasPanel() && clock() - jmax (lastKeyTime, waitingSince) < 15;
         followSession();
         if (play.getButtonText() != (isGoing() ? "Stop" : "Play")) refresh();
         updateEffects();
@@ -806,7 +812,7 @@ private:
         if (! down) fresh.erase (pitch);
         if (engine.song.noteRoles.empty()) findChordPlayed();
         else findNoteRole (pitch, down);
-        if (drill.active && drill.waitingToStart && card == nullptr && panel == nullptr)
+        if (drill.active && drill.waitingToStart && card == nullptr && ! hasPanel())
         {
             if (down && ! drill.firstChord.empty())
             {
@@ -816,7 +822,7 @@ private:
             }
             return;
         }
-        if (readyToPlay && card == nullptr && panel == nullptr)
+        if (readyToPlay && card == nullptr && ! hasPanel())
         {
             if (down && ! readyChord.empty())
             {
@@ -833,7 +839,7 @@ private:
             }
             return;
         }
-        if (! waiting || card != nullptr || panel != nullptr) return;
+        if (! waiting || card != nullptr || hasPanel()) return;
 
         const auto wanted = chord();
         if (wanted.empty()) return;
@@ -1205,7 +1211,7 @@ private:
 
     void drawStartBanner (Graphics& g)
     {
-        if (! readyToPlay || drill.active || test != nullptr || panel != nullptr) return;
+        if (! readyToPlay || drill.active || test != nullptr || hasPanel()) return;
         const auto box = startBannerBounds().toFloat();
         g.setColour (theme->back.interpolatedWith (theme->button, 0.7f).withAlpha (0.93f));
         g.fillRoundedRectangle (box, 9);
@@ -1595,7 +1601,7 @@ private:
     // Shows the next hidden notes until the next playthrough.
     void giveHint()
     {
-        if (test != nullptr || panel != nullptr || card != nullptr) return;
+        if (test != nullptr || hasPanel() || card != nullptr) return;
         for (double start : hidden)
         {
             if (start < engine.position - 0.1 || hinted.count (start) > 0) continue;
@@ -1681,6 +1687,7 @@ private:
 
     void showCard (ResultCard::Content c)
     {
+        addPlanTo (c);
         card = std::make_unique<ResultCard> (std::move (c), theme);
         addAndMakeVisible (*card);
         placeCard();
@@ -1699,6 +1706,7 @@ private:
         closeCard();
         panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme, store.loadAll(), practiceText());
         panel->onClose = later ([this] { closeProgress(); });
+        panel->onPlan = later ([this] { showPlan(); });
         panel->onDrill = [safe = SafePointer<MainComponent> (this)] (int h)
         {
             MessageManager::callAsync ([safe, h]
@@ -1714,7 +1722,197 @@ private:
         grabKeyboardFocus();
     }
 
-    void closeProgress() { panel.reset(); }
+    void closeProgress() { panel.reset(); planPanel.reset(); }
+    bool hasPanel() const { return panel != nullptr || planPanel != nullptr; }
+
+    //==============================================================================
+    // The daily practice plan: Plan chooses, and this goes through its parts. It moves on only when you say so,
+    // from the card after a playthrough or from the Timer button.
+    struct PlanRun
+    {
+        bool on = false, wait = true;       // wait: practice with Wait for me, as you had it before
+        Plan plan;
+        size_t at = 0;
+        double played = 0, total = 0;       // seconds of playing: in this part, and in all
+    };
+
+    // What the app comes with, in the order to learn it: each key's scale with its chords, then arpeggios and the rest.
+    static Plan::Catalogue catalogue()
+    {
+        Plan::Catalogue c;
+        const auto& scaleList = Scale::all();
+        const auto& chordList = ChordExercise::all();
+        const auto addScale = [&] (const Scale& s, int octaves, bool offer)
+        {
+            const String title = s.name() + " scale, " + (octaves == 1 ? "1 octave" : "2 octaves");
+            c.exercises.push_back ({ "scale:" + title, title, {}, offer });
+        };
+        const auto addArpeggio = [&] (const Arpeggio& a, int octaves, bool offer)
+        {
+            const String title = a.name() + (octaves == 1 ? ", 1 octave" : ", 2 octaves");
+            c.exercises.push_back ({ "arpeggio:" + title, title, {}, offer });
+        };
+        const auto addChords = [&] (const ChordExercise& e) { c.exercises.push_back ({ "chord:" + e.name(), e.name() }); };
+        for (size_t i = 0; i < 24; ++i)
+        {
+            addScale (scaleList[i], 1, true);
+            addChords (chordList[i]);
+            addChords (chordList[24 + i]);
+        }
+        for (auto& a : Arpeggio::all()) addArpeggio (a, 1, true);
+        for (size_t i = 24; i < scaleList.size(); ++i) addScale (scaleList[i], 1, true);
+        for (size_t i = 48; i < chordList.size(); ++i) addChords (chordList[i]);
+        for (auto& s : scaleList) addScale (s, 2, false);
+        for (auto& a : Arpeggio::all()) addArpeggio (a, 2, false);
+        for (auto& s : builtInSongs()) c.songs.push_back ({ String (SongLibrary::builtIn) + s.name, s.name, s.level });
+        return c;
+    }
+
+    // Where one of your own songs is now: where it was opened from, or else in the library. Empty if it is gone.
+    static StringArray filesOf (const String& id, const String& path)
+    {
+        auto files = StringArray::fromLines (path);
+        files.removeEmptyStrings();
+        bool there = ! files.isEmpty();
+        for (auto& f : files) there = there && File::isAbsolutePath (f) && File (f).existsAsFile();
+        if (there) return files;
+        for (auto& f : SongLibrary::folder().findChildFiles (File::findFiles, true, "*.mid;*.midi"))
+            if (f.getFileNameWithoutExtension() == id) return { f.getFullPathName() };
+        return {};
+    }
+
+    // Opens anything that progress is kept for.
+    bool openPiece (const String& id)
+    {
+        if (id.startsWith (SongLibrary::builtIn)) return openBuiltIn (id);
+        for (int octaves : { 1, 2 })
+        {
+            if (id.startsWith ("scale:"))
+                for (auto& s : Scale::all()) if (id.startsWith ("scale:" + s.name() + " scale")) if (auto next = s.song (octaves); id == "scale:" + next.name) { useSong (std::move (next), id); return true; }
+            if (id.startsWith ("arpeggio:"))
+                for (auto& a : Arpeggio::all()) if (id.startsWith ("arpeggio:" + a.name())) if (auto next = a.song (octaves); id == "arpeggio:" + next.name) { useSong (std::move (next), id); return true; }
+        }
+        for (auto& c : ChordExercise::all()) if (id == "chord:" + c.name()) { useSong (c.song(), id); return true; }
+        const auto files = filesOf (id, store.load (id).path);
+        if (files.size() == 1) return loadSong (File (files[0]));
+        if (files.size() == 2) return loadHands (HandFiles (File (files[0]), File (files[1])));
+        fail (id + " could not be found. It may have been moved or renamed.");
+        return false;
+    }
+
+    void showPlan()
+    {
+        if (isGoing()) togglePlay();
+        if (drill.active) stopDrill (false, true);
+        stopHearBack();
+        closeCard();
+        closeProgress();
+        saveProgress();
+        auto all = catalogue();
+        all.canOpen = [] (const SongProgress& s) { return ! filesOf (s.id, s.path).isEmpty(); };
+        const int minutes = jlimit (10, 30, settingsFile.getIntValue ("planMinutes", 15));
+        planPanel = std::make_unique<PlanPanel> (Plan::make (store.loadAll(), all, minutes, Time::getCurrentTime(), random), theme);
+        planPanel->onClose = later ([this] { closeProgress(); });
+        planPanel->onStart = later ([this] { if (planPanel != nullptr) startPlan (planPanel->getPlan()); });
+        planPanel->onMinutes = [this] (int m) { settingsFile.setValue ("planMinutes", m); };
+        addAndMakeVisible (*planPanel);
+        planPanel->setBounds (getLocalBounds());
+        grabKeyboardFocus();
+    }
+
+    void startPlan (Plan plan)      // a copy, as the panel closes
+    {
+        planRun = {};
+        planRun.plan = std::move (plan);
+        planRun.on = ! planRun.plan.items.empty();
+        planRun.wait = waiting;
+        sessionEnd = sessionPaused = 0;         // the plan has a clock of its own
+        closeProgress();
+        if (planRun.on) startPlanPart (0);
+    }
+
+    void startPlanPart (size_t index)
+    {
+        if (! planRun.on || index >= planRun.plan.items.size()) return;
+        planRun.at = index;
+        planRun.played = 0;
+        const auto item = planRun.plan.items[index];
+        const auto& c = item.now();
+        if (! openPiece (c.id)) return;                 // it has said why; the Timer button goes on to the next part
+        choose (c.hands);
+        if (c.level > 0 && canFade() && level() < c.level) setLevel (c.level);
+        if (item.kind == Plan::trouble) return startDrill (c.hands);
+        setWaiting (planRun.wait);
+        if (! waiting && startMode() == "keys") startPlaying();
+    }
+
+    bool isLastPart() const { return planRun.at + 1 >= planRun.plan.items.size(); }
+    double planLeft() const { return planRun.plan.items[planRun.at].minutes * 60 - planRun.played; }        // seconds
+    bool atPlanPart() const { return planRun.on && progress.id == planRun.plan.items[planRun.at].now().id; }
+
+    void nextPlanPart()
+    {
+        closeCard();
+        if (! planRun.on) return;
+        if (isLastPart()) finishPlan();
+        else startPlanPart (planRun.at + 1);
+    }
+
+    void finishPlan()
+    {
+        if (isGoing()) togglePlay();
+        if (drill.active) stopDrill (false, true);
+        planRun.on = false;
+        ResultCard::Content c;
+        c.title = "Practice plan done!";
+        c.subtitle = "Planned: " + String (planRun.plan.minutes) + " min";
+        c.big = durationText (planRun.total) + " of playing";
+        c.headline = "That was today's plan. See you tomorrow!";
+        for (auto& i : planRun.plan.items) c.lines.add (Plan::kindName (i.kind) + ": " + i.now().title);
+        c.lines.add (practiceText());
+        c.buttons = { { "Close", later ([this] { closeCard(); }) }, { "My progress", later ([this] { closeCard(); showProgress(); }) } };
+        showCard (std::move (c));
+        celebrate (90);
+    }
+
+    // Between two passes of a trouble spot is a good moment to stop, once the time is up.
+    void followPlan()
+    {
+        if (! atPlanPart() || planLeft() > 0 || ! drill.active || ! drill.waitingToStart || card != nullptr || hasPanel() || clock() - lastKeyTime < 1.5) return;
+        const auto& spot = drill.spots[drill.index];
+        drill.results.push_back ({ spot, drill.state.bestSpeed, drill.state.passes, true, true });
+        progress.recordDrill (spot.firstBar, spot.lastBar, drill.hands, Time::currentTimeMillis(), drill.state.bestSpeed);
+        progressChanged = true;
+        saveProgress();
+        stopDrill (true, true);
+    }
+
+    // Cards shown during the plan lead on to its next part; that is the main button once the time is up.
+    void addPlanTo (ResultCard::Content& c)
+    {
+        if (! atPlanPart()) return;
+        const auto& items = planRun.plan.items;
+        const bool ready = planLeft() <= 0 || items[planRun.at].kind == Plan::trouble;
+        c.buttons.erase (std::remove_if (c.buttons.begin(), c.buttons.end(), [] (auto& b) { return b.first == "My progress"; }), c.buttons.end());
+        c.buttons.insert (c.buttons.begin() + (ready || c.buttons.empty() ? 0 : 1), { isLastPart() ? "Finish plan" : "Next part", later ([this] { nextPlanPart(); }) });
+        if (! ready) c.lines.add ("Practice plan: about " + String (jmax (1, roundToInt (planLeft() / 60))) + " min left for this part.");
+        else c.lines.add (isLastPart() ? String ("That was the last part of today's plan.") : "Next in your plan: " + items[planRun.at + 1].now().title);
+    }
+
+    void showPlanMenu()
+    {
+        PopupMenu menu;
+        menu.addSectionHeader ("Today's practice plan");
+        for (size_t i = 0; i < planRun.plan.items.size(); ++i)
+        {
+            const auto& item = planRun.plan.items[i];
+            menu.addItem (Plan::kindName (item.kind) + ": " + item.now().title + " (" + String (item.minutes) + " min)", true, i == planRun.at, [this, i] { startPlanPart (i); });
+        }
+        menu.addSeparator();
+        menu.addItem (isLastPart() ? "Finish plan" : "Next part", [this] { nextPlanPart(); });
+        menu.addItem ("End plan", [this] { planRun.on = false; repaint(); });
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (session));
+    }
 
     //==============================================================================
     // Hear it back: plays your last playthrough through the current piano and draws your notes over the written ones.
@@ -1737,7 +1935,7 @@ private:
 
     void drawReplayBanner (Graphics& g)
     {
-        if (! replayMode || test != nullptr || panel != nullptr) return;
+        if (! replayMode || test != nullptr || hasPanel()) return;
         const auto box = replayBannerBounds().toFloat();
         g.setColour (theme->back.interpolatedWith (theme->button, 0.75f).withAlpha (0.94f));
         g.fillRoundedRectangle (box, 9);
@@ -1848,7 +2046,7 @@ private:
         DrillSpot spot;
         double reachedSpeed = 0;
         int passes = 0;
-        bool skipped = false;
+        bool skipped = false, cut = false;     // cut: the plan's time was up
     };
 
     struct ActiveDrill
@@ -1903,7 +2101,7 @@ private:
 
     void drawDrillBanner (Graphics& g)
     {
-        if (! drill.active || test != nullptr || panel != nullptr) return;
+        if (! drill.active || test != nullptr || hasPanel()) return;
         const auto box = drillBannerBounds().toFloat();
         g.setColour (theme->back.interpolatedWith (theme->button, 0.7f).withAlpha (0.93f));
         g.fillRoundedRectangle (box, 9);
@@ -2109,21 +2307,25 @@ private:
         if (! showSummary) return;
 
         int completed = 0;
+        bool cut = false;       // the practice plan's time for it was up
         ResultCard::Content c;
-        c.title = "Trouble spots done!";
         c.subtitle = engine.song.name;
         for (auto& r : drill.results)
         {
             if (! r.skipped) ++completed;
+            cut |= r.cut;
             String line = r.spot.label() + ": ";
-            if (r.skipped)
+            if (r.cut)
+                line << "not finished yet" << (r.reachedSpeed > 0 ? " (reached " + String (roundToInt (r.reachedSpeed * 100)) + "%)" : String());
+            else if (r.skipped)
                 line << "skipped" << (r.reachedSpeed > 0 ? " (reached " + String (roundToInt (r.reachedSpeed * 100)) + "%)" : String());
             else
                 line << "done at " + String (roundToInt (r.reachedSpeed * 100)) + "% (" + String (r.passes) + (r.passes == 1 ? " pass)" : " passes)");
             c.lines.add (line);
         }
-        c.big = String (completed) + " of " + String ((int) drill.results.size()) + " spots";
-        c.headline = completed == (int) drill.results.size() ? "Nice work! Ready to try the whole song?" : "Good practice. Try the whole song when you are ready.";
+        c.title = cut ? "Time for the next part" : "Trouble spots done!";
+        c.big = String (completed) + " of " + String ((int) (cut ? drill.spots.size() : drill.results.size())) + " spots";
+        c.headline = cut ? "Good practice. The rest can wait for another day." : completed == (int) drill.results.size() ? "Nice work! Ready to try the whole song?" : "Good practice. Try the whole song when you are ready.";
         c.buttons = { { "Play whole song", later ([this] { closeCard(); setLoop (LoopMode::off); playAgain(); }) },
                       { "Close", later ([this] { closeCard(); }) } };
         showCard (std::move (c));
@@ -2160,9 +2362,12 @@ private:
     // A practice session: counts down, then says how it went once you stop playing.
     void showSessionMenu()
     {
+        if (planRun.on) return showPlanMenu();
         PopupMenu menu;
         const bool on = sessionEnd > 0 || sessionPaused > 0;
         menu.addItem (practiceText(), false, false, [] {});
+        menu.addSeparator();
+        menu.addItem ("Daily practice plan...", [this] { showPlan(); });
         menu.addSeparator();
         menu.addSectionHeader ("Practice session");
         for (int minutes : { 10, 15, 20, 25, 30, 45, 60 })
@@ -2223,6 +2428,7 @@ private:
         {
             progress.seconds += passed;
             practiceLog.add (passed);
+            if (atPlanPart()) { planRun.played += passed; planRun.total += passed; }
             progressChanged = true;
             if (sessionEnd > 0) sessionPlayed += passed;
         }
@@ -2234,10 +2440,15 @@ private:
             const int left = (int) std::ceil (sessionPaused > 0 ? sessionPaused : sessionEnd - now);
             text = left <= 0 ? String ("Time's up") : String (left / 60) + ":" + String (left % 60).paddedLeft ('0', 2) + (sessionPaused > 0 ? " paused" : "");
         }
+        if (planRun.on)
+        {
+            const int left = (int) std::ceil (planLeft());
+            text = "Plan " + String ((int) planRun.at + 1) + "/" + String ((int) planRun.plan.items.size()) + (left <= 0 ? String (" done") : " " + String (left / 60) + ":" + String (left % 60).paddedLeft ('0', 2));
+        }
         if (session.getButtonText() != text) session.setButtonText (text);
-        session.setToggleState (sessionEnd > 0, dontSendNotification);
+        session.setToggleState (sessionEnd > 0 || planRun.on, dontSendNotification);
         // never cuts in while you are playing
-        if (sessionEnd > 0 && now >= sessionEnd && ! isGoing() && test == nullptr && card == nullptr && panel == nullptr && now - lastKeyTime > 3) endSession();
+        if (sessionEnd > 0 && now >= sessionEnd && ! isGoing() && test == nullptr && card == nullptr && ! hasPanel() && now - lastKeyTime > 3) endSession();
     }
 
     void setWaiting (bool on)
@@ -2316,7 +2527,7 @@ private:
             MemoryInputStream in (joined.getData(), joined.getDataSize(), false);
             if (next.load (in, pair.title()))
             {
-                useSong (std::move (next), pair.title());
+                useSong (std::move (next), pair.title(), pair.paths());
                 return true;
             }
         }
@@ -2333,12 +2544,12 @@ private:
             fail ("That file could not be read as a MIDI song.");
             return false;
         }
-        useSong (std::move (next), file.getFileNameWithoutExtension());
+        useSong (std::move (next), file.getFileNameWithoutExtension(), file.getFullPathName());
         return true;
     }
 
     // id is what your progress is kept under
-    void useSong (Song next, const String& id)
+    void useSong (Song next, const String& id, const String& path = {})
     {
         endTest();
         stopHearBack();
@@ -2352,6 +2563,11 @@ private:
         run.active = false;
         saveProgress();
         progress = store.load (id);
+        if (path.isNotEmpty() && progress.path != path)         // for the practice plan, to find it again
+        {
+            progressChanged = progress.seconds > 0 || ! progress.runs.empty();
+            progress.path = path;
+        }
         progress.applyHandFixes (next);
         engine.playing = false;
         {
@@ -2390,18 +2606,23 @@ private:
         songList->list.setItems (std::move (items));
     }
 
+    bool openBuiltIn (const String& id)
+    {
+        for (auto& s : builtInSongs())
+        {
+            if (id != String (SongLibrary::builtIn) + s.name) continue;
+            MemoryInputStream in (s.data, (size_t) s.size, false);
+            Song next;
+            if (! next.load (in, s.name)) return false;
+            useSong (std::move (next), id);
+            return true;
+        }
+        return false;
+    }
+
     void loadFromLibrary (const String& id)
     {
-        if (id.startsWith (SongLibrary::builtIn))
-        {
-            for (auto& s : builtInSongs())
-            {
-                if (id != String (SongLibrary::builtIn) + s.name) continue;
-                MemoryInputStream in (s.data, (size_t) s.size, false);
-                Song next;
-                if (next.load (in, s.name)) useSong (std::move (next), id);
-            }
-        }
+        if (id.startsWith (SongLibrary::builtIn)) openBuiltIn (id);
         else if (! loadSong (File (id))) return;
         if (songList != nullptr) songList->setVisible (false);
         getTopLevelComponent()->toFront (true);
@@ -2777,6 +2998,8 @@ private:
     int sessionMinutes = 0, sessionRuns = 0;
     std::unique_ptr<ResultCard> card;
     std::unique_ptr<ProgressPanel> panel;
+    std::unique_ptr<PlanPanel> planPanel;
+    PlanRun planRun;
     Sparks fireworks;
     int burstsLeft = 0;
     double nextBurst = 0;

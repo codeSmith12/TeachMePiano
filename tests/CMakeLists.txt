@@ -47,6 +47,7 @@ set(FALLING_NOTES_LOGIC_TESTS
   lim
   mem
   ped
+  plan
   sl
   songs
   stars
@@ -70,6 +71,7 @@ set(FALLING_NOTES_GUI_TESTS
   met
   pair
   pedpic
+  planrun
   scale
   size
   stats

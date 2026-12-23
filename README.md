@@ -65,6 +65,9 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Song library: by difficulty and then by name, with your own songs last. Each song has three stars, for whole playthroughs with
   both hands: 75%, 90%, and 95% with Play at full speed or in a test.
 - Practice time: My progress and the Timer menu show how long you have practiced in all, in the last 7 days and today.
+- Daily practice plan (in the Timer menu and My progress): 10 to 30 minutes chosen from what you have played: a warm-up, your
+  trouble spots, something from memory and a song you enjoy or a new one. Each part says why it was picked, and can be swapped or skipped.
+  It moves on only between playthroughs.
 - Exercises: scales, arpeggios and chords. They work like songs: slow them down, loop them, practice one hand, use Wait for me and
   the tests, and see your progress.
 - Scales: all 12 major, natural minor and harmonic minor scales, one or two octaves, with the usual textbook fingers.
@@ -107,6 +110,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Songs/CREDITS.md where each built-in song comes from
 - Source/Grading.h marks the memory and timed tests (no UI, reusable)
 - Source/SongTest.h the screen for both tests
+- Source/Plan.h    chooses the daily practice plan (no UI, reusable), and Source/PlanPanel.h its screen
 - Source/Progress.h scores and practice time for each song, and saving them (no UI, reusable)
 - Source/ProgressView.h the result card and the progress screen
 - Source/Drill.h trouble-spot selection, speed progression and loop-wrap key handling (no UI, reusable)
