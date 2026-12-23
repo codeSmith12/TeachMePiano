@@ -4,6 +4,8 @@
 #include "Plugins.h"
 #include "BuiltInSongs.h"
 #include "SongTest.h"
+#include "ProgressView.h"
+#include "PianoSize.h"
 #include "HandOverlay.h"
 #include "Theme.h"
 #include "Effects.h"
@@ -17,7 +19,7 @@ class MainComponent : public Component, private Timer
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes })
+        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &session, &progressButton })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -25,7 +27,9 @@ public:
         open.onClick     = [this] { chooseSong(); };
         library.onClick  = [this] { showLibrary(); };
         play.onClick     = [this] { togglePlay(); };
-        restart.onClick  = [this] { goTo (engine.isLooping() ? engine.getLoopStart() : 0); };
+        restart.onClick  = [this] { restartSong(); };
+        session.onClick  = [this] { showSessionMenu(); };
+        progressButton.onClick = [this] { showProgress(); };
         loopSection.onClick = [this] { setLoop (loopMode == LoopMode::section ? LoopMode::off : LoopMode::section); };
         loopBars.onClick    = [this] { setLoop (loopMode == LoopMode::twoBars ? LoopMode::off : LoopMode::twoBars); };
         memory.onClick   = [this] { startTest (false); };
@@ -48,7 +52,11 @@ public:
         speed.setTextValueSuffix ("%");
         speed.setTextBoxStyle (Slider::TextBoxRight, false, 50, 20);
         speed.setWantsKeyboardFocus (false);
-        speed.onValueChange = [this] { engine.speed = speed.getValue() / 100.0; };
+        speed.onValueChange = [this]
+        {
+            engine.speed = speed.getValue() / 100.0;
+            if (run.active) run.speeds.push_back ({ engine.position, engine.speed });
+        };
 
         addAndMakeVisible (volume);
         volume.setRange (0, 400, 5);
@@ -90,6 +98,7 @@ public:
 
         MemoryInputStream demo (BinaryData::OdeToJoy_mid, BinaryData::OdeToJoy_midSize, false);
         engine.song.load (demo, "Ode to Joy");
+        progress = store.load (String (SongLibrary::builtIn) + "Ode to Joy");
 
         makeSectionButtons();
 
@@ -109,6 +118,7 @@ public:
 
     ~MainComponent() override
     {
+        saveProgress();
         savePiano();
         rememberPiano();
         devices.removeAudioCallback (&player);
@@ -174,6 +184,8 @@ public:
         infoTop = y + captionHeight + buttonHeight + 3;
         volume.setBounds (getWidth() - 220, infoTop + 1, 214, 22);
         captions.push_back ({ { getWidth() - 275, infoTop, 55, 24 }, "Volume" });
+        progressButton.setBounds (getWidth() - 385, infoTop, 98, 24);
+        session.setBounds (getWidth() - 480, infoTop, 90, 24);
 
         x = 4;
         y = infoTop + 26;
@@ -191,6 +203,8 @@ public:
         }
         stripBottom = y + captionHeight + buttonHeight + 2;
         if (test != nullptr) test->setBounds (getLocalBounds());
+        if (panel != nullptr) panel->setBounds (getLocalBounds());
+        placeCard();
     }
 
     bool keyPressed (const KeyPress& k) override
@@ -201,6 +215,13 @@ public:
             else if (k == KeyPress::escapeKey) endTest();
             return true;
         }
+        if (panel != nullptr)
+        {
+            if (k == KeyPress::escapeKey) closeProgress();
+            return true;
+        }
+        if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
+        if (card != nullptr && k == KeyPress::escapeKey) { closeCard(); return true; }
         if (k == KeyPress::spaceKey)     { togglePlay(); return true; }
         if (k == KeyPress::leftKey)      { stepNote (-1); return true; }
         if (k == KeyPress::rightKey)     { stepNote (1); return true; }
@@ -218,48 +239,41 @@ public:
         g.setColour (theme->text);
         g.setFont (FontOptions (15.0f));
         auto info = area.removeFromTop (24).reduced (8, 0);
-        info.removeFromRight (285);     // the volume slider sits here
+        info.removeFromRight (485);     // the timer, progress button and volume slider sit here
         const auto& song = engine.song;
         g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
                         + (song.guessedHands ? "   (hands are guessed: click a note to switch it)" : "")
-                        + loopText(),
+                        + loopText() + sizeText(),
                     info, Justification::centredLeft);
         if (waiting)
             g.drawText ("Wrong keys: " + String (wrong), info, Justification::centredRight);
 
         area.setTop ((float) stripBottom);
-        const float handSpace = showHands.getToggleState() ? HandOverlay::spaceFor (area.getHeight()) : 0.0f;
+        // The size of the keys and notes does not depend on whether the hands are shown, or on the song.
+        const float roomForHands = HandOverlay::spaceFor (area.getHeight());
+        const float keyHeight = jlimit (70.0f, 140.0f, (area.getHeight() - roomForHands) * 0.2f);
+        const float perBeat = (area.getHeight() - roomForHands - keyHeight) / 6.0f;
+        const float handSpace = showHands.getToggleState() ? roomForHands : 0.0f;
         area.removeFromBottom (handSpace);
-        const auto keys = area.removeFromBottom (jlimit (70.0f, 140.0f, area.getHeight() * 0.2f));
-        int lo = 127, hi = 0;
-        for (auto& n : song.notes) { lo = jmin (lo, n.pitch); hi = jmax (hi, n.pitch); }
-        lo = jmax (21, lo - 2);
-        hi = jmin (108, hi + 2);
-        while (isBlackKey (lo)) --lo;
-        while (isBlackKey (hi)) ++hi;
-
+        auto keys = area.removeFromBottom (keyHeight);
+        const auto& size = PianoSize::find (settingsFile.getIntValue ("keys", 88));
+        int lo = size.lowest, hi = size.highest();
+        PianoSize::fit (song.notes, lo, hi);
         int whites = 0;
         for (int p = lo; p <= hi; ++p) if (! isBlackKey (p)) ++whites;
-        // with the hands on, show enough keys for a hand to have its real size beside them
-        const int least = handSpace > 0 ? (int) std::ceil (keys.getWidth() / HandOverlay::widestKey (handSpace)) : 0;
-        for (bool up = true; whites < least && (lo > 21 || hi < 108); up = ! up)
-        {
-            if (up ? hi >= 108 : lo <= 21) continue;
-            do up ? ++hi : --lo; while (isBlackKey (up ? hi : lo));
-            ++whites;
-        }
+        // a small piano in a wide window does not fill it, or the hands would be too small for the keys
+        keys = keys.withSizeKeepingCentre (jmin (keys.getWidth(), (float) whites * HandOverlay::widestKey (roomForHands)), keyHeight);
         const float w = keys.getWidth() / (float) whites;
         auto& key = keyArea;
         for (auto& k : key) k = {};
-        float x = 0;
+        float x = keys.getX();
         for (int p = lo; p <= hi; ++p)
         {
             if (isBlackKey (p)) key[p] = { x - w * 0.3f, keys.getY(), w * 0.6f, keys.getHeight() * 0.62f };
             else           { key[p] = { x, keys.getY(), w, keys.getHeight() }; x += w; }
         }
 
-        const double now = engine.position, ahead = 6.0;
-        const float perBeat = area.getHeight() / (float) ahead;
+        const double now = engine.position, ahead = area.getHeight() / perBeat;        // in beats
         auto yFor = [&] (double beat) { return keys.getY() - (float) (beat - now) * perBeat; };
 
         // a line at each C with its name at the top, and one at each bar with its number at the left
@@ -277,10 +291,10 @@ public:
         {
             const float y = yFor (b);
             g.setColour (theme->lines);
-            g.fillRect (0.0f, y, keys.getWidth(), 1.0f);
+            g.fillRect (keys.getX(), y, keys.getWidth(), 1.0f);
             if (y < area.getY() + 32) continue;         // no room under the names of the Cs
             g.setColour (theme->dimText);
-            g.drawText ("Bar " + String (roundToInt (b / song.beatsPerBar) + 1), Rectangle<float> (4, y - 15, 60, 14), Justification::centredLeft, false);
+            g.drawText ("Bar " + String (roundToInt (b / song.beatsPerBar) + 1), Rectangle<float> (keys.getX() + 4, y - 15, 60, 14), Justification::centredLeft, false);
         }
 
         // each hand's colours run from the top of the screen to the keys; black keys are a little darker
@@ -368,7 +382,7 @@ public:
         for (int p = lo + 1; p <= hi; ++p)
             if (p % 12 == 0) g.fillRect (key[p].getX() - 1, keys.getY(), 2.0f, keys.getHeight());
         g.setColour (theme->bar);
-        g.fillRect (0.0f, keys.getY() - 2, keys.getWidth(), 2.0f);
+        g.fillRect (keys.getX(), keys.getY() - 2, keys.getWidth(), 2.0f);
         if (glow)
         {
             g.saveState();
@@ -388,6 +402,7 @@ public:
             g.drawText ("Hands and fingers are estimates. What works best varies from person to person.",
                         getLocalBounds().removeFromBottom (18).reduced (8, 0), Justification::centredLeft);
         }
+        fireworks.draw (g, glow);
     }
 
     // A strip at the right shows when the song's pedal is held, and falls with the notes. The label
@@ -442,6 +457,7 @@ private:
     // on top of everything, in the middle of the falling notes
     void paintOverChildren (Graphics& g) override
     {
+        drawCountdown (g);
         if (loadingPiano.isEmpty()) return;
         const auto box = getLocalBounds().withTrimmedTop (stripBottom).toFloat().withSizeKeepingCentre (jmin (420.0f, (float) getWidth() - 20), 84);
         g.setColour (theme->button);
@@ -468,7 +484,9 @@ private:
         for (auto& m : messages) key (m.pitch, m.down, m.beat);
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
-        if (play.getButtonText() != (engine.playing ? "Stop" : "Play")) refresh();
+        followRun();
+        followSession();
+        if (play.getButtonText() != (isGoing() ? "Stop" : "Play")) refresh();
         updateEffects();
         repaint();
         loadWhenShown();
@@ -502,6 +520,7 @@ private:
         const double time = Time::getMillisecondCounterHiRes() * 0.001;
         const float seconds = (float) jlimit (0.0, 0.05, time - lastEffects);
         lastEffects = time;
+        updateFireworks (time, seconds);
         if (test != nullptr) { sounding.clear(); sparks.clear(); smoke.clear(); return; }
 
         std::map<int, Sounding> next;
@@ -576,6 +595,7 @@ private:
     // Wait for me: move on only when the whole chord is held, freshly pressed, with no wrong key down.
     void key (int pitch, bool down, double beat)
     {
+        if (down) lastKeyTime = clock();
         if (test != nullptr)            // no lights or hints during a test
         {
             if (down) test->press (pitch, beat);
@@ -587,17 +607,18 @@ private:
             bool good = false;
             for (auto i : chord()) good = good || engine.song.notes[i].pitch == pitch;
             held[pitch] = { good, handFor (pitch) };
-            if (waiting && ! good) ++wrong;
+            if (waiting && ! good && card == nullptr) countWrong (pitch);
             if (good) fresh.insert (pitch);
+            countKey (pitch, beat);
         }
         if (! down) fresh.erase (pitch);
-        if (! waiting) return;
+        if (! waiting || card != nullptr || panel != nullptr) return;
 
         const auto wanted = chord();
         if (wanted.empty()) return;
         for (auto i : wanted) if (fresh.count (engine.song.notes[i].pitch) == 0) return;
         for (auto& [p, h] : held) if (! h.good) return;
-        stepNote (1);
+        if (! countChord (wanted)) stepNote (1);
     }
 
     // your notes that start at the current position
@@ -630,11 +651,20 @@ private:
         }
         if (target < 0) return;
         engine.playing = false;
-        goTo (target);
+        moveTo (target);
     }
 
+    // jumping to a place starts a new playthrough there; stepping by a note does not
     void goTo (double beat)
     {
+        moveTo (beat);
+        if (engine.playing || waiting) beginRun();
+    }
+
+    void moveTo (double beat)
+    {
+        countdownEnd = 0;
+        closeCard();
         fresh.clear();
         engine.seek (beat);
         if (waiting && chord().empty())
@@ -650,14 +680,16 @@ private:
         const bool looping = engine.isLooping();
         const double loopStart = engine.getLoopStart(), loopEnd = engine.getLoopEnd();
         SongTest::Setup s;
-        for (auto& n : song.notes)
-            if (mine (n) && (! looping || (n.start >= loopStart - 0.02 && n.start < loopEnd - 0.02))) s.want.push_back (n);
+        s.want = looping ? wantedNotes (loopStart, loopEnd) : wantedNotes (0, 1e9);
         if (s.want.empty()) return fail ("There are no notes for that hand here.");
 
         setWaiting (false);
         engine.playing = false;
         engine.silence();
         held.clear();
+        run.active = false;
+        countdownEnd = 0;
+        closeCard();
 
         const double bar = song.beatsPerBar;
         const double from = looping ? loopStart : std::floor (jmax (0.0, s.want[0].start) / bar) * bar;
@@ -677,8 +709,7 @@ private:
             const double countIn = song.beatsPerBar < 3 ? song.beatsPerBar * 2 : song.beatsPerBar;
             test->onStart = [this, from, end, countIn]
             {
-                if (auto* d = devices.getCurrentAudioDevice())
-                    engine.latency = d->getOutputLatencyInSamples() / jmax (1.0, d->getCurrentSampleRate());
+                measureLatency();
                 partSilent = true;
                 refresh();
                 engine.startTimed (from, end, countIn);
@@ -692,6 +723,26 @@ private:
                 refresh();
             };
         }
+        test->onGraded = [this, looping, inTime, seconds = clock()]
+        {
+            if (looping || ! test->isComplete()) return String();
+            Performance p;
+            p.kind = inTime ? Performance::timed : Performance::memory;
+            p.hands = hands;
+            p.speed = inTime ? (double) engine.speed : 1.0;
+            p.seconds = clock() - seconds;
+            if (inTime) p.take (test->getTimedResult());
+            else
+            {
+                const auto& r = test->getMemoryResult();
+                p.total = r.total;
+                p.correct = r.correct;
+                p.wrong = r.extra;
+                p.bars = r.barsToPractice;
+                for (int h = 0; h < 2; ++h) p.hand[h] = r.hand[h];
+            }
+            return record (std::move (p));
+        };
         SafePointer<MainComponent> safe (this);
         test->onClose = [safe]
         {
@@ -707,7 +758,11 @@ private:
 
     void endTest()
     {
-        if (test != nullptr) test->finish();        // puts the song back if a timed test was running
+        if (test != nullptr)
+        {
+            test->onGraded = nullptr;               // leaving early is not a result
+            test->finish();                         // puts the song back if a timed test was running
+        }
         test.reset();
         held.clear();
         repaint();
@@ -734,6 +789,7 @@ private:
         loopMode = mode;
         engine.setLoop (start, end);
         if (mode != LoopMode::off) goTo (start);
+        else if (engine.playing || waiting) beginRun();
         refresh();
     }
 
@@ -774,6 +830,14 @@ private:
         return text;
     }
 
+    // says so when a song does not fit on your piano
+    String sizeText() const
+    {
+        const auto& size = PianoSize::find (settingsFile.getIntValue ("keys", 88));
+        int lo = size.lowest, hi = size.highest();
+        return PianoSize::fit (engine.song.notes, lo, hi) ? "   (needs more keys than your piano has)" : "";
+    }
+
     String loopText() const { return engine.isLooping() ? "   looping " + loopBarNames() : String(); }
 
     String loopBarNames() const
@@ -786,21 +850,403 @@ private:
     void togglePlay()
     {
         if (waiting) setWaiting (false);
-        if (! engine.playing)
+        closeCard();
+        if (isGoing())
         {
-            const double now = engine.position;
-            if (engine.isLooping() && (now < engine.getLoopStart() || now >= engine.getLoopEnd())) engine.seek (engine.getLoopStart());
-            else if (! engine.isLooping() && now >= engine.song.length) engine.seek (0);
+            countdownEnd = 0;
+            engine.playing = false;
+            engine.silence();
+            return refresh();
         }
-        engine.playing = ! engine.playing;
-        if (! engine.playing) engine.silence();
+        const double now = engine.position;
+        if (engine.isLooping() && (now < engine.getLoopStart() || now >= engine.getLoopEnd())) engine.seek (engine.getLoopStart());
+        else if (! engine.isLooping() && now >= engine.song.length) engine.seek (0);
+        startPlaying();
+    }
+
+    void restartSong()
+    {
+        const bool again = isGoing();
+        engine.playing = false;
+        goTo (engine.isLooping() ? engine.getLoopStart() : 0);
+        if (again) startPlaying();
+    }
+
+    //==============================================================================
+    // Playing starts after a countdown, so that you can get your hands ready.
+    static double clock()  { return Time::getMillisecondCounterHiRes() * 0.001; }
+    bool isGoing() const   { return engine.playing || countdownEnd > 0; }
+
+    void startPlaying()
+    {
+        earlyKeys.clear();
+        if (settingsFile.getBoolValue ("countdown", true)) countdownEnd = clock() + 3;
+        else playNow();
         refresh();
+    }
+
+    void playNow()
+    {
+        countdownEnd = 0;
+        measureLatency();
+        beginRun();
+        run.keys = earlyKeys;
+        engine.playing = true;
+        refresh();
+    }
+
+    void measureLatency()
+    {
+        if (auto* d = devices.getCurrentAudioDevice())
+            engine.latency = d->getOutputLatencyInSamples() / jmax (1.0, d->getCurrentSampleRate());
+    }
+
+    void drawCountdown (Graphics& g)
+    {
+        const double left = countdownEnd - clock();
+        if (countdownEnd <= 0 || left <= 0) return;
+        const auto centre = getLocalBounds().withTrimmedTop (stripBottom).toFloat().withTrimmedBottom ((float) (getHeight() - stripBottom) * 0.4f).getCentre();
+        const float radius = 74;
+        const auto circle = Rectangle<float> (radius * 2, radius * 2).withCentre (centre);
+        g.setColour (theme->back.interpolatedWith (theme->button, 0.6f).withAlpha (0.9f));
+        g.fillEllipse (circle);
+        Path ring;          // runs down once a second
+        ring.addCentredArc (centre.x, centre.y, radius, radius, 0, 0, (float) (left - std::floor (left)) * MathConstants<float>::twoPi, true);
+        g.setColour (theme->bar);
+        g.strokePath (ring, PathStrokeType (5));
+        g.setColour (theme->text);
+        g.setFont (FontOptions (76.0f));
+        g.drawText (String ((int) std::ceil (left)), circle.translated (0, -8), Justification::centred);
+        g.setColour (theme->dimText);
+        g.setFont (FontOptions (14.0f));
+        g.drawText ("Get ready", circle.withTrimmedTop (radius * 1.45f), Justification::centredTop);
+    }
+
+    //==============================================================================
+    // Follows a playthrough, from where you start to the end of the song, and marks it. Loops are not marked.
+    struct Run
+    {
+        bool active = false, waiting = false, whole = false;
+        int hands = 3;
+        double from = 0, began = 0;
+        std::vector<TimedKey> keys;                         // playing along
+        std::vector<std::pair<double, double>> speeds;      // from which beat, how fast
+        std::set<std::pair<double, int>> done;              // Wait for me: notes you got, by start and pitch
+        std::set<int> bars;
+        int wrong = 0, row = 0, streak = 0;
+        int wrongBy[2] {};                                  // right, left hand
+    };
+
+    // your notes that start between two beats; one both hands share counts once, as it is one key
+    std::vector<Note> wantedNotes (double from, double to) const
+    {
+        std::vector<Note> out;
+        for (auto& n : engine.song.notes)
+        {
+            if (! mine (n) || n.start < from - 0.02 || n.start >= to - 0.02) continue;
+            bool twice = false;
+            for (size_t i = out.size(); i-- > 0 && n.start - out[i].start < 0.05;) twice = twice || out[i].pitch == n.pitch;
+            if (! twice) out.push_back (n);
+        }
+        return out;
+    }
+
+    int barAt (double beat) const { return (int) std::floor (jmax (0.0, beat) / engine.song.beatsPerBar + 0.001) + 1; }
+
+    void beginRun()
+    {
+        run = {};
+        run.from = engine.position;
+        run.waiting = waiting;
+        run.hands = hands;
+        run.speeds.push_back ({ run.from, engine.speed });
+        const auto rest = wantedNotes (run.from, 1e9);
+        run.active = ! engine.isLooping() && ! rest.empty();
+        run.whole = rest.size() == wantedNotes (0, 1e9).size();
+        run.began = clock();
+    }
+
+    void countKey (int pitch, double beat)
+    {
+        if (countdownEnd > 0)
+        {
+            // a first note played just before the countdown ends is only a little early
+            const double early = countdownEnd - clock();
+            if (early < 0.4) earlyKeys.push_back ({ pitch, engine.position - early * engine.song.bpmAt (engine.position) * engine.speed / 60.0 });
+        }
+        else if (run.active && ! run.waiting && engine.playing) run.keys.push_back ({ pitch, beat });
+        if (run.active && run.waiting && run.done.empty() && run.wrong == 0) run.began = clock();       // time starts with the first key
+    }
+
+    void countWrong (int pitch)
+    {
+        ++wrong;
+        ++run.wrong;
+        ++run.wrongBy[handOfWrongKey (wantedNotes (engine.position - 4, engine.position + 4), pitch, engine.position)];
+        run.row = 0;
+        run.bars.insert (barAt (engine.position));
+    }
+
+    // Wait for me: you played these. Returns true if they were the last ones in the song.
+    bool countChord (const std::vector<size_t>& played)
+    {
+        if (! run.active) return false;
+        const auto& notes = engine.song.notes;
+        std::set<int> pitches;
+        for (auto i : played) pitches.insert (notes[i].pitch);
+        for (int p : pitches) if (run.done.insert ({ notes[played[0]].start, p }).second) ++run.row;
+        run.streak = jmax (run.streak, run.row);
+        if (! wantedNotes (engine.position + 0.05, 1e9).empty()) return false;
+
+        run.active = false;
+        Performance p;
+        p.kind = Performance::wait;
+        p.total = (int) wantedNotes (run.from, 1e9).size();
+        p.correct = jmin (p.total, (int) run.done.size());
+        p.wrong = run.wrong;
+        p.streak = run.streak;
+        p.bars = run.bars;
+        for (auto& n : wantedNotes (run.from, 1e9))
+        {
+            ++p.hand[n.hand].total;
+            for (auto d = run.done.lower_bound ({ n.start - 0.05, 0 }); d != run.done.end() && d->first < n.start + 0.05; ++d)
+                if (d->second == n.pitch) { ++p.hand[n.hand].correct; break; }
+        }
+        for (int h = 0; h < 2; ++h) p.hand[h].wrong = run.wrongBy[h];
+        finishRun (std::move (p));
+        return true;
+    }
+
+    // called on every frame: starts playing after the countdown, and notices when the song has ended
+    void followRun()
+    {
+        if (countdownEnd > 0 && clock() >= countdownEnd) playNow();
+        if (! run.active || run.waiting || engine.playing) return;
+        run.active = false;
+        if (engine.position < engine.song.length - 0.01) return;     // stopped partway
+
+        const auto want = wantedNotes (run.from, 1e9);
+        auto speedAt = [this] (double beat)
+        {
+            double s = run.speeds.front().second;
+            for (auto& [from, now] : run.speeds) if (from <= beat) s = now;
+            return s;
+        };
+        auto msPerBeat = [&] (double beat) { return 60000.0 / (engine.song.bpmAt (beat) * speedAt (beat)); };
+        const double last = want.back().start;
+        auto after = [&] (const TimedKey& k) { return k.beat > last + 400 / msPerBeat (last); };
+        run.keys.erase (std::remove_if (run.keys.begin(), run.keys.end(), after), run.keys.end());
+        if (run.keys.size() * 10 < want.size()) return;             // you were listening
+
+        Performance p;
+        p.kind = Performance::along;
+        for (auto& s : run.speeds) p.speed = &s == &run.speeds.front() ? s.second : jmin (p.speed, s.second);
+        p.take (gradeTimed (want, run.keys, msPerBeat, 1e9, engine.song.beatsPerBar));
+        finishRun (std::move (p));
+    }
+
+    void finishRun (Performance p)
+    {
+        p.hands = run.hands;
+        p.whole = run.whole;
+        p.seconds = clock() - run.began;
+        const auto headline = p.whole ? record (p) : "You started at bar " + String (barAt (run.from)) + ", so this is not saved in your progress.";
+
+        ResultCard::Content c;
+        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? "Song complete!" : "You reached the end!";
+        c.subtitle = engine.song.name + "  -  " + p.kindName() + ", " + p.handsName() + (p.hasTiming() ? ", " + p.speedText() + " speed" : String());
+        c.big = String (p.percent()) + "% accuracy";
+        c.headline = headline;
+        if (p.hasHands())
+            for (int h = 0; h < 2; ++h) c.hand[h] = (h == 0 ? "Right hand  " : "Left hand  ") + String (p.hand[h].percent()) + "%";
+        c.lines.add ("Right notes: " + String (p.correct) + " of " + String (p.total) + "     Missed: " + String (p.missed()) + "     Wrong keys: " + String (p.wrong));
+        if (p.hasTiming())
+        {
+            c.lines.add ("On time: " + String (p.timingPercent()) + "%     Early: " + String (p.early) + "     Late: " + String (p.late)
+                         + (std::abs (p.typicalMs) < 15 ? String() : "     Usually " + String (std::abs (p.typicalMs)) + " ms " + (p.typicalMs < 0 ? "early" : "late")));
+            c.lines.add ("Longest streak: " + String (p.streak) + (p.streak == 1 ? " note" : " notes"));
+        }
+        else c.lines.add ("Longest streak: " + String (p.streak) + (p.streak == 1 ? " note" : " notes") + "     Time: " + durationText (p.seconds));
+        std::vector<int> bars (p.bars.begin(), p.bars.end());
+        const bool more = bars.size() > 12;
+        if (more) bars.resize (12);
+        c.lines.add (bars.empty() ? String ("No bars need extra practice.") : "Practice these bars: " + barList (bars) + (more ? " and more" : ""));
+        c.buttons = { { "Play again", later ([this] { playAgain(); }) }, { "My progress", later ([this] { closeCard(); showProgress(); }) }, { "Close", later ([this] { closeCard(); }) } };
+        showCard (std::move (c));
+        celebrate (p.percent());
+    }
+
+    // adds a whole playthrough to your progress; returns how it compares with the ones before
+    String record (Performance p)
+    {
+        p.when = Time::currentTimeMillis();
+        const auto text = progress.compare (p);
+        ++sessionRuns;
+        sessionAccuracy += p.accuracy();
+        progress.runs.push_back (std::move (p));
+        progressChanged = true;
+        saveProgress();
+        return text;
+    }
+
+    void saveProgress()
+    {
+        if (progressChanged) store.save (progress);
+        progressChanged = false;
+        lastSave = clock();
+    }
+
+    void playAgain()
+    {
+        goTo (0);
+        if (! waiting) startPlaying();
+    }
+
+    // for buttons that remove what they are on: does it once the click is over
+    std::function<void()> later (std::function<void()> action)
+    {
+        return [safe = SafePointer<MainComponent> (this), action]
+        {
+            MessageManager::callAsync ([safe, action] { if (safe != nullptr) { action(); safe->grabKeyboardFocus(); } });
+        };
+    }
+
+    void showCard (ResultCard::Content c)
+    {
+        card = std::make_unique<ResultCard> (std::move (c), theme);
+        addAndMakeVisible (*card);
+        placeCard();
+    }
+
+    void placeCard()
+    {
+        if (card != nullptr) card->setCentrePosition (getWidth() / 2, jmax (stripBottom + card->getHeight() / 2 + 8, (stripBottom + getHeight()) / 2 - 40));
+    }
+
+    void closeCard() { card.reset(); }
+
+    void showProgress()
+    {
+        if (isGoing()) togglePlay();
+        closeCard();
+        panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme);
+        panel->onClose = later ([this] { closeProgress(); });
+        addAndMakeVisible (*panel);
+        panel->setBounds (getLocalBounds());
+        grabKeyboardFocus();
+    }
+
+    void closeProgress() { panel.reset(); }
+
+    //==============================================================================
+    void celebrate (int percent)
+    {
+        if (! settingsFile.getBoolValue ("particles", true)) return;
+        burstsLeft = 5 + percent / 10 + (percent == 100 ? 8 : 0);
+        nextBurst = 0;
+    }
+
+    void updateFireworks (double time, float seconds)
+    {
+        if (burstsLeft > 0 && time >= nextBurst)
+        {
+            --burstsLeft;
+            nextBurst = time + 0.12 + 0.22 * random.nextFloat();
+            const Colour colours[] { theme->hand[0][0], theme->hand[0][1], theme->hand[1][0], theme->hand[1][1], theme->bar };
+            Point<float> p;
+            for (int i = 0; i < 8; ++i)         // mostly beside the card, where it can be seen
+            {
+                p = { (float) getWidth() * (0.04f + 0.92f * random.nextFloat()), (float) stripBottom + (float) (getHeight() - stripBottom) * (0.08f + 0.5f * random.nextFloat()) };
+                if (card == nullptr || ! card->getBounds().toFloat().contains (p)) break;
+            }
+            fireworks.burst (p.x, p.y, colours[random.nextInt (5)], 90);
+        }
+        fireworks.update (seconds);
+    }
+
+    //==============================================================================
+    // A practice session: counts down, then says how it went once you stop playing.
+    void showSessionMenu()
+    {
+        PopupMenu menu;
+        const bool on = sessionEnd > 0 || sessionPaused > 0;
+        menu.addSectionHeader ("Practice session");
+        for (int minutes : { 10, 15, 20, 25, 30, 45, 60 })
+            menu.addItem (String (minutes) + " minutes", true, on && sessionMinutes == minutes, [this, minutes] { startSession (minutes); });
+        if (on)
+        {
+            menu.addSeparator();
+            menu.addItem (sessionPaused > 0 ? "Resume timer" : "Pause timer", [this] { pauseSession(); });
+            menu.addItem ("End session now", [this] { endSession(); });
+        }
+        menu.addSeparator();
+        const bool countdown = settingsFile.getBoolValue ("countdown", true);
+        menu.addItem ("3 second countdown before playing", true, countdown, [this, countdown] { settingsFile.setValue ("countdown", ! countdown); });
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (session));
+    }
+
+    void startSession (int minutes)
+    {
+        sessionMinutes = minutes;
+        sessionEnd = clock() + minutes * 60;
+        sessionPaused = sessionPlayed = sessionAccuracy = 0;
+        sessionRuns = 0;
+    }
+
+    void pauseSession()
+    {
+        if (sessionPaused > 0) { sessionEnd = clock() + sessionPaused; sessionPaused = 0; }
+        else { sessionPaused = jmax (0.001, sessionEnd - clock()); sessionEnd = 0; }
+    }
+
+    void endSession()
+    {
+        const double left = sessionPaused > 0 ? sessionPaused : jmax (0.0, sessionEnd - clock());
+        sessionEnd = sessionPaused = 0;
+        if (isGoing()) togglePlay();
+        ResultCard::Content c;
+        c.title = "Practice session done";
+        c.subtitle = "Timer: " + durationText (sessionMinutes * 60 - left);
+        c.big = durationText (sessionPlayed) + " of playing";
+        c.headline = sessionPlayed < 1 ? "Your next session is a fresh start." : "Nice work. Regular practice adds up.";
+        c.lines.add (sessionRuns == 0 ? String ("No songs finished this time.")
+                                      : "Songs finished: " + String (sessionRuns) + "     Average accuracy: " + String (roundToInt (100 * sessionAccuracy / sessionRuns)) + "%");
+        c.buttons = { { "Close", later ([this] { closeCard(); }) }, { "My progress", later ([this] { closeCard(); showProgress(); }) } };
+        showCard (std::move (c));
+        if (sessionPlayed >= 1) celebrate (50);
+    }
+
+    // called on every frame: adds up practice time, and runs the session's clock
+    void followSession()
+    {
+        const double now = clock(), passed = jlimit (0.0, 1.0, now - lastTick);
+        lastTick = now;
+        if (now - lastKeyTime < 10)             // time counts while you are playing keys
+        {
+            progress.seconds += passed;
+            progressChanged = true;
+            if (sessionEnd > 0) sessionPlayed += passed;
+        }
+        if (progressChanged && now - lastSave > 30) saveProgress();
+
+        String text = "Timer";
+        if (sessionEnd > 0 || sessionPaused > 0)
+        {
+            const int left = (int) std::ceil (sessionPaused > 0 ? sessionPaused : sessionEnd - now);
+            text = left <= 0 ? String ("Time's up") : String (left / 60) + ":" + String (left % 60).paddedLeft ('0', 2) + (sessionPaused > 0 ? " paused" : "");
+        }
+        if (session.getButtonText() != text) session.setButtonText (text);
+        session.setToggleState (sessionEnd > 0, dontSendNotification);
+        // never cuts in while you are playing
+        if (sessionEnd > 0 && now >= sessionEnd && ! isGoing() && test == nullptr && card == nullptr && panel == nullptr && now - lastKeyTime > 3) endSession();
     }
 
     void setWaiting (bool on)
     {
         waiting = on;
         wrong = 0;
+        run.active = false;
+        countdownEnd = 0;
         if (on)
         {
             engine.playing = false;
@@ -809,12 +1255,19 @@ private:
         refresh();
     }
 
-    void choose (int which) { hands = which; fresh.clear(); if (waiting) goTo (engine.position); refresh(); }
+    void choose (int which)
+    {
+        hands = which;
+        fresh.clear();
+        if (waiting) goTo (engine.position);
+        else if (engine.playing) beginRun();
+        refresh();
+    }
 
     void refresh()
     {
         engine.mutedHands = muteMine || partSilent ? hands : 0;
-        play.setButtonText (engine.playing ? "Stop" : "Play");
+        play.setButtonText (isGoing() ? "Stop" : "Play");
         right.setToggleState (hands == 1, dontSendNotification);
         left.setToggleState (hands == 2, dontSendNotification);
         both.setToggleState (hands == 3, dontSendNotification);
@@ -848,13 +1301,19 @@ private:
             fail ("That file could not be read as a MIDI song.");
             return false;
         }
-        useSong (std::move (next));
+        useSong (std::move (next), file.getFileNameWithoutExtension());
         return true;
     }
 
-    void useSong (Song next)
+    // id is what your progress is kept under
+    void useSong (Song next, const String& id)
     {
         endTest();
+        closeProgress();
+        closeCard();
+        run.active = false;
+        saveProgress();
+        progress = store.load (id);
         engine.playing = false;
         {
             const ScopedLock sl (engine.lock);
@@ -892,7 +1351,7 @@ private:
                 if (id != String (SongLibrary::builtIn) + s.name) continue;
                 MemoryInputStream in (s.data, (size_t) s.size, false);
                 Song next;
-                if (next.load (in, s.name)) useSong (std::move (next));
+                if (next.load (in, s.name)) useSong (std::move (next), id);
             }
         }
         else if (! loadSong (File (id))) return;
@@ -1036,10 +1495,11 @@ private:
     void showSettings()
     {
         DialogWindow::LaunchOptions o;
-        auto* panel = new AudioDeviceSelectorComponent (devices, 0, 0, 2, 2, true, false, true, false);
-        panel->setSize (500, 450);
-        o.content.setOwned (panel);
-        o.dialogTitle = "Audio and MIDI";
+        o.content.setOwned (new SettingsPanel (devices, settingsFile.getIntValue ("keys", 88), [safe = SafePointer<MainComponent> (this)] (int keys)
+        {
+            if (safe != nullptr) safe->settingsFile.setValue ("keys", keys);
+        }));
+        o.dialogTitle = "Settings";
         o.launchAsync();
     }
 
@@ -1073,6 +1533,22 @@ private:
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
                fingers { "Finger numbers" }, showHands { "Show hands" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
+    TextButton session { "Timer" }, progressButton { "My progress" };
+    ProgressStore store { settingsFile.getFile().getSiblingFile ("progress") };
+    SongProgress progress;              // of the song that is open
+    bool progressChanged = false;       // and not saved yet
+    double lastSave = 0, lastKeyTime = -1e9, lastTick = 0;
+    Run run;
+    std::vector<TimedKey> earlyKeys;    // played at the end of the countdown
+    double countdownEnd = 0;            // when playing starts, or 0
+    double sessionEnd = 0, sessionPaused = 0;                   // when the timer ends, or the seconds left while paused; 0 if off
+    double sessionPlayed = 0, sessionAccuracy = 0;              // seconds, and the sum over finished songs
+    int sessionMinutes = 0, sessionRuns = 0;
+    std::unique_ptr<ResultCard> card;
+    std::unique_ptr<ProgressPanel> panel;
+    Sparks fireworks;
+    int burstsLeft = 0;
+    double nextBurst = 0;
     bool partSilent = false;            // during a timed test
     OwnedArray<TextButton> sectionButtons;
     LoopMode loopMode = LoopMode::off;

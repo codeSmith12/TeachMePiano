@@ -20,7 +20,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 ## Using it
 
-- Space: play or stop. Left and right arrows: one note or chord back or forward.
+- Space: play or stop. Playing starts after a 3 second countdown; switch it off in the Timer menu. Left and right arrows: one note or chord back or forward.
 - Left / Right / Both: the hand you are practicing.
 - Section buttons: jump to that part of the song; Play starts from there. Songs without markers
   are divided every 8 bars, or more for long songs.
@@ -32,8 +32,15 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   song. Space finishes, Escape leaves.
 - Timed test: counts in, then plays the song with your part silent and a metronome. Grades the notes
   and how early or late they were (within 0.12 s is on time). Uses the current speed.
+- Results: when you reach the end of a song with Play or Wait for me, a card shows your accuracy, missed notes, wrong keys,
+  timing, longest streak and bars to practice, a score for each hand, and how that compares with before. Only runs from start to end are saved.
+  Loops are not marked, and neither is just listening.
+- My progress: practice time, best and recent scores, a chart and the bars that keep going wrong, for the song that is open.
+- Timer: a practice session of 10 to 60 minutes. When it runs out it waits until you stop playing, then shows how it went.
 - Finger numbers: a suggested finger on each note, 1 is the thumb. An estimate, not a rule.
 - Show hands: draws see-through hands over the keyboard that glide to the next notes just before you need them. The fingers keep their natural length, so when a chord is too wide for one hand the number stays on the key and the finger falls short. Both switches are remembered.
+- Settings: sound, MIDI, and how many keys your piano has (25 to 88). The screen always shows that many keys, at the same
+  size for every song and with the hands on or off. If a song goes past them, extra keys are added and a note says so.
 - Theme: five colour themes, plus switches for the glow, particles and smoke.
 - Lines on the screen: the upright ones mark each C, and the ones across mark each bar. C4 is middle C.
 - Pedal: if a MIDI file includes the sustain pedal, the song uses it and a strip at the right shows when
@@ -57,6 +64,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/FingerWeights.h what was learned about fingering from printed scores (made by fingering/learn.cpp)
 - Source/HandOverlay.h draws the hands
 - Source/Theme.h   the colour themes; add your own to the list
+- Source/PianoSize.h the keys shown, and the Settings window
 - Source/Effects.h glow, sparks and smoke
 - Source/Engine.h  timing, playback, built-in placeholder sound, plugin audio
 - Source/Plugins.h finding plugins, and saving their settings
@@ -69,6 +77,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Songs/CREDITS.md where each built-in song comes from
 - Source/Grading.h marks the memory and timed tests (no UI, reusable)
 - Source/SongTest.h the screen for both tests
+- Source/Progress.h scores and practice time for each song, and saving them (no UI, reusable)
+- Source/ProgressView.h the result card and the progress screen
 - Source/PickList.h the filterable list both windows use
 - Source/Main.cpp  window, falling notes, practice logic
 

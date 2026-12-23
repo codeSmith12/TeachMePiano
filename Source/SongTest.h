@@ -19,6 +19,17 @@ public:
 
     std::function<void()> onStart, onStop, onClose;     // start and stop are for the song in a timed test
 
+    // Called when a test has been marked. What it returns is shown under the result.
+    std::function<juce::String()> onGraded;
+
+    const TimedResult& getTimedResult() const    { return timedResult; }
+    const MemoryResult& getMemoryResult() const  { return result; }
+    // whether you played something and went on to the end
+    bool isComplete() const
+    {
+        return ! got.empty() && (setup.timed ? beat >= setup.to - 1.5 : result.correct > 0 && result.reachedBar == result.lastBar);
+    }
+
     explicit SongTest (Setup s) : setup (std::move (s))
     {
         setOpaque (true);
@@ -76,13 +87,14 @@ public:
             for (auto& k : got) pitches.push_back (k.pitch);
             result = gradeMemory (setup.want, pitches, setup.beatsPerBar);
         }
+        comparison = onGraded ? onGraded() : juce::String();
         if (onStop) onStop();
         update();
     }
 
     void resized() override
     {
-        main.setBounds (40, running ? 180 : 300, 150, 32);
+        main.setBounds (40, running ? 180 : 336, 150, 32);
         close.setBounds (200, main.getY(), 150, 32);
     }
 
@@ -119,6 +131,8 @@ public:
                   : r.typicalMs == 0 ? juce::String ("Typically right on the beat")
                   : "Typically " + juce::String (std::abs (r.typicalMs)) + " ms " + (r.typicalMs < 0 ? "early" : "late"), 210, 17, white);
             line (advice (r.barsToPractice, "Clean run."), 244, 17, gold);
+            line (comparison, 270, 17, white);
+            line (handText (r.hand), 296, 17, white);
             return;
         }
         const auto& r = result;
@@ -129,9 +143,18 @@ public:
                              : "You got to bar " + juce::String (r.reachedBar) + " of " + juce::String (r.lastBar)
                                    + "  (" + juce::String (r.correct) + " of " + juce::String (r.total) + " notes in all)", 210, 17, white);
         line (advice (r.barsToPractice, "No mistakes in what you played."), 244, 17, gold);
+        line (comparison, 270, 17, white);
+        line (handText (r.hand), 296, 17, white);
     }
 
 private:
+    // each hand's score, if both were tested
+    static juce::String handText (const HandScore (&hand)[2])
+    {
+        if (hand[0].total == 0 || hand[1].total == 0) return {};
+        return "Left hand " + juce::String (hand[1].percent()) + "%     Right hand " + juce::String (hand[0].percent()) + "%";
+    }
+
     void update()
     {
         main.setButtonText (running ? "Finish and grade" : "Try again");
@@ -155,5 +178,6 @@ private:
     bool running = false;
     MemoryResult result;
     TimedResult timedResult;
+    juce::String comparison;            // with earlier tests
     juce::TextButton main, close;
 };

@@ -128,11 +128,41 @@ public:
         }
     }
 
+    // a firework: sparks flying out in all directions, then falling
+    void burst (float x, float y, juce::Colour colour, int count)
+    {
+        const float strength = 0.7f + 0.6f * random.nextFloat();
+        for (int i = 0; i < count && sparks.size() < most; ++i)
+        {
+            const float angle = random.nextFloat() * juce::MathConstants<float>::twoPi, speed = strength * (90 + 330 * std::sqrt (random.nextFloat()));
+            Spark s;
+            s.x = x;
+            s.y = y;
+            s.vx = std::cos (angle) * speed;
+            s.vy = std::sin (angle) * speed;
+            s.life = 0.9f + 1.1f * random.nextFloat();
+            s.size = 1.0f + 1.3f * random.nextFloat();
+            s.phase = random.nextFloat() * juce::MathConstants<float>::twoPi;
+            s.falls = true;
+            s.colour = colour;
+            sparks.push_back (s);
+        }
+    }
+
     void update (float seconds)
     {
         time += seconds;
         for (auto& s : sparks)
         {
+            if (s.falls)
+            {
+                s.vx -= s.vx * 1.9f * seconds;
+                s.vy += (150 - s.vy * 1.9f) * seconds;
+                s.x += s.vx * seconds;
+                s.y += s.vy * seconds;
+                s.age += seconds;
+                continue;
+            }
             // rise, slow down, and drift in slow swirls shared by nearby sparks
             const float swirl = std::sin (s.y * 0.021f + time * 1.1f) + 0.6f * std::sin (s.x * 0.017f - time * 0.8f + s.phase * 0.25f);
             s.vx += (swirl * 95 - s.vx * 1.5f) * seconds;
@@ -164,7 +194,7 @@ public:
     }
 
 private:
-    struct Spark { float x = 0, y = 0, vx = 0, vy = 0, age = 0, life = 1, size = 1, phase = 0; juce::Colour colour; };
+    struct Spark { float x = 0, y = 0, vx = 0, vy = 0, age = 0, life = 1, size = 1, phase = 0; bool falls = false; juce::Colour colour; };
     std::vector<Spark> sparks;
     juce::Random random;
     float time = 0;

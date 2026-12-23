@@ -23,6 +23,10 @@ from a list of installed plugins, volume (0 to 400%), song library window, saved
 last piano and volume reopened at start, section buttons, section and 2-bar looping,
 memory test and timed test (grading matches the device on 600 random performances each, except that
 notes hit just before stopping a timed test count in the total). Key times allow for output latency.
+Progress for each song (Source/Progress.h): each whole playthrough with Play, Wait for me or a test is marked and saved. A run is
+only compared with ones of the same kind and hands that were at least as fast. Practice time counts while keys are being played.
+With both hands, each gets its own score; a wrong key goes to the hand with the nearest written note (handOfWrongKey).
+3 second countdown before Play, result card with fireworks at the end, practice session timer that never interrupts playing.
 Finger numbers and hands overlay, each with a switch. The device still has its own, older fingering method.
 
 Velocity range slider for the player's own keys (softest and hardest, spread evenly between).
@@ -60,6 +64,8 @@ plugin target.
 - Picking a section then Play starts from that section. (App: if a section is looping, the loop
   moves to the one picked. The device turns looping off.)
 - Hiding a hand should also silence it (device behaviour).
+- The view stays the same: always the whole piano (size chosen in Settings, 88 by default), never zoomed to fit the song,
+  and turning the hands off must not change the size of keys or notes (Source/PianoSize.h).
 - Hands overlay must be possible to turn off.
 - The hands' fingers have fixed lengths: only the spread and the angle of the hand change (Source/HandOverlay.h).
 - Held keys keep sounding until released, even when Wait for me moves on.
@@ -67,7 +73,7 @@ plugin target.
   List file names and open only the one picked.
 
 ## Notes
-- User data: %APPDATA%\Falling Notes (settings.xml, used-plugins.txt, pianos\*.state) and
+- User data: %APPDATA%\Falling Notes (settings.xml, used-plugins.txt, pianos\*.state, progress\*.json) and
   Documents\Falling Notes Songs.
 - For automated checks start the app with --test: it opens normally but does not reopen the last
   piano, so no plugin is loaded.
