@@ -50,6 +50,7 @@ public:
     std::atomic<double> position { 0 };         // in beats
     std::atomic<bool> playing { false };
     std::atomic<double> speed { 1.0 };
+    std::atomic<float> volume { 1.0f };         // 1 is unchanged; applies to the song and your keyboard
     std::atomic<int> mutedHands { 0 };          // bit 0 right, bit 1 left
     juce::MidiKeyboardState keyboard;
 
@@ -114,8 +115,16 @@ public:
         const juce::ScopedTryLock sl (lock);
         if (! sl.isLocked()) return;
 
+        // Stop only what the song started. Keys you are holding keep sounding until you let go.
+        auto stopSongNote = [&] (int pitch, int at)
+        {
+            if (! songSounding[pitch]) return;
+            songSounding[pitch] = false;
+            if (! keyboard.isNoteOnForChannels (0xffff, pitch)) midi.addEvent (juce::MidiMessage::noteOff (1, pitch), at);
+        };
+
         if (flush.exchange (false))
-            for (int p = 0; p < 128; ++p) midi.addEvent (juce::MidiMessage::noteOff (1, p), 0);
+            for (int p = 0; p < 128; ++p) stopSongNote (p, 0);
 
         if (playing)
         {
@@ -126,8 +135,12 @@ public:
             {
                 if (mutedHands & (1 << n.hand)) continue;
                 const double end = n.start + n.length - 0.02;
-                if (end >= from && end < to)         midi.addEvent (juce::MidiMessage::noteOff (1, n.pitch), offset (end));
-                if (n.start >= from && n.start < to) midi.addEvent (juce::MidiMessage::noteOn (1, n.pitch, 0.7f), offset (n.start));
+                if (end >= from && end < to) stopSongNote (n.pitch, offset (end));
+                if (n.start >= from && n.start < to)
+                {
+                    midi.addEvent (juce::MidiMessage::noteOn (1, n.pitch, 0.7f), offset (n.start));
+                    songSounding[n.pitch] = true;
+                }
             }
             position = to;
             if (to > song.length + 1) playing = false;
@@ -148,6 +161,11 @@ public:
                                            info.startSample, info.numSamples);
             synth.renderNextBlock (view, midi, 0, info.numSamples);
         }
+
+        // glide to the new volume so moving the slider does not click
+        const float gain = volume;
+        info.buffer->applyGainRamp (info.startSample, info.numSamples, lastGain, gain);
+        lastGain = gain;
     }
 
 private:
@@ -156,6 +174,8 @@ private:
     std::unique_ptr<juce::AudioPluginInstance> plugin;
     juce::AudioBuffer<float> scratch;
     std::atomic<bool> flush { false };
+    bool songSounding[128] {};                  // notes the song has on, audio thread only
+    float lastGain = 1;
     double rate = 44100;
     int block = 512;
 };

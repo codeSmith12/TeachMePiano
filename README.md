@@ -24,19 +24,28 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Right / Left / Both: the hand you are practicing.
 - Wait for me: holds until you press the right keys.
 - Mute my part: silences the hand you are practicing during playback.
-- Load piano: choose a .vst3 file (or .component on Mac).
+- Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
+- Song library: the built-in song plus your own MIDI files. Add songs copies files into
+  Documents/Falling Notes Songs. Subfolders there show up as labels, for example Beginner.
+- Load piano: pick from the plugins installed on your computer. Type to filter, double-click
+  to load. Only the one you pick is opened, and ones you have used before come first.
+- Your piano's own settings are saved when you close its panel, switch pianos or quit,
+  and come back when you load it again. The app reopens your last piano and volume.
 - One-track MIDI files are split into hands by estimate. Click a note to switch it.
 
 ## Layout
 
 - Source/Song.h    MIDI loading, sections, hand splitting (no UI, reusable)
 - Source/Engine.h  timing, playback, built-in placeholder sound, plugin audio
+- Source/Plugins.h finding plugins, and saving their settings
+- Source/Library.h song library folder
+- Source/PickList.h the filterable list both windows use
 - Source/Main.cpp  window, falling notes, practice logic
 
 ## Not done yet
 
 Memory and timed tests, finger numbers and hands, section buttons and looping,
-song library, saving your settings and hand corrections, real piano samples,
+saving your hand corrections, real piano samples,
 plugin (VST3/AU) version.
 
 ## Licensing

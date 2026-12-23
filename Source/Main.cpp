@@ -1,6 +1,8 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
 #include "Engine.h"
+#include "Plugins.h"
+#include "Library.h"
 #include <set>
 
 using namespace juce;
@@ -13,13 +15,14 @@ class MainComponent : public Component, private Timer
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings })
+        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
             b->setColour (TextButton::buttonOnColourId, Colour (0xff4f8cf2));
         }
         open.onClick     = [this] { chooseSong(); };
+        library.onClick  = [this] { showLibrary(); };
         play.onClick     = [this] { togglePlay(); };
         restart.onClick  = [this] { goTo (0); };
         both.onClick     = [this] { choose (3); };
@@ -37,6 +40,21 @@ public:
         speed.setTextValueSuffix ("% speed");
         speed.setWantsKeyboardFocus (false);
         speed.onValueChange = [this] { engine.speed = speed.getValue() / 100.0; };
+
+        addAndMakeVisible (volume);
+        volume.setRange (0, 400, 5);
+        volume.setSkewFactorFromMidPoint (100);
+        volume.setValue (settingsFile.getDoubleValue ("volume", 100), dontSendNotification);
+        engine.volume = (float) volume.getValue() / 100.0f;
+        volume.setDoubleClickReturnValue (true, 100);
+        volume.setTextValueSuffix ("% volume");
+        volume.setTextBoxStyle (Slider::TextBoxRight, false, 95, 20);
+        volume.setWantsKeyboardFocus (false);
+        volume.onValueChange = [this]
+        {
+            engine.volume = (float) volume.getValue() / 100.0f;
+            settingsFile.setValue ("volume", volume.getValue());
+        };
 
         MemoryInputStream demo (BinaryData::OdeToJoy_mid, BinaryData::OdeToJoy_midSize, false);
         engine.song.load (demo, "Ode to Joy");
@@ -56,6 +74,8 @@ public:
 
     ~MainComponent() override
     {
+        savePiano();
+        rememberPiano();
         devices.removeAudioCallback (&player);
         devices.removeMidiInputDeviceCallback ({}, &engine);
         player.setSource (nullptr);
@@ -72,6 +92,17 @@ public:
         return true;
     }
 
+    // Loads the piano from last time. It is forgotten until it has loaded and run for a few
+    // seconds, so one that crashes the app is not tried again at the next start.
+    void reopenPiano()
+    {
+        const auto file = settingsFile.getValue ("piano");
+        if (file.isEmpty()) return;
+        settingsFile.removeValue ("piano");
+        settingsFile.saveIfNeeded();
+        loadPlugin (file, false);
+    }
+
     // used for automated screenshots
     void preview (double beat) { engine.seek (beat); refresh(); }
 
@@ -79,10 +110,11 @@ public:
     {
         auto row = getLocalBounds().removeFromTop (40).reduced (4);
         for (auto [b, w] : std::initializer_list<std::pair<Component*, int>> {
-                 { &open, 80 }, { &play, 60 }, { &restart, 70 }, { &right, 60 }, { &left, 50 }, { &both, 50 },
+                 { &open, 80 }, { &library, 95 }, { &play, 60 }, { &restart, 70 }, { &right, 60 }, { &left, 50 }, { &both, 50 },
                  { &wait, 100 }, { &mute, 100 }, { &piano, 90 }, { &pianoWindow, 90 }, { &settings, 90 } })
             b->setBounds (row.removeFromLeft (w).reduced (2));
         speed.setBounds (row.reduced (2));
+        volume.setBounds (getLocalBounds().withTrimmedTop (44).removeFromTop (24).removeFromRight (280).reduced (6, 1));
     }
 
     bool keyPressed (const KeyPress& k) override
@@ -100,6 +132,7 @@ public:
         g.setColour (Colours::white);
         g.setFont (FontOptions (15.0f));
         auto info = area.removeFromTop (24).reduced (8, 0);
+        info.removeFromRight (280);     // the volume slider sits here
         const auto& song = engine.song;
         g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
                         + (song.guessedHands ? "   (hands are guessed: click a note to switch it)" : ""),
@@ -304,54 +337,134 @@ private:
         chooser = std::make_unique<FileChooser> ("Open a MIDI file", File(), "*.mid;*.midi");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& c)
         {
-            const auto file = c.getResult();
-            if (file == File()) return;
-            FileInputStream in (file);
-            Song next;
-            if (! in.openedOk() || ! next.load (in, file.getFileNameWithoutExtension()))
-            {
-                AlertWindow::showAsync (MessageBoxOptions::makeOptionsOk (MessageBoxIconType::WarningIcon, "Falling Notes", "That file could not be read as a MIDI song."), nullptr);
-                return;
-            }
-            engine.playing = false;
-            {
-                const ScopedLock sl (engine.lock);
-                engine.song = std::move (next);
-            }
-            goTo (0);
+            if (c.getResult() != File()) loadSong (c.getResult());
         });
     }
 
+    bool loadSong (const File& file)
+    {
+        FileInputStream in (file);
+        Song next;
+        if (! in.openedOk() || ! next.load (in, file.getFileNameWithoutExtension()))
+        {
+            fail ("That file could not be read as a MIDI song.");
+            return false;
+        }
+        useSong (std::move (next));
+        return true;
+    }
+
+    void useSong (Song next)
+    {
+        engine.playing = false;
+        {
+            const ScopedLock sl (engine.lock);
+            engine.song = std::move (next);
+        }
+        goTo (0);
+    }
+
+    void showLibrary()
+    {
+        if (songList == nullptr)
+        {
+            auto list = std::make_unique<PickList> ("Type to filter songs", "song", "Open");
+            list->onChoose = [this] (const String& id) { loadFromLibrary (id); };
+            list->addButton ("Add songs", [this] { addSongs(); });
+            list->addButton ("Open folder", []
+            {
+                SongLibrary::folder().createDirectory();
+                SongLibrary::folder().startAsProcess();
+            });
+            songList = std::make_unique<PickWindow> ("Song library", std::move (list));
+        }
+        songList->list.setItems (SongLibrary::items (SongLibrary::folder()));
+        songList->open();
+    }
+
+    void loadFromLibrary (const String& id)
+    {
+        if (id.startsWith (SongLibrary::builtIn))
+        {
+            MemoryInputStream in (BinaryData::OdeToJoy_mid, BinaryData::OdeToJoy_midSize, false);
+            Song next;
+            next.load (in, "Ode to Joy");
+            useSong (std::move (next));
+        }
+        else if (! loadSong (File (id))) return;
+        songList->setVisible (false);
+        getTopLevelComponent()->toFront (true);
+        grabKeyboardFocus();
+    }
+
+    void addSongs()
+    {
+        chooser = std::make_unique<FileChooser> ("Add MIDI files to your library", File(), "*.mid;*.midi");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles
+                                | FileBrowserComponent::canSelectMultipleItems, [this] (const FileChooser& c)
+        {
+            if (c.getResults().isEmpty()) return;
+            const auto failed = SongLibrary::add (c.getResults(), SongLibrary::folder());
+            songList->list.setItems (SongLibrary::items (SongLibrary::folder()));
+            if (! failed.isEmpty()) fail ("These could not be added: " + failed.joinIntoString (", "));
+        });
+    }
     void choosePlugin()
     {
-        chooser = std::make_unique<FileChooser> ("Choose a piano plugin", File(), "*.vst3;*.component");
-        // Windows turns the dialog into a folder picker if folders are allowed
-       #if JUCE_WINDOWS
-        const int flags = FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles;
-       #else
-        const int flags = FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles
-                            | FileBrowserComponent::canSelectDirectories;
-       #endif
-        chooser->launchAsync (flags, [this] (const FileChooser& c)
+        if (pianoList == nullptr)
         {
-            const auto file = c.getResult();
-            if (file == File()) return;
-            OwnedArray<PluginDescription> found;
-            for (auto* f : formats.getFormats())
-                if (f->fileMightContainThisPluginType (file.getFullPathName()))
-                    f->findAllTypesForFile (found, file.getFullPathName());
-            if (found.isEmpty()) return fail ("No plugin was found in that file.");
-            auto* device = devices.getCurrentAudioDevice();
-            formats.createPluginInstanceAsync (*found[0], device ? device->getCurrentSampleRate() : 44100.0,
-                                               device ? device->getCurrentBufferSizeSamples() : 512,
-                                               [this] (std::unique_ptr<AudioPluginInstance> p, const String& error)
-            {
-                if (p == nullptr) return fail ("The plugin did not load. " + error);
-                editorWindow.reset();
-                engine.setPlugin (std::move (p));
-                refresh();
-                showPluginEditor();
-            });
+            auto list = std::make_unique<PickList> ("Type to filter, for example: piano", "plugin", "Load");
+            list->onChoose = [this] (const String& file) { loadPlugin (file, true); };
+            pianoList = std::make_unique<PickWindow> ("Load piano", std::move (list));
+        }
+        pianoList->list.setItems (PluginList::items (formats));
+        pianoList->open();
+    }
+    // keeps the loaded piano's own settings for next time
+    void savePiano()
+    {
+        if (auto* p = engine.getPlugin()) PluginSettings::save (*p, PluginSettings::fileFor (pianoFile));
+    }
+
+    void rememberPiano()
+    {
+        if (engine.getPlugin() == nullptr) return;
+        settingsFile.setValue ("piano", pianoFile);
+        settingsFile.saveIfNeeded();
+    }
+
+    void rememberPianoSoon()
+    {
+        SafePointer<MainComponent> safe (this);
+        Timer::callAfterDelay (3000, [safe]() mutable { if (safe != nullptr) safe->rememberPiano(); });
+    }
+
+    void loadPlugin (const String& file, bool showPanel)
+    {
+        savePiano();
+        if (pianoList != nullptr) pianoList->setVisible (false);
+        const auto name = PluginList::nameOf (file);
+        OwnedArray<PluginDescription> found;
+        for (auto* f : formats.getFormats())
+            if (f->fileMightContainThisPluginType (file)) f->findAllTypesForFile (found, file);
+        if (found.isEmpty()) return fail (name + " could not be opened. Its license may have expired, or it may need the internet.");
+        const PluginDescription* instrument = nullptr;
+        for (auto* d : found) if (instrument == nullptr && d->isInstrument) instrument = d;
+        if (instrument == nullptr) return fail (name + " is an effect, not an instrument.");
+        auto* device = devices.getCurrentAudioDevice();
+        formats.createPluginInstanceAsync (*instrument, device ? device->getCurrentSampleRate() : 44100.0,
+                                           device ? device->getCurrentBufferSizeSamples() : 512,
+                                           [this, file, showPanel] (std::unique_ptr<AudioPluginInstance> p, const String& error)
+        {
+            if (p == nullptr) return fail ("The plugin did not load. " + error);
+            editorWindow.reset();
+            PluginSettings::restore (*p, PluginSettings::fileFor (file));
+            engine.setPlugin (std::move (p));
+            pianoFile = file;
+            PluginList::remember (file);
+            refresh();
+            if (showPanel) showPluginEditor();
+            rememberPianoSoon();
         });
     }
 
@@ -370,13 +483,18 @@ private:
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }
-        void closeButtonPressed() override { setVisible (false); }
+        std::function<void()> onClose;
+        void closeButtonPressed() override { setVisible (false); if (onClose) onClose(); }
     };
 
     void showPluginEditor()
     {
         if (editorWindow != nullptr) editorWindow->setVisible (true);
-        else if (auto* p = engine.getPlugin()) editorWindow = std::make_unique<PluginWindow> (*p);
+        else if (auto* p = engine.getPlugin())
+        {
+            editorWindow = std::make_unique<PluginWindow> (*p);
+            editorWindow->onClose = [this] { savePiano(); };
+        }
     }
 
     void showSettings()
@@ -389,16 +507,30 @@ private:
         o.launchAsync();
     }
 
+    static PropertiesFile::Options settingsOptions()
+    {
+        PropertiesFile::Options o;
+        o.applicationName = "settings";
+        o.filenameSuffix = ".xml";
+        o.folderName = "Falling Notes";
+        o.osxLibrarySubFolder = "Application Support";
+        o.millisecondsBeforeSaving = 1000;
+        return o;
+    }
+
+    PropertiesFile settingsFile { settingsOptions() };
     Engine engine;
     AudioDeviceManager devices;
     AudioSourcePlayer player;
     AudioPluginFormatManager formats;
     std::unique_ptr<FileChooser> chooser;
     std::unique_ptr<PluginWindow> editorWindow;
-    TextButton open { "Open song" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
+    String pianoFile;                   // the loaded piano plugin
+    std::unique_ptr<PickWindow> pianoList, songList;
+    TextButton open { "Open song" }, library { "Song library" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" };
-    Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight };
+    Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight }, volume { Slider::LinearHorizontal, Slider::TextBoxRight };
     std::vector<std::pair<Rectangle<float>, size_t>> shown;
     std::map<int, bool> held;           // pitch -> was it a wanted note
     std::set<int> fresh;                // wanted notes pressed for this step
@@ -416,6 +548,7 @@ public:
     {
         window = std::make_unique<Window> (getApplicationName());
         window->getContentComponent()->grabKeyboardFocus();
+        if (! commandLine.startsWith ("--")) static_cast<MainComponent*> (window->getContentComponent())->reopenPiano();
         if (commandLine.startsWith ("--check "))
         {
             static_cast<MainComponent*> (window->getContentComponent())->check (File (commandLine.substring (8).unquoted()));
