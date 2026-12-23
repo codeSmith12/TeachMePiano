@@ -56,7 +56,7 @@ private:
     {
         if (! juce::isPositiveAndBelow (row, (int) shown.size())) return;
         const auto& item = shown[(size_t) row];
-        if (selected) g.fillAll (juce::Colour (0xff4f8cf2));
+        if (selected) g.fillAll (findColour (juce::TextButton::buttonOnColourId));
         g.setFont (juce::FontOptions (15.0f));
         g.setColour (juce::Colours::white);
         g.drawText (item.name, 8, 0, w - 160, h, juce::Justification::centredLeft);

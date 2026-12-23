@@ -21,7 +21,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 ## Using it
 
 - Space: play or stop. Left and right arrows: one note or chord back or forward.
-- Right / Left / Both: the hand you are practicing.
+- Left / Right / Both: the hand you are practicing.
 - Section buttons: jump to that part of the song; Play starts from there. Songs without markers
   are divided every 8 bars, or more for long songs.
 - Loop section / Loop 2 bars: repeat the current section, or two bars from where you are.
@@ -34,8 +34,11 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   and how early or late they were (within 0.12 s is on time). Uses the current speed.
 - Finger numbers: a suggested finger on each note, 1 is the thumb. An estimate, not a rule.
 - Show hands: draws the hand you are practicing over the keyboard. Both switches are remembered.
+- Theme: five colour themes, plus switches for the glow and the particles.
 - Mute my part: silences the hand you are practicing during playback.
 - Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
+- Key velocity: if your keyboard plays too softly, raise the left handle; lower the right one if it is
+  too loud. Your presses are spread between the two. Affects your keys, not the song, and is remembered.
 - Song library: eleven built-in beginner songs, easiest first, plus your own MIDI files. Add songs copies files into
   Documents/Falling Notes Songs. Subfolders there show up as labels, for example Beginner.
 - Load piano: pick from the plugins installed on your computer. Type to filter, double-click
@@ -49,6 +52,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Song.h    MIDI loading, sections, hand splitting (no UI, reusable)
 - Source/Fingering.h which finger plays each note (no UI, reusable)
 - Source/HandOverlay.h draws the hands
+- Source/Theme.h   the colour themes; add your own to the list
+- Source/Effects.h glow and sparks
 - Source/Engine.h  timing, playback, built-in placeholder sound, plugin audio
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder

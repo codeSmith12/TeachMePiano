@@ -55,7 +55,7 @@ struct HandOverlay
 
         const float middle = (tip[2].x + tip[3].x + tip[4].x) / 3, palm = keyboard.getBottom() + 28;
         const float wide = juce::jmax (white * 2.6f, std::abs (tip[5].x - tip[2].x) * 0.8f), thick = juce::jlimit (6.0f, 16.0f, white * 0.55f);
-        const auto skin = hand == 0 ? juce::Colour (0xff8cb8e6) : juce::Colour (0xffeb9ecc);
+        const auto skin = colour.withMultipliedSaturation (0.55f).withMultipliedBrightness (0.9f);
 
         juce::Path fingers, shape;
         for (int f = 1; f <= 5; ++f)

@@ -27,6 +27,10 @@ Finger numbers and hands overlay, each with a switch (fingering started as the d
 method, then was changed to keep the hand still: 95% of notes match the usual fingering on tunes it was
 not tuned on, against 74% for the device. The device still has the old method.)
 
+Velocity range slider for the player's own keys (softest and hardest, spread evenly between).
+Five colour themes (Source/Theme.h), glow and sparks (Source/Effects.h), each effect with a switch.
+Drawing measured at 60 frames a second with 1,480 sparks on the owner's PC.
+
 ## Still to port from max-device/falling_notes.js
 Nothing from the original list. The device also has zoom, octave shift, a hit/miss score while
 playing, choosing which track is which hand, and hiding a hand; the app does not.

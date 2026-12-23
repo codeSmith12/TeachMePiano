@@ -14,6 +14,7 @@ public:
         bool timed = false;
         double from = 0, to = 0;        // timed only: first beat, and the beat where it ends by itself
         double msPerBeat = 600;
+        juce::Colour background { 0xff141418 };
     };
 
     std::function<void()> onStart, onStop, onClose;     // start and stop are for the song in a timed test
@@ -26,7 +27,7 @@ public:
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
-        main.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff4f8cf2));
+        main.setColour (juce::TextButton::buttonColourId, juce::LookAndFeel::getDefaultLookAndFeel().findColour (juce::TextButton::buttonOnColourId));
         main.onClick  = [this] { running ? finish() : start(); };
         close.onClick = [this] { if (onClose) onClose(); };
     }
@@ -88,7 +89,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         const juce::Colour white (0xfff2f2f2), gold (0xffffd966);
-        g.fillAll (juce::Colour (0xff141418));
+        g.fillAll (setup.background);
         auto line = [&] (const juce::String& s, int y, float size, juce::Colour c)
         {
             g.setColour (c);

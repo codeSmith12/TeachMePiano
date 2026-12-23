@@ -51,6 +51,8 @@ public:
     std::atomic<bool> playing { false };
     std::atomic<double> speed { 1.0 };
     std::atomic<float> volume { 1.0f };         // 1 is unchanged; applies to the song and your keyboard
+    std::atomic<int> softest { 1 }, hardest { 127 };        // the velocities your softest and hardest key presses become
+    std::atomic<int> lastPlayed { 0 }, lastSent { 0 };      // your latest key press, before and after that
     std::atomic<int> mutedHands { 0 };          // bit 0 right, bit 1 left
     juce::MidiKeyboardState keyboard;
 
@@ -68,12 +70,28 @@ public:
 
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
     {
-        collector.addMessageToQueue (m);
+        if (m.isNoteOn())
+        {
+            const int sent = adjustVelocity (m.getVelocity());
+            lastPlayed = m.getVelocity();
+            lastSent = sent;
+            auto changed = m;
+            changed.setVelocity ((float) sent / 127.0f);
+            collector.addMessageToQueue (changed);
+        }
+        else collector.addMessageToQueue (m);
         if (m.isNoteOnOrOff())
         {
             const juce::ScopedLock sl (inputLock);
             input.push_back ({ m.getNoteNumber(), m.isNoteOn(), clockBeat + (m.getTimeStamp() - clockTime - latency) * clockRate });
         }
+    }
+
+    // spreads 1 to 127 evenly over softest to hardest
+    int adjustVelocity (int played) const
+    {
+        const int low = softest, high = hardest;
+        return juce::jlimit (1, 127, juce::roundToInt (low + (played - 1) * (high - low) / 126.0));
     }
 
     void silence() { flush = true; }

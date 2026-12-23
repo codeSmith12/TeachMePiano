@@ -5,22 +5,21 @@
 #include "BuiltInSongs.h"
 #include "SongTest.h"
 #include "HandOverlay.h"
+#include "Theme.h"
+#include "Effects.h"
 #include <set>
 
 using namespace juce;
-
-static const Colour handColour[2] { Colour (0xff5cb8ff), Colour (0xffff8cd8) };
 
 class MainComponent : public Component, private Timer
 {
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands })
+        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
-            b->setColour (TextButton::buttonOnColourId, Colour (0xff4f8cf2));
         }
         open.onClick     = [this] { chooseSong(); };
         library.onClick  = [this] { showLibrary(); };
@@ -40,11 +39,13 @@ public:
         piano.onClick    = [this] { choosePlugin(); };
         pianoWindow.onClick = [this] { showPluginEditor(); };
         settings.onClick = [this] { showSettings(); };
+        themes.onClick   = [this] { showThemes(); };
 
         addAndMakeVisible (speed);
         speed.setRange (25, 150, 5);
         speed.setValue (100);
-        speed.setTextValueSuffix ("% speed");
+        speed.setTextValueSuffix ("%");
+        speed.setTextBoxStyle (Slider::TextBoxRight, false, 50, 20);
         speed.setWantsKeyboardFocus (false);
         speed.onValueChange = [this] { engine.speed = speed.getValue() / 100.0; };
 
@@ -54,8 +55,8 @@ public:
         volume.setValue (settingsFile.getDoubleValue ("volume", 100), dontSendNotification);
         engine.volume = (float) volume.getValue() / 100.0f;
         volume.setDoubleClickReturnValue (true, 100);
-        volume.setTextValueSuffix ("% volume");
-        volume.setTextBoxStyle (Slider::TextBoxRight, false, 95, 20);
+        volume.setTextValueSuffix ("%");
+        volume.setTextBoxStyle (Slider::TextBoxRight, false, 50, 20);
         volume.setWantsKeyboardFocus (false);
         volume.onValueChange = [this]
         {
@@ -63,8 +64,22 @@ public:
             settingsFile.setValue ("volume", volume.getValue());
         };
 
+        addAndMakeVisible (velocity);
+        velocity.setTitle ("Key velocity");
+        velocity.setRange (1, 127, 1);
+        velocity.setMinAndMaxValues (settingsFile.getIntValue ("softest", 1), settingsFile.getIntValue ("hardest", 127), dontSendNotification);
+        engine.softest = (int) velocity.getMinValue();
+        engine.hardest = (int) velocity.getMaxValue();
+        velocity.onValueChange = [this]
+        {
+            engine.softest = (int) velocity.getMinValue();
+            engine.hardest = (int) velocity.getMaxValue();
+            settingsFile.setValue ("softest", (int) velocity.getMinValue());
+            settingsFile.setValue ("hardest", (int) velocity.getMaxValue());
+        };
+
         // the sliders must not keep the keyboard, or the arrow keys and space stop working
-        for (auto* s : { &speed, &volume })
+        for (auto* s : { &speed, &volume, &velocity })
         {
             s->setTextBoxIsEditable (false);
             s->setWantsKeyboardFocus (false);
@@ -84,6 +99,7 @@ public:
         player.setSource (&engine);
         devices.addAudioCallback (&player);
 
+        setTheme (settingsFile.getValue ("theme"));
         setWantsKeyboardFocus (true);
         setSize (1200, 720);
         refresh();
@@ -126,33 +142,53 @@ public:
 
     void resized() override
     {
-        auto row = getLocalBounds().removeFromTop (40).reduced (4);
-        for (auto [b, w] : std::initializer_list<std::pair<Component*, int>> {
-                 { &open, 80 }, { &library, 95 }, { &play, 60 }, { &restart, 70 }, { &right, 60 }, { &left, 50 }, { &both, 50 },
-                 { &wait, 100 }, { &mute, 100 }, { &piano, 90 }, { &pianoWindow, 90 }, { &settings, 90 } })
-            b->setBounds (row.removeFromLeft (w).reduced (2));
-        speed.setBounds (row.reduced (2));
-        volume.setBounds (getLocalBounds().withTrimmedTop (44).removeFromTop (24).removeFromRight (280).reduced (6, 1));
-
-        // loop buttons, then the sections, wrapping onto more rows if needed
-        int x = 4, y = 70;
-        auto place = [&] (TextButton& b, int w)
+        // Buttons sit in named groups. A group that does not fit goes on to the next row.
+        captions.clear();
+        const int captionHeight = 15, buttonHeight = 28, gap = 12;
+        int x = 4, y = 4;
+        auto place = [&] (Component& b, int w)
         {
-            if (x + w > getWidth() - 4 && x > 4) { x = 4; y += 28; }
-            b.setBounds (Rectangle<int> (x, y, w, 28).reduced (2));
+            if (x + w > getWidth() - 4 && x > 4) { x = 4; y += buttonHeight; }
+            b.setBounds (Rectangle<int> (x, y + captionHeight, w, buttonHeight).reduced (2));
             x += w;
         };
-        place (loopSection, 105);
-        place (loopBars, 95);
-        x += 10;
-        place (memory, 105);
-        place (timed, 95);
-        x += 10;
-        place (fingers, 115);
-        place (showHands, 95);
-        x += 10;
-        for (auto* b : sectionButtons) place (*b, jlimit (50, 200, b->getButtonText().length() * 8 + 24));
-        stripBottom = y + 30;
+        auto group = [&] (const String& name, std::initializer_list<std::pair<Component*, int>> items)
+        {
+            int total = 0;
+            for (auto& item : items) total += item.second;
+            if (x + total > getWidth() - 4 && x > 4) { x = 4; y += captionHeight + buttonHeight; }
+            captions.push_back ({ { x + 4, y, jmax (total, 90), captionHeight }, name });
+            for (auto& item : items) place (*item.first, item.second);
+            x += gap;
+        };
+
+        group ("Song", { { &open, 80 }, { &library, 95 } });
+        group ("Playback", { { &play, 60 }, { &restart, 70 } });
+        group ("Hand to practice", { { &left, 50 }, { &right, 55 }, { &both, 50 } });
+        group ("Practice", { { &wait, 95 }, { &mute, 100 } });
+        group ("Piano sound", { { &piano, 90 }, { &pianoWindow, 90 } });
+        group ("Setup", { { &settings, 75 }, { &themes, 65 } });
+        group ("Speed", { { &speed, jmax (140, getWidth() - 4 - x) } });
+
+        infoTop = y + captionHeight + buttonHeight + 3;
+        volume.setBounds (getWidth() - 220, infoTop + 1, 214, 22);
+        captions.push_back ({ { getWidth() - 275, infoTop, 55, 24 }, "Volume" });
+
+        x = 4;
+        y = infoTop + 26;
+        group ("Loop", { { &loopSection, 105 }, { &loopBars, 95 } });
+        group ("Tests", { { &memory, 105 }, { &timed, 95 } });
+        group ("Display", { { &fingers, 115 }, { &showHands, 95 } });
+        velocityCaption = captions.size();
+        group ("", { { &velocity, 230 } });
+        if (! sectionButtons.isEmpty())
+        {
+            auto width = [] (TextButton& b) { return jlimit (50, 200, b.getButtonText().length() * 8 + 24); };
+            group ("Jump to section", { { sectionButtons[0], width (*sectionButtons[0]) } });
+            x -= gap;
+            for (int i = 1; i < sectionButtons.size(); ++i) place (*sectionButtons[i], width (*sectionButtons[i]));
+        }
+        stripBottom = y + captionHeight + buttonHeight + 2;
         if (test != nullptr) test->setBounds (getLocalBounds());
     }
 
@@ -172,12 +208,17 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff141418));
-        auto area = getLocalBounds().toFloat().withTrimmedTop (44);
-        g.setColour (Colours::white);
+        g.setGradientFill (ColourGradient::vertical (theme->backTop, 0, theme->backBottom, (float) getHeight()));
+        g.fillAll();
+        auto area = getLocalBounds().toFloat().withTrimmedTop ((float) infoTop);
+        g.setColour (theme->dimText);
+        g.setFont (FontOptions (12.5f));
+        captions[velocityCaption].second = velocityText();
+        for (auto& c : captions) g.drawText (c.second, c.first, Justification::centredLeft);
+        g.setColour (theme->text);
         g.setFont (FontOptions (15.0f));
         auto info = area.removeFromTop (24).reduced (8, 0);
-        info.removeFromRight (280);     // the volume slider sits here
+        info.removeFromRight (285);     // the volume slider sits here
         const auto& song = engine.song;
         g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
                         + (song.guessedHands ? "   (hands are guessed: click a note to switch it)" : "")
@@ -199,7 +240,8 @@ public:
         int whites = 0;
         for (int p = lo; p <= hi; ++p) if (! isBlackKey (p)) ++whites;
         const float w = keys.getWidth() / (float) whites;
-        Rectangle<float> key[128];
+        auto& key = keyArea;
+        for (auto& k : key) k = {};
         float x = 0;
         for (int p = lo; p <= hi; ++p)
         {
@@ -211,56 +253,97 @@ public:
         const float perBeat = area.getHeight() / (float) ahead;
         auto yFor = [&] (double beat) { return keys.getY() - (float) (beat - now) * perBeat; };
 
-        g.setColour (Colour (0xff3a3a46));
+        // a faint line at each C, and a stronger one at each bar
+        g.setColour (theme->lines.withMultipliedAlpha (0.55f));
+        for (int p = lo; p <= hi; ++p)
+            if (p % 12 == 0 && p > lo) g.fillRect (key[p].getX(), area.getY(), 1.0f, area.getHeight());
+        g.setColour (theme->lines);
         for (double b = std::ceil (now / song.beatsPerBar) * song.beatsPerBar; b < now + ahead; b += song.beatsPerBar)
             g.fillRect (0.0f, yFor (b), keys.getWidth(), 1.0f);
 
+        // each hand's colours run from the top of the screen to the keys; black keys are darker
+        const bool glow = settingsFile.getBoolValue ("glow", true);
+        ColourGradient noteFill[2][2];
+        for (int h = 0; h < 2; ++h)
+            for (int black = 0; black < 2; ++black)
+                noteFill[h][black] = ColourGradient::vertical (theme->hand[h][0].darker (black ? 0.4f : 0.0f), area.getY(),
+                                                               theme->hand[h][1].darker (black ? 0.4f : 0.0f), keys.getY());
+
         Colour lit[128] {};
         shown.clear();
+        g.saveState();
+        g.reduceClipRegion (area.getSmallestIntegerContainer());
         for (size_t i = 0; i < song.notes.size(); ++i)
         {
             const auto& n = song.notes[i];
             if (n.start > now + ahead) break;
             if (n.start + n.length <= now || n.pitch < lo || n.pitch > hi) continue;
-            Rectangle<float> r (key[n.pitch].getX() + 1, jmax (area.getY(), yFor (n.start + n.length)), key[n.pitch].getWidth() - 2, 0);
+            Rectangle<float> r (key[n.pitch].getX() + 1, yFor (n.start + n.length), key[n.pitch].getWidth() - 2, 0);
             r.setBottom (jmin (keys.getY(), yFor (n.start)) - 2);
             if (r.getHeight() < 2) r.setHeight (2);
-            const auto colour = handColour[n.hand].darker (isBlackKey (n.pitch) ? 0.4f : 0.0f);
-            g.setColour (colour);
-            g.fillRoundedRectangle (r, 3.0f);
-            shown.push_back ({ r, i });
+            const auto& fill = noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0];
+            const float corner = jmin (6.0f, r.getWidth() * 0.25f, r.getHeight() * 0.5f);
+            if (glow) drawGlow (g, r, corner, theme->hand[n.hand][1]);
+            g.setGradientFill (fill);
+            g.fillRoundedRectangle (r, corner);
+            if (glow && r.getHeight() > 6)
+            {
+                g.setColour (Colours::white.withAlpha (0.28f));
+                g.drawRoundedRectangle (r.reduced (0.75f), corner, 1.0f);
+            }
+            shown.push_back ({ r.getIntersection (area), i });
             if (r.getHeight() > 14)
             {
                 g.setColour (Colour (0xff101014));
                 const auto name = MidiMessage::getMidiNoteName (n.pitch, true, false, 4);
                 const auto label = ! fingers.getToggleState() || n.finger == 0 ? name
                                  : r.getWidth() > 30 ? name + "  " + String (n.finger) : String (n.finger);
-                g.drawText (label, r.withTrimmedTop (r.getHeight() - 16), Justification::centred);
+                g.setFont (FontOptions (r.getWidth() < 22 ? 11.5f : 15.0f));
+                g.drawText (label, r.withTrimmedTop (r.getHeight() - 16).expanded (8, 0), Justification::centred, false);
             }
-            if (n.start <= now + 0.001) lit[n.pitch] = colour;
+            if (n.start <= now + 0.001) lit[n.pitch] = theme->hand[n.hand][0].interpolatedWith (theme->hand[n.hand][1], 0.4f).darker (isBlackKey (n.pitch) ? 0.3f : 0.0f);
         }
 
-        for (auto& [pitch, good] : held)
-            lit[pitch] = ! waiting ? Colour (0xffffd966) : good ? Colour (0xff3fd873) : Colour (0xffee3333);
+        sparks.draw (g, glow);
+        g.restoreState();
+
+        g.setFont (FontOptions (15.0f));
+        for (auto& [pitch, good] : held) lit[pitch] = heldColour (good);
 
         for (int black = 0; black < 2; ++black)
             for (int p = lo; p <= hi; ++p)
             {
                 if (isBlackKey (p) != (black == 1)) continue;
-                g.setColour (lit[p] != Colour() ? lit[p] : black ? Colour (0xff0d0d10) : Colour (0xfff0f0ea));
-                g.fillRect (key[p].reduced (0.5f, 0));
+                const auto plain = black ? theme->blackKey : theme->whiteKey;
+                const auto r = key[p].reduced (0.5f, 0);
+                if (lit[p] != Colour())
+                    g.setGradientFill (ColourGradient::vertical (lit[p].brighter (glow ? 0.25f : 0.0f), r.getY(),
+                                                                 lit[p].interpolatedWith (plain, glow ? 0.15f : 0.0f), r.getBottom()));
+                else
+                    g.setGradientFill (ColourGradient::vertical (black ? plain : plain.darker (0.18f), r.getY(),
+                                                                 black ? plain.brighter (0.16f) : plain, r.getBottom()));
+                g.fillRect (r);
                 if (p % 12 == 0)
                 {
                     g.setColour (Colours::grey);
                     g.drawText ("C" + String (p / 12 - 1), key[p].withTrimmedTop (key[p].getHeight() - 18), Justification::centred);
                 }
             }
-        g.setColour (Colour (0xffffcc4d));
+        g.setColour (theme->bar);
         g.fillRect (0.0f, keys.getY() - 2, keys.getWidth(), 2.0f);
+        if (glow)
+        {
+            g.saveState();
+            g.reduceClipRegion (area.withBottom (keys.getBottom()).getSmallestIntegerContainer());
+            for (auto& [id, a] : sounding)
+                if (! key[a.pitch].isEmpty())
+                    drawFlare (g, { key[a.pitch].getCentreX(), keys.getY() - 1 }, jlimit (36.0f, 110.0f, w * 2.0f), a.colour, 0.5f + 0.5f * std::exp (-a.age * 5.0f));
+            g.restoreState();
+        }
 
         if (showHands.getToggleState())
             for (int h = 0; h < 2; ++h)
-                if (hands & (1 << h)) HandOverlay { keys, key, w }.draw (g, song, h, now, handColour[h]);
+                if (hands & (1 << h)) HandOverlay { keys, key, w }.draw (g, song, h, now, theme->hand[h][1]);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -294,7 +377,71 @@ private:
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
         if (play.getButtonText() != (engine.playing ? "Stop" : "Play")) refresh();
+        updateEffects();
         repaint();
+    }
+
+    Colour heldColour (bool good) const { return ! waiting ? theme->pressed : good ? theme->correct : Colour (0xffee3333); }
+
+    // finds the notes sounding now, from the song and from your keys, and lets sparks fly from them
+    void updateEffects()
+    {
+        const double time = Time::getMillisecondCounterHiRes() * 0.001;
+        const float seconds = (float) jlimit (0.0, 0.05, time - lastEffects);
+        lastEffects = time;
+        if (test != nullptr) { sounding.clear(); sparks.clear(); return; }
+
+        std::map<int, Sounding> next;
+        auto add = [&] (int id, int pitch, Colour colour)
+        {
+            const auto old = sounding.find (id);
+            next[id] = { pitch, colour, old == sounding.end() ? 0.0f : old->second.age + seconds };
+        };
+        const double now = engine.position;
+        const auto& notes = engine.song.notes;
+        if (engine.playing)
+            for (int i = 0; i < (int) notes.size() && notes[(size_t) i].start <= now; ++i)
+            {
+                const auto& n = notes[(size_t) i];
+                if (n.start + n.length - 0.02 > now) add (i, n.pitch, theme->hand[n.hand][1]);
+            }
+        for (auto& [pitch, good] : held)
+            if (! waiting || good) add (-1 - pitch, pitch, heldColour (good));
+        sounding.swap (next);
+
+        if (! settingsFile.getBoolValue ("particles", true)) { sparks.clear(); return; }
+        for (auto& [id, a] : sounding)
+        {
+            const auto& k = keyArea[a.pitch];
+            if (k.isEmpty()) continue;
+            // a burst at the start, then a stream that thins out while the note is held
+            const float wanted = a.age == 0 ? 45.0f : seconds * (14.0f + 150.0f * std::exp (-a.age * 1.2f));
+            const int count = (int) wanted + (random.nextFloat() < wanted - std::floor (wanted) ? 1 : 0);
+            sparks.emit (k.getX(), k.getWidth(), k.getY() - 2, a.colour, count);
+        }
+        sparks.update (seconds);
+    }
+
+    void setTheme (const String& name)
+    {
+        theme = &Theme::find (name);
+        theme->applyToControls();
+        sendLookAndFeelChange();
+        repaint();
+    }
+
+    void showThemes()
+    {
+        PopupMenu menu;
+        for (auto& t : Theme::all())
+            menu.addItem (t.name, true, &t == theme, [this, name = String (t.name)] { settingsFile.setValue ("theme", name); setTheme (name); });
+        menu.addSeparator();
+        for (auto [title, setting] : { std::pair<const char*, const char*> { "Glow", "glow" }, { "Particles", "particles" } })
+        {
+            const bool on = settingsFile.getBoolValue (setting, true);
+            menu.addItem (title, true, on, [this, on, name = String (setting)] { settingsFile.setValue (name, ! on); });
+        }
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (themes));
     }
 
     bool mine (const Note& n) const { return (hands & (1 << n.hand)) != 0; }
@@ -396,6 +543,7 @@ private:
         s.to = end + 0.5;
         s.msPerBeat = 60000.0 / (song.bpm * engine.speed);
 
+        s.background = theme->backTop;
         test = std::make_unique<SongTest> (std::move (s));
         if (inTime)
         {
@@ -480,7 +628,6 @@ private:
         {
             auto* b = sectionButtons.add (new TextButton (engine.song.sections[(size_t) i].name));
             b->setWantsKeyboardFocus (false);
-            b->setColour (TextButton::buttonOnColourId, Colour (0xff4f8cf2));
             b->onClick = [this, i] { chooseSection (i); };
             addAndMakeVisible (b);
         }
@@ -491,6 +638,13 @@ private:
     {
         const int now = engine.song.sectionAt (engine.position);
         for (int i = 0; i < sectionButtons.size(); ++i) sectionButtons[i]->setToggleState (i == now, dontSendNotification);
+    }
+
+    String velocityText() const
+    {
+        String text = "Key velocity " + String (engine.softest.load()) + " to " + String (engine.hardest.load());
+        if (engine.lastPlayed > 0) text << " (last " << engine.lastPlayed.load() << " > " << engine.lastSent.load() << ")";
+        return text;
     }
 
     String loopText() const { return engine.isLooping() ? "   looping " + loopBarNames() : String(); }
@@ -753,14 +907,25 @@ private:
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
-               fingers { "Finger numbers" }, showHands { "Show hands" };
+               fingers { "Finger numbers" }, showHands { "Show hands" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     bool partSilent = false;            // during a timed test
     OwnedArray<TextButton> sectionButtons;
     LoopMode loopMode = LoopMode::off;
+    std::vector<std::pair<Rectangle<int>, String>> captions;    // names above the button groups
+    size_t velocityCaption = 0;         // which of those shows the velocity numbers
+    int infoTop = 50;                   // the line with the song name and volume
     int stripBottom = 100;              // where the falling notes start
-    Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight }, volume { Slider::LinearHorizontal, Slider::TextBoxRight };
+    Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight }, volume { Slider::LinearHorizontal, Slider::TextBoxRight },
+           velocity { Slider::TwoValueHorizontal, Slider::NoTextBox };
     std::vector<std::pair<Rectangle<float>, size_t>> shown;
+    const Theme* theme = &Theme::all().front();
+    struct Sounding { int pitch; Colour colour; float age; };
+    std::map<int, Sounding> sounding;   // by note number in the song, or below 0 for your own keys
+    Rectangle<float> keyArea[128];      // where each key was last drawn; empty if off the screen
+    Sparks sparks;
+    Random random;
+    double lastEffects = 0;
     std::map<int, bool> held;           // pitch -> was it a wanted note
     std::set<int> fresh;                // wanted notes pressed for this step
     int hands = 3, wrong = 0;
