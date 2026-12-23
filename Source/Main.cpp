@@ -433,6 +433,25 @@ public:
     }
 
 private:
+    // on top of everything, in the middle of the falling notes
+    void paintOverChildren (Graphics& g) override
+    {
+        if (loadingPiano.isEmpty()) return;
+        const auto box = getLocalBounds().withTrimmedTop (stripBottom).toFloat().withSizeKeepingCentre (jmin (420.0f, (float) getWidth() - 20), 84);
+        g.setColour (theme->button);
+        g.fillRoundedRectangle (box, 10);
+        g.setColour (theme->accent);
+        g.drawRoundedRectangle (box.reduced (1), 10, 2);
+        auto text = box.reduced (16, 14);
+        g.setColour (theme->text);
+        g.setFont (FontOptions (21.0f));
+        g.drawFittedText ("Loading " + loadingPiano + "...", text.removeFromTop (30).toNearestInt(), Justification::centred, 1);
+        g.setColour (theme->dimText);
+        g.setFont (FontOptions (14.0f));
+        g.drawText ("Large pianos can take a few seconds", text, Justification::centred);
+        loadingDrawn = true;
+    }
+
     void timerCallback() override
     {
         std::vector<Engine::Key> messages;
@@ -446,6 +465,7 @@ private:
         if (play.getButtonText() != (engine.playing ? "Stop" : "Play")) refresh();
         updateEffects();
         repaint();
+        loadWhenShown();
     }
 
     struct Held { bool good; int hand; };       // good: it was a wanted note
@@ -799,7 +819,8 @@ private:
         fingers.setToggleState (settingsFile.getBoolValue ("fingers", true), dontSendNotification);
         showHands.setToggleState (settingsFile.getBoolValue ("hands", true), dontSendNotification);
         showCurrentSection();
-        pianoWindow.setEnabled (engine.getPlugin() != nullptr);
+        pianoWindow.setEnabled (engine.getPlugin() != nullptr && loadingPiano.isEmpty());
+        piano.setEnabled (loadingPiano.isEmpty());
         repaint();
     }
 
@@ -916,31 +937,63 @@ private:
         Timer::callAfterDelay (3000, [safe]() mutable { if (safe != nullptr) safe->rememberPiano(); });
     }
 
+    // The window cannot be drawn while a plugin loads, so the message goes on the screen first.
     void loadPlugin (const String& file, bool showPanel)
     {
-        savePiano();
+        if (loadingPiano.isNotEmpty()) return;
         if (pianoList != nullptr) pianoList->setVisible (false);
+        loadingPiano = PluginList::nameOf (file);
+        loadingDrawn = false;
+        ticksToLoad = 60;               // at most: a minimised window is never drawn
+        startLoading = [this, file, showPanel] { loadNow (file, showPanel); };
+        refresh();
+    }
+
+    // called on every frame
+    void loadWhenShown()
+    {
+        if (startLoading == nullptr) return;
+        if (loadingDrawn) ticksToLoad = jmin (ticksToLoad, 3);      // time for the drawing to reach the screen
+        if (--ticksToLoad <= 0) std::exchange (startLoading, nullptr)();
+    }
+
+    void doneLoading()
+    {
+        loadingPiano.clear();
+        refresh();
+    }
+
+    void loadFailed (const String& message)
+    {
+        doneLoading();
+        fail (message);
+    }
+
+    void loadNow (const String& file, bool showPanel)
+    {
+        savePiano();
         const auto name = PluginList::nameOf (file);
         OwnedArray<PluginDescription> found;
         for (auto* f : formats.getFormats())
             if (f->fileMightContainThisPluginType (file)) f->findAllTypesForFile (found, file);
-        if (found.isEmpty()) return fail (name + " could not be opened. Its license may have expired, or it may need the internet.");
+        if (found.isEmpty()) return loadFailed (name + " could not be opened. Its license may have expired, or it may need the internet.");
         const PluginDescription* instrument = nullptr;
         for (auto* d : found) if (instrument == nullptr && d->isInstrument) instrument = d;
-        if (instrument == nullptr) return fail (name + " is an effect, not an instrument.");
+        if (instrument == nullptr) return loadFailed (name + " is an effect, not an instrument.");
         auto* device = devices.getCurrentAudioDevice();
         formats.createPluginInstanceAsync (*instrument, device ? device->getCurrentSampleRate() : 44100.0,
                                            device ? device->getCurrentBufferSizeSamples() : 512,
-                                           [this, file, showPanel] (std::unique_ptr<AudioPluginInstance> p, const String& error)
+                                           [this, safe = SafePointer<MainComponent> (this), file, showPanel] (std::unique_ptr<AudioPluginInstance> p, const String& error)
         {
-            if (p == nullptr) return fail ("The plugin did not load. " + error);
+            if (safe == nullptr) return;
+            if (p == nullptr) return loadFailed ("The plugin did not load. " + error);
             editorWindow.reset();
             PluginSettings::restore (*p, PluginSettings::fileFor (file));
             engine.setPlugin (std::move (p));
             pianoFile = file;
             PluginList::remember (file);
-            refresh();
             if (showPanel) showPluginEditor();
+            doneLoading();
             rememberPianoSoon();
         });
     }
@@ -1003,6 +1056,10 @@ private:
     std::unique_ptr<FileChooser> chooser;
     std::unique_ptr<PluginWindow> editorWindow;
     String pianoFile;                   // the loaded piano plugin
+    String loadingPiano;                // the name of the plugin being loaded, or empty
+    bool loadingDrawn = false;          // whether that name has been drawn yet
+    int ticksToLoad = 0;
+    std::function<void()> startLoading;
     std::unique_ptr<PickWindow> pianoList, songList;
     TextButton open { "Open song" }, library { "Song library" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
