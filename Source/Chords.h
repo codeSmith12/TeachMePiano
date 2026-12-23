@@ -77,6 +77,29 @@ struct ChordExercise
         return out;
     }
 
+    // Where a chord is in the key: 1 for the key's own chord, 4, 5 or 6.
+    int degree (const Triad& t) const
+    {
+        const int away = t.fifths - fifths;
+        return away == -1 ? 4 : away == 1 ? 5 : away == 3 ? 6 : 1;
+    }
+
+    // Capitals for major chords, small letters for minor ones.
+    juce::String numeral (const Triad& t) const
+    {
+        const int d = degree (t);
+        const juce::String text (d == 4 ? "IV" : d == 5 ? "V" : d == 6 ? "VI" : "I");
+        return t.minor ? text.toLowerCase() : text;
+    }
+
+    ChordName describe (const Triad& t) const
+    {
+        static const char* const positions[] { "root position", "1st inversion", "2nd inversion" };
+        if (kind == inversions) return { t.start, t.name(), {}, positions[t.position] };
+        const int d = degree (t);
+        return { t.start, t.name(), numeral (t), juce::String (d) + (d == 1 ? "st" : "th") + " chord of " + key + (minor ? " minor" : " major") };
+    }
+
     // Both hands play the same chords, an octave apart.
     Song song() const
     {
@@ -94,7 +117,7 @@ struct ChordExercise
                     n.channel = hand + 1;
                     s.notes.push_back (n);
                 }
-            s.chordNames.push_back ({ t.start, t.name() });
+            s.chordNames.push_back (describe (t));
             s.length = t.start + t.length;
         }
         s.prepareSections();

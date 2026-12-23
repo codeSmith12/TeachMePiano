@@ -81,6 +81,23 @@ int main()
     loop (100); ok ("played through and marked", m.card != nullptr && m.progress.runs.size() == 1 && m.progress.runs[0].percent() == 100 && m.progress.id == "chord:C major chords, I-IV-V-I"); shot ("ch_card.png"); m.closeCard();
     m.setWaiting (false);
 
+    // the number of the chord you press
+    auto press = [&] (std::vector<int> ps) { while (! m.held.empty()) m.key (m.held.begin()->first, false, 0); for (int p : ps) m.key (p, true, 0); };
+    auto shows = [&] (const char* numeral, const char* name, const char* detail) { return m.chordHeld && m.chordPlayed.numeral == numeral && m.chordPlayed.name == name && m.chordPlayed.detail == detail; };
+    m.loadChords ("C major chords, I-V-vi-IV"); loop (40); ok ("no badge until you play", m.badge.isEmpty());
+    { String all; for (auto& c : m.engine.song.chordNames) all << c.numeral << " "; ok ("numerals of I-V-vi-IV", all == "I V vi IV I "); }
+    press ({ 60, 64, 67 }); ok ("I", shows ("I", "C", "1st chord of C major"));
+    press ({ 59, 62, 67 }); ok ("V", shows ("V", "G/B", "5th chord of C major"));
+    press ({ 57, 60, 64 }); ok ("vi", shows ("vi", "Am", "6th chord of C major")); loop (500); shot ("ch_badge.png");
+    press ({ 45, 48, 53, 57, 60, 65 }); ok ("IV with both hands", shows ("IV", "F/A", "4th chord of C major"));
+    m.key (65, false, 0); ok ("stays lit while the chord is still whole", m.chordHeld); press ({}); loop (40); ok ("stays, dimmed, after letting go", ! m.chordHeld && m.chordPlayed.numeral == "IV" && ! m.badge.isEmpty());
+    press ({ 60, 63, 67 }); ok ("another chord is not named", ! m.chordHeld && m.chordPlayed.numeral == "IV");
+    press ({}); m.loadChords ("A minor chords, i-iv-V-i"); { String all; for (auto& c : m.engine.song.chordNames) all << c.numeral << " "; ok ("numerals of i-iv-V-i", all == "i iv V i "); }
+    m.loadChords ("C major chord, inversions"); press ({ 64, 67, 72 }); ok ("inversions are told apart", shows ("", "C/E", "1st inversion")); press ({ 67, 72, 76 }); ok ("2nd inversion", shows ("", "C/G", "2nd inversion")); press ({});
+    m.loadChords ("C major chords, I-IV-V-I"); m.setWaiting (true); press ({ 48, 52, 55, 60, 64, 67 }); ok ("Wait for me: moves on and still shows the I you hit", m.engine.position == 4 && shows ("I", "C", "1st chord of C major")); loop (500); shot ("ch_badge_wait.png"); press ({}); m.setWaiting (false);
+    m.settingsFile.setValue ("startMode", "keys"); m.loadChords ("C major chords, I-IV-V-I"); m.startPlaying(); press ({ 48, 52, 55, 60, 64, 67 }); ok ("Play: the first chord shows too", m.engine.playing && m.chordHeld); m.togglePlay(); press ({}); m.settingsFile.setValue ("startMode", "now");
+    { bool clear = true; for (int keys : { 88, 61 }) { m.settingsFile.setValue ("keys", keys); for (auto& c : ChordExercise::all()) { m.loadChords (c.name()); m.chordPlayed = m.engine.song.chordNames[0]; for (auto& n : m.engine.song.chordNames) { m.engine.seek (n.start); m.createComponentSnapshot (m.getLocalBounds(), true, 0.25f); for (auto& s : m.shown) clear &= ! s.first.expanded (1, 0).intersects (m.badge); } } if (keys == 61) { m.loadChords ("Gb major chord, inversions"); m.engine.seek (6); press ({ 78, 82, 85 }); loop (500); shot ("ch_badge_61.png"); press ({}); } } m.settingsFile.removeValue ("keys"); ok ("never covers a note, with 88 or 61 keys", clear); }
+
     // from memory: two different progressions must look the same when everything is hidden
     std::vector<Image> im;
     for (auto* n : { "C major chords, I-IV-V-I", "Eb major chords, I-IV-V-I" })

@@ -174,6 +174,9 @@ public:
         loadPlugin (file, false);
     }
 
+    // the app starts with Wait for me on
+    void waitAtStart() { setWaiting (true); }
+
     // a built-in piano that is not remembered, for --test
     void tryPiano()
     {
@@ -425,9 +428,13 @@ public:
             for (auto& [r, i] : falling)
                 if (std::abs (song.notes[i].start - c.start) < 0.02 && r.getRight() > right) { right = r.getRight(); bottom = r.getBottom(); }
             if (right == 0) continue;
+            auto place = Rectangle<float> (right + 10, bottom - 22, 100, 20);
+            g.setColour (theme->bar);
+            if (c.numeral.isNotEmpty()) g.drawText (c.numeral, place.removeFromLeft (32), Justification::centredLeft, false);
             g.setColour (theme->text);
-            g.drawText (c.name, Rectangle<float> (right + 10, bottom - 22, 90, 20), Justification::centredLeft, false);
+            g.drawText (c.name, place, Justification::centredLeft, false);
         }
+        drawChordBadge (g, area, keys);
 
         if (hasBoundary && boundaryEnd >= now && boundaryEnd <= now + ahead)
         {
@@ -710,6 +717,54 @@ private:
         menu.showMenuAsync (PopupMenu::Options().withTargetComponent (themes));
     }
 
+    // For chord exercises: shows the chord you pressed last, bright while you hold it. It stays in one place, as in Wait for me
+    // the notes move on as soon as you press them.
+    void drawChordBadge (Graphics& g, Rectangle<float> area, Rectangle<float> keys)
+    {
+        badge = {};
+        if (chordPlayed.name.isEmpty() || test != nullptr) return;
+        badge = Rectangle<float> (150, 104).withPosition (keys.getRight() - 158, area.getBottom() - 116);
+        const float flash = (float) jlimit (0.0, 1.0, 1.0 - (clock() - chordPlayedAt) / 0.45);
+        g.setColour (theme->window().interpolatedWith (theme->accent, chordHeld ? 0.45f + 0.55f * flash : 0.0f).withAlpha (0.92f));
+        g.fillRoundedRectangle (badge, 10);
+        g.setColour (theme->bar.withAlpha (chordHeld ? 1.0f : 0.35f));
+        g.drawRoundedRectangle (badge, 10, 1.5f);
+        const float strength = chordHeld ? 1.0f : 0.65f;
+        const bool numbered = chordPlayed.numeral.isNotEmpty();
+        auto r = badge.reduced (6, 8);
+        g.setColour (theme->bar.withAlpha (strength));
+        g.setFont (FontOptions (numbered ? 44.0f : 36.0f, Font::bold));
+        g.drawText (numbered ? chordPlayed.numeral : chordPlayed.name, r.removeFromTop (numbered ? 46.0f : 60.0f), Justification::centred, false);
+        g.setColour (theme->text.withAlpha (strength));
+        g.setFont (FontOptions (18.0f, Font::bold));
+        if (numbered) g.drawText (chordPlayed.name, r.removeFromTop (22), Justification::centred, false);
+        g.setFont (FontOptions (13.0f));
+        g.drawText (chordPlayed.detail, r, Justification::centred, false);
+    }
+
+    // Is what you hold one of the exercise's chords? Any octave will do; the lowest note tells its positions apart.
+    void findChordPlayed()
+    {
+        chordHeld = false;
+        if (engine.song.chordNames.empty() || held.size() < 3) return;
+        std::set<int> pressed;
+        for (auto& [p, h] : held) pressed.insert (p % 12);
+        const int lowest = held.begin()->first % 12;
+        for (auto& c : engine.song.chordNames)
+        {
+            std::set<int> written;
+            int bass = 128;
+            for (auto& n : engine.song.notes)
+                if (std::abs (n.start - c.start) < 0.02) { written.insert (n.pitch % 12); bass = jmin (bass, n.pitch); }
+            if (written != pressed || (chordHeld && bass % 12 != lowest)) continue;
+            const bool exact = bass % 12 == lowest;
+            chordPlayed = c;
+            chordHeld = true;
+            if (exact) break;
+        }
+        if (chordHeld) chordPlayedAt = clock();
+    }
+
     bool mine (const Note& n) const { return (hands & (1 << n.hand)) != 0; }
 
     // Wait for me: move on only when the whole chord is held, freshly pressed, with no wrong key down.
@@ -734,6 +789,7 @@ private:
             countKey (pitch, beat);
         }
         if (! down) fresh.erase (pitch);
+        findChordPlayed();
         if (drill.active && drill.waitingToStart && card == nullptr && panel == nullptr)
         {
             if (down && ! drill.firstChord.empty())
@@ -856,6 +912,7 @@ private:
     // jumping to a place starts a new playthrough there; stepping by a note does not
     void goTo (double beat)
     {
+        if (held.empty()) chordPlayed = {};
         pickGaps();
         moveTo (beat);
         if (engine.playing || waiting) beginRun();
@@ -2241,6 +2298,8 @@ private:
         stopHearBack();
         lastTake.reset();
         pendingTake.clear();
+        chordPlayed = {};
+        chordHeld = false;
         if (drill.active) stopDrill (false, false);
         closeProgress();
         closeCard();
@@ -2668,6 +2727,10 @@ private:
     std::deque<double> recentNotes;     // when the song's notes of the last second started
     std::map<int, Held> held;           // by pitch
     std::set<int> fresh;                // wanted notes pressed for this step
+    ChordName chordPlayed {};           // the chord you pressed last, in chord exercises; no name if none
+    bool chordHeld = false;             // and whether you are still holding it
+    double chordPlayedAt = 0;
+    Rectangle<float> badge;             // where it is shown
     std::set<size_t> longNotes;         // Wait for me: notes you played that must stay down, by index in the song
     int hands = 3, wrong = 0;
     bool waiting = false, muteMine = false;
@@ -2683,6 +2746,7 @@ public:
     {
         window = std::make_unique<Window> (getApplicationName());
         window->getContentComponent()->grabKeyboardFocus();
+        static_cast<MainComponent*> (window->getContentComponent())->waitAtStart();
         if (! commandLine.startsWith ("--")) static_cast<MainComponent*> (window->getContentComponent())->reopenPiano();
         if (commandLine.startsWith ("--test")) static_cast<MainComponent*> (window->getContentComponent())->tryPiano();
         if (commandLine.startsWith ("--check "))

@@ -10,7 +10,7 @@
 
 struct Tempo { double start, bpm; };
 struct Section { double start; juce::String name; };
-struct ChordName { double start; juce::String name; };
+struct ChordName { double start; juce::String name, numeral, detail; };      // numeral: its number in the key, such as IV, or empty
 
 // Guess hands for a one-track file: a beam search that follows where each hand has been.
 inline void autoSplit (std::vector<Note>& notes)

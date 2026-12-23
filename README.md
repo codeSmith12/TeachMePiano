@@ -26,7 +26,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   are divided every 8 bars, or more for long songs.
 - Loop section / Loop 2 bars: repeat the current section, or two bars from where you are.
   Works with Play, Wait for me and the arrow keys. Click again to stop looping.
-- Wait for me: holds until you press the right keys. Keep long notes down: if you let one go too soon, press it again to go on.
+- Wait for me: holds until you press the right keys. It is on when the app starts; Play turns it off. Keep long notes down: if you let one go too soon, press it again to go on.
 - Memory test: hides everything while you play the chosen hand from memory, then grades the notes
   and lists bars to practice. Timing is not graded. Tests the loop if one is on, otherwise the whole
   song. Space finishes, Escape leaves.
@@ -66,7 +66,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   the tests, and see your progress.
 - Scales: all 12 major, natural minor and harmonic minor scales, one or two octaves, with the usual textbook fingers.
 - Chords: every major and minor chord with its inversions, and the progressions I-IV-V-I (i-iv-V-i in minor) and I-V-vi-IV in
-  each key, with the usual fingers and the name of each chord beside it.
+  each key, with the usual fingers and the name and number (I, IV, V, vi) of each chord beside it. A badge at the right shows
+  the number of the chord you press.
 - Learning scales and chords by heart: the notes disappear in five levels, from all shown to nothing shown. Two clean runs in a row
   (95% or better, no hints) take you up a level and a rough one takes you down. The gaps differ each time. Press H for a
   hint. Use the Level button to pick a level yourself or stop it changing. Each hand has its own level.

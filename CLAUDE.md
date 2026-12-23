@@ -46,7 +46,7 @@ partway through is not supported: the last one is used for the whole song.
 
 Scales (Source/Scales.h): made as songs, progress kept under "scale:" names. Fingers are the usual textbook ones, set as printed.
 Chords (Source/Chords.h) work the same way under "chord:" names: inversions and progressions, both hands an octave apart, chord names beside
-the notes (Song::chordNames, hidden with them). Fingers checked against two teachers' pages. Both are opened with the Exercises button.
+the notes (Song::chordNames, hidden with them). The badge (drawChordBadge) shows the number of the chord pressed last, never the next one. Fingers checked against two teachers' pages. Both are opened with the Exercises button.
 Melodic minor is left out: its fingers differ going up and coming down.
 
 Built-in pianos (Source/Pianos.h): Bright grand, Dark grand and Soft felt are one set of recordings (Salamander Grand Piano V3, CC BY 3.0:
@@ -89,6 +89,7 @@ playing, choosing which track is which hand (not wanted in the app), and hiding 
 plugin target.
 
 ## Behaviour the owner asked for
+- Wait for me is on when the app starts (waitAtStart, called by the app and not by the tests' window).
 - Wait for me advances only when all notes are held together, freshly pressed, with no
   wrong key held.
   Long notes must stay down: if one is let go too soon, the song waits until it is pressed again, which does not count as
