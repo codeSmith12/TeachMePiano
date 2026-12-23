@@ -66,6 +66,15 @@ plugin (VST3/AU) version.
 
 ## Licensing
 
-JUCE is offered under AGPLv3 or the JUCE licence. Choose one and check its terms
-before sharing builds: https://juce.com
-Windows builds include ASIO, which has its own Steinberg license terms.
+Falling Notes is free software under the GNU Affero General Public License, version 3.
+See [LICENSE](LICENSE). If you share a changed version, or let people use one over a network,
+you must offer them its source under the same license.
+
+It is built with these, which have their own terms:
+
+- [JUCE](https://juce.com), used under AGPLv3. JUCE includes other third-party code, listed in
+  its JUCE.spdx.json file.
+- Steinberg's ASIO SDK (Windows builds), used under GPLv3.
+- Steinberg's VST3 SDK, under the MIT license.
+
+ASIO and VST are trademarks of Steinberg Media Technologies GmbH.

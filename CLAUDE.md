@@ -2,7 +2,7 @@
 
 ## Goal
 A piano learning app: standalone desktop app (JUCE, C++), with a built-in song library
-from beginner to expert. Intended to help people learn; no plan to sell was stated as final.
+from beginner to expert. Intended to help people learn; open source under AGPLv3 (see LICENSE).
 
 ## Decisions so far
 - Library: users bring their own MIDI, plus public domain pieces (own or properly licensed
