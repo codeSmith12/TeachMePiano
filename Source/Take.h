@@ -167,7 +167,11 @@ struct Take
             }
             if (best < 0)
             {
-                tn.status = TakeNote::wrong;
+                // Wait for me: pressing a note again while it still sounds is not wrong, as in the score
+                bool again = false;
+                for (auto& w : want)
+                    again = again || (fromWait && w.pitch == tn.pitch && w.start <= tn.startBeat + 0.02 && w.start + w.length > tn.startBeat + 0.02);
+                tn.status = again ? TakeNote::onTime : TakeNote::wrong;
                 continue;
             }
             used[(size_t) best] = true;

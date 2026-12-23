@@ -60,6 +60,8 @@ public:
         audio.setBounds (getLocalBounds().withTrimmedTop (46));
     }
 
+    void paint (juce::Graphics& g) override { g.fillAll (findColour (juce::ResizableWindow::backgroundColourId)); }
+
 private:
     juce::Label label { {}, "Keys on your piano:" };
     juce::ComboBox size;

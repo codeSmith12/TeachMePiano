@@ -50,6 +50,8 @@ public:
         list.setBounds (area);
     }
 
+    void paint (juce::Graphics& g) override { g.fillAll (findColour (juce::ResizableWindow::backgroundColourId)); }
+
 private:
     int getNumRows() override { return (int) shown.size(); }
 
@@ -59,9 +61,9 @@ private:
         const auto& item = shown[(size_t) row];
         if (selected) g.fillAll (findColour (juce::TextButton::buttonOnColourId));
         g.setFont (juce::FontOptions (15.0f));
-        g.setColour (juce::Colours::white);
+        g.setColour (selected ? juce::Colours::white : findColour (juce::ListBox::textColourId));
         g.drawText (item.name, 8, 0, w - 160, h, juce::Justification::centredLeft);
-        g.setColour (juce::Colours::white.withAlpha (0.6f));
+        g.setColour (findColour (juce::ListBox::textColourId).withAlpha (0.6f));
         g.drawText (item.note, w - 150, 0, 142, h, juce::Justification::centredRight);
     }
 

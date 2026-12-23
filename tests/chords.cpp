@@ -1,0 +1,94 @@
+#define NOGDI
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef small
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <set>
+#include <map>
+#include <cstdio>
+#define private public
+#undef START_JUCE_APPLICATION
+#define START_JUCE_APPLICATION(x)
+#include "Main.cpp"
+#undef private
+struct Probe : MainComponent { int frames = 0; double spent = 0, worst = 0;
+  void paint (Graphics& g) override { auto t = Time::getMillisecondCounterHiRes(); MainComponent::paint (g); t = Time::getMillisecondCounterHiRes() - t; ++frames; spent += t; worst = jmax (worst, t); } };
+int main()
+{
+    ScopedJuceInitialiser_GUI gui;
+    const File out (File::getSpecialLocation (File::tempDirectory).getChildFile ("FallingNotesTestOut")); out.createDirectory();
+    Probe m; m.devices.removeMidiInputDeviceCallback ({}, &m.engine); m.engine.volume = 0;
+    m.addToDesktop (ComponentPeer::windowIsTemporary); m.setTopLeftPosition (40, 40); m.setVisible (true);
+    auto loop = [] (int ms) { const auto end = GetTickCount64() + ms; MSG g; while (GetTickCount64() < end) { while (GetTickCount64() < end && PeekMessageW (&g, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage (&g); DispatchMessageW (&g); } MsgWaitForMultipleObjects (0, nullptr, FALSE, 1, QS_ALLINPUT); } };
+    auto save = [&] (const Image& i, const String& n) { File f = out.getChildFile (n); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (i, o); };
+    auto shot = [&] (const String& n) { save (m.createComponentSnapshot (m.getLocalBounds()), n); };
+    int bad = 0; auto ok = [&] (const char* n, bool b) { bad += ! b; std::printf ("%s  %s\n", b ? "PASS" : "FAIL", n); std::fflush (stdout); };
+    const File folder = m.settingsFile.getFile().getSiblingFile ("progress"); if (! folder.getFullPathName().contains ("Falling Notes Test")) return 9;
+    folder.deleteRecursively(); for (auto* k : { "showChords", "scaleOctaves", "autoLevel" }) m.settingsFile.removeValue (k); m.settingsFile.setValue ("startMode", "now");
+
+    // written out by hand, not worked out by the code
+    auto text = [] (const String& name)
+    {
+        String r;
+        for (auto& c : ChordExercise::all()) if (c.name() == name) for (auto& t : c.triads())
+        {
+            r << (r.isEmpty() ? "" : " | ") << t.name() << " =";
+            for (int p : t.notes) r << " " << MidiMessage::getMidiNoteName (p, true, true, 4);
+        }
+        return r;
+    };
+    auto want = [&] (const char* name, const char* notes) { const auto got = text (name); ok (name, got == notes); if (got != notes) std::printf ("      %s\n", got.toRawUTF8()); };
+    want ("C major chord, inversions", "C = C4 E4 G4 | C/E = E4 G4 C5 | C/G = G4 C5 E5 | C = C5 E5 G5 | C/G = G4 C5 E5 | C/E = E4 G4 C5 | C = C4 E4 G4");
+    want ("A minor chord, inversions", "Am = A3 C4 E4 | Am/C = C4 E4 A4 | Am/E = E4 A4 C5 | Am = A4 C5 E5 | Am/E = E4 A4 C5 | Am/C = C4 E4 A4 | Am = A3 C4 E4");
+    want ("C major chords, I-IV-V-I", "C = C4 E4 G4 | F/C = C4 F4 A4 | G/B = B3 D4 G4 | C = C4 E4 G4");
+    want ("A minor chords, i-iv-V-i", "Am = A3 C4 E4 | Dm/A = A3 D4 F4 | E/G# = G#3 B3 E4 | Am = A3 C4 E4");
+    want ("G major chords, I-V-vi-IV", "G = G3 B3 D4 | D/F# = F#3 A3 D4 | Em = E3 G3 B3 | C/E = E3 G3 C4 | G = G3 B3 D4");
+    want ("Eb major chords, I-IV-V-I", "Eb = D#4 G4 A#4 | Ab/Eb = D#4 G#4 C5 | Bb/D = D4 F4 A#4 | Eb = D#4 G4 A#4");
+    want ("Gb major chords, I-IV-V-I", "Gb = F#4 A#4 C#5 | Cb/Gb = F#4 B4 D#5 | Db/F = F4 G#4 C#5 | Gb = F#4 A#4 C#5");
+    want ("G# minor chords, i-iv-V-i", "G#m = G#3 B3 D#4 | C#m/G# = G#3 C#4 E4 | D#/F## = G3 A#3 D#4 | G#m = G#3 B3 D#4");
+
+    std::set<String> names; bool range = true, kept = true, fits = true, inKey = true, hugs = true, spelled = true;
+    for (auto& c : ChordExercise::all())
+    {
+        names.insert (c.name());
+        const auto s = c.song(); const auto ts = c.triads();
+        fits &= s.length == (c.kind == ChordExercise::pop ? 20 : 16) && s.notes.size() == ts.size() * 6 && s.chordNames.size() == ts.size() && ! s.guessedHands;
+        std::set<int> scale; for (int d : { 0, 2, 4, 5, 7, 9, 11 }) scale.insert ((((d + 7 * (c.fifths - (c.minor ? 3 : 0))) % 12) + 12) % 12);
+        for (auto& n : s.notes) { range &= n.pitch >= 36 && n.pitch <= 96; kept &= n.finger == n.printed && n.finger > 0; }
+        for (size_t i = 0; i < ts.size(); ++i)
+        {
+            spelled &= ((ts[i].fifths * 7 - ts[i].root) % 12) == 0;
+            for (int p : ts[i].notes) inKey &= scale.count (p % 12) > 0 || (c.minor && (p - c.pitch + 24) % 12 == 11);     // the raised 7th
+            if (i > 0 && c.kind != ChordExercise::inversions) for (int k = 0; k < 3; ++k) hugs &= std::abs (ts[i].notes[k] - ts[i - 1].notes[k]) <= 4;
+        }
+    }
+    ok ("60 exercises, all with different names", names.size() == 60 && ChordExercise::all().size() == 60);
+    ok ("right length, every chord has a name", fits); ok ("fits 61 keys", range); ok ("the app shows the given fingers", kept);
+    ok ("only notes of the key", inKey); ok ("names match the notes", spelled); ok ("progressions hardly move the hand", hugs);
+
+    // in the window
+    m.setTheme ("Aurora"); m.showScales(); loop (100); ok ("opens with scales", m.pickScales->getToggleState() && m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 36);
+    m.pickChords->onClick(); loop (100); ok ("switches to chords", m.pickChords->getToggleState() && ! m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 60);
+    save (m.scaleList->list.createComponentSnapshot (m.scaleList->list.getLocalBounds()), "ch_list.png");
+    ok ("toolbar still has two rows", m.scales.getY() == m.speed.getY());
+    m.scaleList->list.onChoose ("C major chord, inversions"); loop (150); ok ("opens", m.engine.song.name == "C major chord, inversions" && ! m.scaleList->isVisible() && m.canFade()); shot ("ch_inv.png");
+    m.scaleList->list.onChoose ("Ab major chords, I-V-vi-IV"); loop (150); shot ("ch_pop.png");
+
+    // a whole run in Wait for me
+    m.loadChords ("C major chords, I-IV-V-I"); m.hands = 3; m.setWaiting (true);
+    for (int i = 0; i < 20 && m.card == nullptr; ++i) { std::set<int> p; for (auto n : m.chord()) p.insert (m.engine.song.notes[n].pitch); for (int k : p) m.key (k, true, 0); for (int k : p) m.key (k, false, 0); }
+    loop (100); ok ("played through and marked", m.card != nullptr && m.progress.runs.size() == 1 && m.progress.runs[0].percent() == 100 && m.progress.id == "chord:C major chords, I-IV-V-I"); shot ("ch_card.png"); m.closeCard();
+    m.setWaiting (false);
+
+    // from memory: two different progressions must look the same when everything is hidden
+    std::vector<Image> im;
+    for (auto* n : { "C major chords, I-IV-V-I", "Eb major chords, I-IV-V-I" })
+    {
+        m.loadChords (n); m.setLevel (5);
+        for (double at : { 0.0, 5.0 }) { m.engine.seek (at); loop (300); m.fireworks.clear(); m.sparks.clear(); m.smoke.clear(); im.push_back (m.createComponentSnapshot (m.getLocalBounds().withTrimmedTop (m.stripBottom))); }
+    }
+    bool same = true; for (int i = 0; i < 2; ++i) for (int y = 0; y < im[0].getHeight(); ++y) for (int x = 0; x < im[0].getWidth(); ++x) same &= im[(size_t) i].getPixelAt (x, y) == im[(size_t) i + 2].getPixelAt (x, y);
+    ok ("level 5 gives nothing away, not even the name", same);
+    folder.deleteRecursively(); std::printf ("%d failed\n", bad); std::fflush (stdout); TerminateProcess (GetCurrentProcess(), (UINT) bad);
+}

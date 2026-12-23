@@ -211,6 +211,7 @@ public:
     {
         if (id.startsWith ("built-in:")) return id.fromFirstOccurrenceOf (":", false, false);
         if (id.startsWith ("scale:")) return id.fromFirstOccurrenceOf (":", false, false) + " (scale)";
+        if (id.startsWith ("chord:")) return id.fromFirstOccurrenceOf (":", false, false);
         return id;
     }
 

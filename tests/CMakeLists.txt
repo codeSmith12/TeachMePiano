@@ -42,6 +42,7 @@ endif()
 
 set(FALLING_NOTES_LOGIC_TESTS
   fin
+  glow
   lib
   lim
   mem
@@ -55,6 +56,7 @@ set(FALLING_NOTES_LOGIC_TESTS
   vel)
 
 set(FALLING_NOTES_GUI_TESTS
+  chords
   classic
   drill
   fade
@@ -69,7 +71,8 @@ set(FALLING_NOTES_GUI_TESTS
   scale
   size
   stats
-  take)
+  take
+  wait)
 
 set(ALL_TEST_TARGETS)
 foreach(name IN LISTS FALLING_NOTES_LOGIC_TESTS FALLING_NOTES_GUI_TESTS)

@@ -5,6 +5,7 @@
 #include "Plugins.h"
 #include "BuiltInSongs.h"
 #include "Scales.h"
+#include "Chords.h"
 #include "SongTest.h"
 #include "ProgressView.h"
 #include "Drill.h"
@@ -205,11 +206,11 @@ public:
             x += gap;
         };
 
-        group ("Song", { { &open, 55 }, { &library, 65 }, { &scales, 60 } });
+        group ("Song", { { &open, 52 }, { &library, 65 }, { &scales, 75 } });
         group ("Playback", { { &play, 60 }, { &restart, 70 } });
         group ("Hand to practice", { { &left, 50 }, { &right, 55 }, { &both, 50 } });
-        group ("Practice", { { &wait, 95 }, { &mute, 100 } });
-        group ("Piano sound", { { &piano, 90 }, { &pianoWindow, 90 } });
+        group ("Practice", { { &wait, 92 }, { &mute, 97 } });
+        group ("Piano sound", { { &piano, 86 }, { &pianoWindow, 88 } });
         group ("Setup", { { &settings, 75 }, { &themes, 65 } });
         speedCaption = captions.size();
         group ("Speed", { { &speed, jmax (140, getWidth() - 4 - x) } });
@@ -290,7 +291,12 @@ public:
                         + loopText() + sizeText() + levelText(),
                     info, Justification::centredLeft);
         if (waiting)
-            g.drawText ("Wrong keys: " + String (wrong), info, Justification::centredRight);
+        {
+            String again;
+            for (int p : letGo()) again << (again.isEmpty() ? "Press " : " and ") << MidiMessage::getMidiNoteName (p, true, true, 4);
+            if (again.isNotEmpty()) again << " again     ";
+            g.drawText (again + "Wrong keys: " + String (wrong), info, Justification::centredRight);
+        }
 
         area.setTop ((float) stripBottom);
         // The size of the keys and notes does not depend on whether the hands are shown, or on the song.
@@ -411,6 +417,18 @@ public:
             if (! pastEnd && n.start <= now + 0.001) lit[n.pitch] = theme->hand[n.hand][0].interpolatedWith (theme->hand[n.hand][1], 0.4f).darker (isBlackKey (n.pitch) ? 0.3f : 0.0f);
         }
 
+        // the name of each chord, to the right of its lowest edge. A hidden chord's name is hidden too
+        g.setFont (FontOptions (17.0f, Font::bold));
+        for (auto& c : song.chordNames)
+        {
+            float right = 0, bottom = 0;
+            for (auto& [r, i] : falling)
+                if (std::abs (song.notes[i].start - c.start) < 0.02 && r.getRight() > right) { right = r.getRight(); bottom = r.getBottom(); }
+            if (right == 0) continue;
+            g.setColour (theme->text);
+            g.drawText (c.name, Rectangle<float> (right + 10, bottom - 22, 90, 20), Justification::centredLeft, false);
+        }
+
         if (hasBoundary && boundaryEnd >= now && boundaryEnd <= now + ahead)
         {
             const float y = yFor (boundaryEnd);
@@ -453,6 +471,16 @@ public:
                     g.setColour (Colour (0xff50505a));
                     g.drawText ("C" + String (p / 12 - 1), key[p].withTrimmedTop (key[p].getHeight() - 18), Justification::centred);
                 }
+            }
+        // a long note you let go of too soon: its key gets a frame until you press it again
+        for (int p : letGo())
+            if (! key[p].isEmpty())
+            {
+                const auto r = key[p].reduced (2.5f);
+                g.setColour (Colours::black);
+                g.drawRoundedRectangle (r, 3, 5.0f);
+                g.setColour (Colours::white);
+                g.drawRoundedRectangle (r, 3, 2.5f);
             }
         // the octave lines carry on between the keys, B to the left and C to the right
         g.setColour (theme->accent);
@@ -699,8 +727,9 @@ private:
         {
             bool good = false;
             for (auto i : chord()) good = good || engine.song.notes[i].pitch == pitch;
-            held[pitch] = { good, handFor (pitch) };
-            if (waiting && ! good && card == nullptr) countWrong (pitch);
+            const bool again = ! good && stillSounding (pitch);        // let go too soon and pressed again
+            held[pitch] = { good || again, handFor (pitch) };
+            if (waiting && ! good && ! again && card == nullptr) countWrong (pitch);
             if (good) fresh.insert (pitch);
             countKey (pitch, beat);
         }
@@ -738,7 +767,57 @@ private:
         if (wanted.empty()) return;
         for (auto i : wanted) if (fresh.count (engine.song.notes[i].pitch) == 0) return;
         for (auto& [p, h] : held) if (! h.good) return;
-        if (! countChord (wanted)) stepNote (1);
+        if (! letGo().empty()) return;
+        auto keep = longNotes;
+        keep.insert (wanted.begin(), wanted.end());
+        const double before = engine.position;
+        if (countChord (wanted)) return;
+        stepNote (1);                                       // forgets the long notes, as any other jump does
+        if (engine.position > before) longNotes = notesToHold (keep);
+    }
+
+    // Of the notes you have played, those that must still be down at the current position. Left out are notes that are
+    // about to end, are played again now, or that the hand cannot reach along with what it plays now.
+    std::set<size_t> notesToHold (const std::set<size_t>& played) const
+    {
+        const auto& notes = engine.song.notes;
+        std::set<int> now, keys[2];
+        for (auto i : chord()) { now.insert (notes[i].pitch); keys[notes[i].hand].insert (notes[i].pitch); }
+        std::set<size_t> out;
+        for (auto it = played.rbegin(); it != played.rend(); ++it)      // the latest first
+        {
+            const auto& n = notes[*it];
+            if (! mine (n) || n.start + n.length <= engine.position + 0.2 || now.count (n.pitch) > 0) continue;
+            auto together = keys[n.hand];
+            together.insert (n.pitch);
+            const bool between = ! keys[n.hand].empty() && n.pitch > *keys[n.hand].begin() && n.pitch < *keys[n.hand].rbegin();
+            if (together.size() > 5 || (! between && *together.rbegin() - *together.begin() > 12)) continue;
+            keys[n.hand] = together;
+            out.insert (*it);
+        }
+        return out;
+    }
+
+    // Wait for me: long notes you let go of too soon, by pitch. Press them again to go on.
+    std::set<int> letGo() const
+    {
+        std::set<int> out;
+        if (waiting)
+            for (auto i : longNotes)
+                if (i < engine.song.notes.size() && held.count (engine.song.notes[i].pitch) == 0) out.insert (engine.song.notes[i].pitch);
+        return out;
+    }
+
+    // one of your notes started earlier and has not ended yet
+    bool stillSounding (int pitch) const
+    {
+        const double now = engine.position;
+        for (auto& n : engine.song.notes)
+        {
+            if (n.start >= now - 0.02) break;
+            if (mine (n) && n.pitch == pitch && n.start + n.length > now + 0.02) return true;
+        }
+        return false;
     }
 
     // your notes that start at the current position
@@ -787,6 +866,7 @@ private:
         stopCountdown();
         closeCard();
         fresh.clear();
+        longNotes.clear();
         engine.seek (beat);
         if (waiting && chord().empty())
             for (auto& n : engine.song.notes)
@@ -1318,7 +1398,7 @@ private:
         auto headline = p.whole ? record (p) : "You started at bar " + String (barAt (run.from)) + ", so this is not saved in your progress.";
 
         ResultCard::Content c;
-        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? (canFade() ? "Scale complete!" : "Song complete!") : "You reached the end!";
+        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? (isChords() ? "Chords complete!" : canFade() ? "Scale complete!" : "Song complete!") : "You reached the end!";
         c.subtitle = engine.song.name + "  -  " + p.kindName() + ", " + p.handsName() + (p.hasTiming() ? ", " + p.speedText() + " speed" : String());
         c.big = String (p.percent()) + "% accuracy";
         if (canFade() && p.whole)
@@ -1374,9 +1454,11 @@ private:
     }
 
     //==============================================================================
-    // Learning a scale by heart. The notes to hide are picked anew for each playthrough, so that you learn
-    // the scale and not the gaps. Only what is drawn changes: what you have to play stays the same.
-    bool canFade() const { return progress.id.startsWith ("scale:"); }
+    bool isChords() const { return progress.id.startsWith ("chord:"); }
+
+    // Learning a scale or chords by heart. The notes to hide are picked anew for each playthrough, so that you learn
+    // what is written and not the gaps. Only what is drawn changes: what you have to play stays the same.
+    bool canFade() const { return progress.id.startsWith ("scale:") || isChords(); }
     int level() const    { return canFade() ? progress.fading[hands].level : 1; }
     bool isHidden (const Note& n) const { return hidden.count (n.start) > 0 && hinted.count (n.start) == 0; }
 
@@ -1445,7 +1527,7 @@ private:
             return { true, (change == Fading::up ? "Level up! Level " : "Back to level ") + String (f.level) + ": " + Fading::describe (f.level) + "." };
         }
         if (f.clean == 0) return { false, {} };
-        if (f.level == Fading::levels) return { false, f.clean > 1 ? "You know this scale by heart!" : "All from memory! Do it once more to be sure." };
+        if (f.level == Fading::levels) return { false, f.clean > 1 ? String ("You know ") + (isChords() ? "these chords" : "this scale") + " by heart!" : String ("All from memory! Do it once more to be sure.") };
         return { false, "Clean! One more like this takes you to level " + String (f.level + 1) + "." };
     }
 
@@ -2216,25 +2298,36 @@ private:
     {
         if (scaleList == nullptr)
         {
-            auto list = std::make_unique<PickList> ("Type to filter, for example: major", "scale", "Open");
-            list->onChoose = [this] (const String& name) { loadScale (name); };
+            auto list = std::make_unique<PickList> ("Type to filter, for example: C major", "exercise", "Open");
+            list->onChoose = [this] (const String& name) { if (showingChords()) loadChords (name); else loadScale (name); };
+            for (bool chords : { false, true })
+                (chords ? pickChords : pickScales) = &list->addButton (chords ? "Chords" : "Scales", [this, chords]
+                {
+                    settingsFile.setValue ("showChords", chords);
+                    listScales();
+                });
             scaleOctaves = &list->addButton ({}, [this]
             {
                 settingsFile.setValue ("scaleOctaves", octaves() == 1 ? 2 : 1);
                 listScales();
             });
-            scaleList = std::make_unique<PickWindow> ("Scales", std::move (list));
+            scaleList = std::make_unique<PickWindow> ("Exercises", std::move (list));
         }
         listScales();
         scaleList->open();
     }
 
+    bool showingChords() const { return settingsFile.getBoolValue ("showChords", false); }
     int octaves() const { return jlimit (1, 2, settingsFile.getIntValue ("scaleOctaves", 1)); }
 
     void listScales()
     {
         std::vector<PickItem> items;
-        for (auto& s : Scale::all()) items.push_back ({ s.name(), s.name() + (octaves() == 1 ? ", 1 octave" : ", 2 octaves"), s.signature() });
+        if (showingChords()) for (auto& c : ChordExercise::all()) items.push_back ({ c.name(), c.name(), c.signature });
+        else for (auto& s : Scale::all()) items.push_back ({ s.name(), s.name() + (octaves() == 1 ? ", 1 octave" : ", 2 octaves"), s.signature() });
+        pickScales->setToggleState (! showingChords(), dontSendNotification);
+        pickChords->setToggleState (showingChords(), dontSendNotification);
+        scaleOctaves->setVisible (! showingChords());
         scaleList->list.setItems (std::move (items));
         scaleOctaves->setButtonText (octaves() == 1 ? "Use 2 octaves" : "Use 1 octave");
     }
@@ -2248,6 +2341,18 @@ private:
             const String id = "scale:" + next.name;
             useSong (std::move (next), id);
         }
+        closeExercises();
+    }
+
+    void loadChords (const String& name)
+    {
+        for (auto& c : ChordExercise::all())
+            if (c.name() == name) useSong (c.song(), "chord:" + name);
+        closeExercises();
+    }
+
+    void closeExercises()
+    {
         if (scaleList != nullptr) scaleList->setVisible (false);
         getTopLevelComponent()->toFront (true);
         grabKeyboardFocus();
@@ -2458,6 +2563,7 @@ private:
             if (safe != nullptr) safe->settingsFile.setValue ("keys", keys);
         }));
         o.dialogTitle = "Settings";
+        o.dialogBackgroundColour = theme->window();
         o.launchAsync();
     }
 
@@ -2500,15 +2606,15 @@ private:
     int ticksToLoad = 0;
     std::function<void()> startLoading;
     std::unique_ptr<PickWindow> pianoList, songList, scaleList;
-    TextButton* scaleOctaves = nullptr;         // in scaleList
-    TextButton open { "Open" }, library { "Library" }, scales { "Scales" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
+    TextButton *scaleOctaves = nullptr, *pickScales = nullptr, *pickChords = nullptr;         // in scaleList
+    TextButton open { "Open" }, library { "Library" }, scales { "Exercises" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
                fingers { "Finger numbers" }, showHands { "Show hands" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     TextButton session { "Timer" }, progressButton { "My progress" }, metronome { "Metronome" };
-    TextButton levelButton { "Level 1 of 5" }, hintButton { "Hint (H)" };    // only shown for scales
+    TextButton levelButton { "Level 1 of 5" }, hintButton { "Hint (H)" };    // only shown for exercises
     TextButton drillSkip { "Skip" }, drillStop { "Stop" };                     // only shown while drilling trouble spots
     TextButton startNow { "Start now" };                                       // shown while waiting for first keys to start Play
     TextButton replayToggle { "Only me" }, replayClose { "Done" };             // shown while hearing a take back
@@ -2562,6 +2668,7 @@ private:
     std::deque<double> recentNotes;     // when the song's notes of the last second started
     std::map<int, Held> held;           // by pitch
     std::set<int> fresh;                // wanted notes pressed for this step
+    std::set<size_t> longNotes;         // Wait for me: notes you played that must stay down, by index in the song
     int hands = 3, wrong = 0;
     bool waiting = false, muteMine = false;
 };

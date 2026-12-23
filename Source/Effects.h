@@ -21,11 +21,13 @@ public:
         const auto snap = [pixel] (float v) { return std::round (v / pixel) * pixel; };
         const float left = snap (note.getX() - spread), right = snap (note.getRight() + spread);
         const float top = snap (note.getY() - spread), bottom = snap (note.getBottom() + spread);
-        const float end = snap (juce::jmin ((float) cell, (bottom - top) / 2));
+        // a short note has no middle: its top and bottom meet at one place, as overlapping would show as a bright line
+        const bool isShort = bottom - top <= 2.0f * cell;
+        const float topEnd = snap (isShort ? (top + bottom) / 2 : top + cell), bottomStart = isShort ? topEnd : snap (bottom - cell);
         g.setOpacity (1.0f);
-        fit (g, p.top, left, top, right, top + end);
-        fit (g, p.middle, left, top + end, right, bottom - end);
-        fit (g, p.bottom, left, bottom - end, right, bottom);
+        fit (g, p.top, left, top, right, topEnd);
+        fit (g, p.middle, left, topEnd, right, bottomStart);
+        fit (g, p.bottom, left, bottomStart, right, bottom);
     }
 
     // draw this after the note

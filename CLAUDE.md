@@ -36,7 +36,7 @@ Finger numbers and hands overlay, each with a switch. The device still has its o
 Velocity range slider for the player's own keys (softest and hardest, spread evenly between).
 The song's sustain pedal (controller 64) lengthens the song's own notes (Note::ring), so that it does not
 affect the player's keys. It is shown at the right, and is never required.
-Five colour themes (Source/Theme.h), glow, sparks and smoke (Source/Effects.h), each effect with a switch.
+Five colour themes (Source/Theme.h, which also colours the settings and list windows), glow, sparks and smoke (Source/Effects.h), each effect with a switch.
 Drawing measured at 60 frames a second with 1,480 sparks on the owner's PC.
 
 41 built-in songs. The 30 medium, hard and expert ones are public domain Mutopia Project files, adapted by
@@ -45,6 +45,8 @@ Songs can change tempo (Song::bpmAt) and have bars that are not whole beats (3/8
 partway through is not supported: the last one is used for the whole song.
 
 Scales (Source/Scales.h): made as songs, progress kept under "scale:" names. Fingers are the usual textbook ones, set as printed.
+Chords (Source/Chords.h) work the same way under "chord:" names: inversions and progressions, both hands an octave apart, chord names beside
+the notes (Song::chordNames, hidden with them). Fingers checked against two teachers' pages. Both are opened with the Exercises button.
 Melodic minor is left out: its fingers differ going up and coming down.
 
 Built-in pianos (Source/Pianos.h): Bright grand, Dark grand and Soft felt are one set of recordings (Salamander Grand Piano V3, CC BY 3.0:
@@ -52,7 +54,7 @@ keep the credit in Piano/CREDITS.md, README and the piano panel) with different 
 of memory while used, freed when a plugin loads. Always measure at full velocity too: the owner plays loud (62 to 127) and heard crackling
 when only 0.7 was measured. Source/Limiter.h is last in the chain, after the volume, for plugins too. Voiced by measuring only: adjust PianoStyle::all() to the owner's ears.
 
-Learning by heart (Source/Fading.h): scales only, as a first try before songs. Notes fade in five levels, changed automatically with
+Learning by heart (Source/Fading.h): scales and chords only, as a first try before songs. Notes fade in five levels, changed automatically with
 a manual override. Hints only when asked for, never by themselves (owner's choice). A hidden note must not be given away by
 the other hand, a lit key, sparks or the hands overlay. Ideas for later: hide often missed notes more, a daily mix, speed steps.
 
@@ -89,6 +91,8 @@ plugin target.
 ## Behaviour the owner asked for
 - Wait for me advances only when all notes are held together, freshly pressed, with no
   wrong key held.
+  Long notes must stay down: if one is let go too soon, the song waits until it is pressed again, which does not count as
+  a wrong key. Notes the hand cannot reach along with what it plays next (over an octave) may be let go (notesToHold).
 - Left/right arrows move one note or chord, not a bar or section.
 - Picking a section then Play starts from that section. (App: if a section is looping, the loop
   moves to the one picked. The device turns looping off.)

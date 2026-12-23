@@ -10,6 +10,7 @@
 
 struct Tempo { double start, bpm; };
 struct Section { double start; juce::String name; };
+struct ChordName { double start; juce::String name; };
 
 // Guess hands for a one-track file: a beam search that follows where each hand has been.
 inline void autoSplit (std::vector<Note>& notes)
@@ -84,6 +85,7 @@ struct Song
     std::vector<Note> notes;
     std::vector<Section> sections;
     std::vector<Chord> chords[2];                // for each hand, set by updateFingering
+    std::vector<ChordName> chordNames;          // shown beside the notes, for chord exercises
     std::vector<Tempo> tempos;                  // changes after the start, in order; bpm is the first
     std::vector<Pedal> pedals;                  // when the sustain pedal is held, in order, not overlapping
     juce::String name;

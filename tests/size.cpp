@@ -35,4 +35,15 @@ int main()
  for (auto& s : PianoSize::all()) { m.settingsFile.setValue ("keys", s.keys); openIt ("Mary Had a Little Lamb"); int lo = s.lowest, hi = s.highest(); const bool more = PianoSize::fit (m.engine.song.notes, lo, hi); std::printf ("%d keys: shows %d to %d%s\n", s.keys, range().first, range().second, more ? " (song needs more)" : ""); ok ("shows the right keys", range() == std::make_pair (lo, hi) && (more || (lo == s.lowest && hi == s.highest())) && ! isBlackKey (lo) && ! isBlackKey (hi)); }
  m.settingsFile.setValue ("keys", 49); openIt ("Hot Cross Buns"); hands (true); m.setSize (1900, 1000); loop (80); shot ("sz_49wide.png"); m.setSize (1200, 720); openIt ("Ballade No. 4 (Chopin)"); ok ("a wide song is widened and says so", range().first < 36 && m.sizeText().isNotEmpty()); shot ("sz_49song.png");
  { SettingsPanel p (m.devices, 61, [&] (int k) { m.settingsFile.setValue ("keys", k); }); p.setVisible (true); auto i = p.createComponentSnapshot (p.getLocalBounds()); File f = out.getChildFile ("sz_set.png"); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (i, o); p.size.setSelectedId (37, sendNotificationSync); ok ("the setting is kept", m.settingsFile.getIntValue ("keys") == 37); }
+ // the other windows follow the theme, side by side: settings, song list, piano panel
+ { Image all (Image::ARGB, 1500, 5 * 530, true); int y = 0; bool readable = true, themed = true;
+   for (auto& t : Theme::all())
+   {
+       m.setTheme (t.name);
+       SettingsPanel p (m.devices, 61, [] (int) {}); PickList l ("Type to filter songs", "song", "Open"); l.setItems ({ { "a", "First song", "easy" }, { "b", "Second song", "hard" } }); l.list.selectRow (0); PianoPanel q; q.select (PianoStyle::all()[0], 0.3f);
+       int x = 0; Graphics g (all); for (Component* c : std::initializer_list<Component*> { &p, &l, &q }) { c->setVisible (true); auto i = c->createComponentSnapshot (c->getLocalBounds()); themed = themed && i.getPixelAt (2, 2) == t.window(); g.drawImageAt (i, x, y); x += c->getWidth() + 4; }
+       readable = readable && p.label.findColour (Label::textColourId).getPerceivedBrightness() - t.window().getPerceivedBrightness() > 0.7f;
+       y += 530;
+   }
+   File f = out.getChildFile ("sz_themes.png"); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (all, o); ok ("windows have the theme's background", themed); ok ("their text is easy to read", readable); }
  m.settingsFile.removeValue ("keys"); std::printf ("%d failed\n", bad); std::fflush (stdout); TerminateProcess (GetCurrentProcess(), (UINT) bad); }

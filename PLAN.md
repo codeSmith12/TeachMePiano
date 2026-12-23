@@ -6,17 +6,18 @@ at a time, show it to the owner, and ask before committing or pushing. The repo 
 
 Defaults marked **(proposed)** were chosen by the previous agent, not the owner. Use them, but mention them.
 
-## Before anything else
+## Before anything else (Done)
 
-1. **Uncommitted work.** Run `git status`. When this was written, the built-in pianos (`Piano/`, `Source/Pianos.h`,
-   `Source/PianoPanel.h`), the limiter (`Source/Limiter.h`) and the metronome (`Source/Engine.h`, `Source/Main.cpp`)
-   were finished and tested but not committed. The owner had been asked and had not answered yet. Do not lose them.
-2. **Ask how the pianos sound.** They were voiced by measuring, not by ear. The limiter cured the crackling. The owner
-   found Soft felt slightly dull, so it was made clearer: ask if it is right now. Adjust `PianoStyle::all()`.
-3. **Save the tests.** They are only in a temporary folder that Windows can clear:
-   `C:\Users\bsmit\AppData\Local\Temp\claude\s\938139352257\scratchpad\hold` (`*.cpp`, and one folder for each with
-   `a.rsp` and `go.bat`), started by `*.sh` one level up. Propose moving them to `tests/` as CMake targets, without the
-   hard-coded paths. They build `Main.cpp` with `private` made public and drive the real window.
+1. ~~**Uncommitted work.**~~ Committed and pushed.
+2. ~~**Ask how the pianos sound.**~~ Owner confirmed the built-in pianos and limiter sound good.
+3. ~~**Save the tests.**~~ Done: all 25 original tests plus `drill` and `take` (27 total) are now in `tests/` as CMake/CTest targets (`cmake --build build --config Release --target tests -j` and `ctest --test-dir build -C Release --output-on-failure`), using a shared static JUCE runtime (`FallingNotesTestRuntime`) and isolated temp settings folders with no hard-coded paths.
+
+## Also done (quality-of-life improvements)
+
+- **Start on first keys (default for Play):** Hitting Play (or Space) now parks at the first note(s) and rolls as soon as you press them (with a "Start now" button to listen). Configurable in the Timer menu (*Start when I press the first keys* / *3 second countdown* / *Start right away*).
+- **Live BPM & song MIDI velocities:** Speed caption shows live effective BPM (and original BPM when scaled). `Note::velocity` now plays song notes with their real MIDI velocities instead of a flat `0.7f`.
+- **Progress panel song switcher:** Added `ProgressStore::loadAll()` and a song dropdown in `ProgressPanel` to inspect other songs' progress without changing the currently open song.
+- **Classical tempo fixes:** Adjusted `Songs/ClairDeLune.mid` (78 → 92 → 78 BPM) and `Songs/PreludeInA.mid` (80 BPM) + `Songs/convert_classics.pl`.
 
 ## How the project works
 
@@ -34,8 +35,9 @@ What the features below can build on:
 | Need | Already there |
 |---|---|
 | Open a song | `useSong (Song, id)`; the id is what progress is stored under (`built-in:Name`, `scale:Name`, or a file name) |
-| Scores | `SongProgress::runs` (`Performance`: when, kind, hands, speed, level, right and wrong counts, `bars` that went wrong) |
-| Weak bars | `SongProgress::weakBars (runs)`, worst first |
+| Scores | `SongProgress::runs` (`Performance`: when, kind, hands, speed, level, right and wrong counts, `bars` that went wrong) and `ProgressStore::loadAll()` |
+| Weak bars & drills | `SongProgress::weakBars (runs)` (worst first), `Source/Drill.h` (`chooseSpots`, `SpotState`), `SongProgress::drills` |
+| Last playthrough capture | `Source/Take.h`, `Engine::drainTakeEvents`, `Engine::startReplay` / `stopReplay` |
 | Marking a run | `beginRun`, `countKey`, `countChord`, `followRun`, `finishRun`, `record`; runs while looping are **not** marked |
 | Marking played keys | `gradeTimed (want, got, msPerBeat, stoppedAt, beatsPerBar)` in `Grading.h` |
 | Looping | `Engine::setLoop (start, end)`, `setLoop (LoopMode)` |
@@ -59,32 +61,13 @@ What the features below can build on:
 
 ---
 
-## 1. Practice my trouble spots
+## 1. Practice my trouble spots — DONE
 
-**Goal:** one press loops the bars that go wrong, starts slow, and speeds up as they get better.
-
-**How it works**
-- Find spots with `weakBars` for the hands being practiced. Join neighbouring bars, add one bar before as a lead-in,
-  and limit a spot to about 4 bars **(proposed)**.
-- For each spot: loop it at 60% speed. Two clean passes in a row (95% or better) add 10%; a rough pass (under 80%)
-  takes off 10%, never below 40% **(proposed)**. The spot is done after two clean passes at 100%, or at the speed the
-  owner had set. Then go to the next spot.
-- Show "Bars 9-11, spot 1 of 3, 70% speed". Allow Skip and Stop. Put the old speed and loop back at the end.
-- Finish with a card that says how each spot went, and offer to play the whole song.
-- No scores yet: explain that one full playthrough is needed first. No weak bars: say so kindly.
-
-**Where:** new `Source/Drill.h` (no UI) for choosing spots and for the speed rule. In `Main.cpp`, mark each pass around
-the loop. The engine wraps the position, so notice the wrap, collect that pass's keys and call `gradeTimed` on the
-loop's notes. Keys near the wrap can belong to either pass: a first note played slightly early arrives at the end of the
-previous pass.
-
-**Watch out for:** drill passes are not whole playthroughs, so keep them out of `runs`. Store when a spot was last
-drilled and the speed reached in a new field.
-
-**Entry points:** a button on the result card and in My progress, and the daily plan.
-
-**Done when:** spots are right for made-up scores, including the first and last bar; speed goes up and down by the
-rule; an early first note counts; stopping partway restores speed and loop.
+Implemented in `Source/Drill.h`, `Source/Progress.h` (`DrillRecord` / `SongProgress::drills`), `Source/ProgressView.h`, `Source/Main.cpp`, and `tests/drill.cpp`.
+- Picks spots from `weakBars` (merges neighbouring bars, adds 1 lead-in bar, capped at 4 bars, ordered worst-first).
+- Starts each pass paused at the first note(s) and launches when pressed (or Space), draws an **"End of spot"** boundary line with dimmed notes past the end, and pauses between passes to show the score and reset.
+- Starts at 60% speed (+10% after 2 clean passes ≥ 95%, −10% after < 80% down to 40%, done after 2 clean passes at target speed), with Skip/Stop, summary card, and previous speed/loop restored.
+- Entry points: ResultCard ("Trouble spots") and ProgressPanel ("Practice trouble spots"); ready for Feature 2 (Daily practice plan).
 
 ## 2. Daily practice plan
 
@@ -147,55 +130,27 @@ data, and uninstalls cleanly.
   scales test compares two scales at level 5 pixel by pixel: do the same here.
 - Hints only when asked for (owner's choice).
 
-## 5. Chords, arpeggios and melodic minor
+## 5. Chords (DONE), arpeggios and melodic minor
+
+Chords are done: `Source/Chords.h`, `tests/chords.cpp`, 60 exercises, and the **Scales** button is now **Exercises**, with a Scales/Chords switch
+in its list. Arpeggios, 7th chords and melodic minor are still to do.
 
 - Follow `Source/Scales.h`: made as songs, fingers set as `printed`, progress under their own id prefix (`arpeggio:`,
   `chord:`). Allow those prefixes in `canFade()`.
 - **Melodic minor:** raised 6th and 7th going up, natural minor coming down. Fingers can differ each way, so `Fingers`
   needs a separate set for going down.
 - **Arpeggios:** major and minor in 12 keys, root position first, one and two octaves. Then dominant and diminished 7ths.
-- **Chords:** triads with inversions, then common progressions (I-IV-V-I, I-V-vi-IV) in each key.
 - Fingers must come from standard textbook patterns. Check them against at least two sources, and leave out any that
   cannot be confirmed. Reuse the scale tests where they apply; a thumb on a black key can be right in some arpeggios.
-- Rename the **Scales** button to **Exercises** and group the list by kind **(proposed)**.
 
-## 6. Hear it back
+## 6. Hear it back — DONE
 
-**Goal:** hear and see your own last playthrough. Players miss a lot while they are busy playing, such as a rushed bar or
-a left hand that drowns out the melody. This is for learning, not for making recordings: the owner has Ableton for that.
+Implemented in `Source/Take.h`, `Source/Engine.h`, `Source/Main.cpp`, and `tests/take.cpp`.
+- Always captures the last finished Play or Wait for me playthrough via a lock-free MIDI ring buffer (post-slider velocities, releases, pedal, beats and real seconds); false starts keep the previous take.
+- Result card offers **Hear it back** with **Only me** (default) / **With the song** playback through the loaded piano, Space/Restart/section-jump controls, and visual outlines over written notes (white = on time, amber `^`/`v` = early/late, red dashed `×` = wrong, gold `○` = missed), with zero side effects on progress or held keys.
+- **Note:** Save-to-Ableton MIDI export was intentionally omitted per owner preference.
 
-**Agreed with the owner**
-- **No record button.** People forget to press it, or tense up once they do. The app always keeps the last playthrough.
-- The result card gets a **Hear it back** button.
-- It plays through whichever piano is loaded, with your notes drawn over the written ones.
-- A **Save** button keeps a good take as a MIDI file that can be dragged into Ableton.
-
-**How it works**
-- Keep the keys, velocities and pedal, not audio. A take starts and ends with a run (`beginRun`, `finishRun`). Replace the
-  last take only when a new one finishes, so that a false start does not lose a good one **(proposed)**.
-- Works for Play and Wait for me. In Wait for me the song stands still between notes, so store real seconds as well as
-  beats, and play back in seconds. Decide how the falling notes move then: following the beats is simplest.
-- `Run::keys` has only pitch and beat for key presses. A take also needs releases, velocity, the pedal and seconds.
-  `Engine::handleIncomingMidiMessage` sees all of it, but it runs on the MIDI thread: use a fixed-size queue there, and
-  never allocate or lock for long. Keep the velocity after the player's velocity sliders, as that is what they heard.
-- Playback goes through the engine's sound source. Offer "Only me" and "With the song" **(proposed)**: hearing yourself
-  alone is the point, so that is the default. If one hand was practiced, the song can play the other.
-- Draw the take as outlines over the written notes, with early, late, missed and wrong notes easy to tell apart, and not
-  by colour alone. Use the same matching as the score (`gradeTimed`), so that the picture and the score agree.
-- Allow stopping, starting again and jumping to a bar, with the same controls as for a song.
-- Save as MIDI with the song's tempo and time signature, so that bars line up in Ableton. Name it after the song, date and
-  time, in `Falling Notes Songs/Recordings`. That folder is inside the song library, so leave it out of the library list or
-  show it under its own label.
-
-**Watch out for:** playback must not count as practice time, scores, wrong keys or held keys. If the player presses a key
-while listening, it should sound, but not be recorded or marked. Release every note when playback stops.
-
-**Later:** compare today's take with one from a month ago, which may motivate more than a score. This needs takes to be
-kept: about one a week for each song, plus the best one **(proposed)**. Audio export (WAV) can wait too.
-
-**Done when:** a take played back gives the same keys, times and velocities as were played, in both modes; the pedal
-works; the saved file opens again with the bars in the right place; a false start keeps the old take; and listening
-changes nothing in the progress file.
+**Later:** compare today's take with one from a month ago (weekly + best takes kept per song) and WAV export.
 
 ## 7. Play without a MIDI keyboard
 

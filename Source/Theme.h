@@ -41,7 +41,10 @@ struct Theme
         return all().front();
     }
 
-    // buttons, sliders and menus take their colours from here
+    // behind the settings and the lists: a little lighter than behind the notes
+    juce::Colour window() const { return back.interpolatedWith (button, 0.5f); }
+
+    // buttons, sliders, menus and the other windows take their colours from here
     void applyToControls() const
     {
         auto& look = juce::LookAndFeel::getDefaultLookAndFeel();
@@ -59,5 +62,28 @@ struct Theme
         look.setColour (juce::PopupMenu::textColourId, text);
         look.setColour (juce::PopupMenu::highlightedBackgroundColourId, accent);
         look.setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
+        const auto edge = dimText.withAlpha (0.55f);
+        look.setColour (juce::ResizableWindow::backgroundColourId, window());
+        look.setColour (juce::Label::textColourId, text);
+        look.setColour (juce::ComboBox::backgroundColourId, button);
+        look.setColour (juce::ComboBox::textColourId, text);
+        look.setColour (juce::ComboBox::arrowColourId, text);
+        look.setColour (juce::ListBox::backgroundColourId, button);
+        look.setColour (juce::ListBox::outlineColourId, edge);
+        look.setColour (juce::ListBox::textColourId, text);
+        look.setColour (juce::ToggleButton::textColourId, text);
+        look.setColour (juce::ToggleButton::tickColourId, bar);
+        look.setColour (juce::ToggleButton::tickDisabledColourId, dimText);
+        look.setColour (juce::ScrollBar::thumbColourId, dimText);
+        look.setColour (juce::TextEditor::backgroundColourId, button);
+        look.setColour (juce::TextEditor::textColourId, text);
+        look.setColour (juce::TextEditor::highlightColourId, accent);
+        look.setColour (juce::TextEditor::highlightedTextColourId, juce::Colours::white);
+        look.setColour (juce::TextEditor::outlineColourId, edge);
+        look.setColour (juce::TextEditor::focusedOutlineColourId, bar);
+        look.setColour (juce::CaretComponent::caretColourId, text);
+        look.setColour (juce::AlertWindow::backgroundColourId, window());
+        look.setColour (juce::AlertWindow::textColourId, text);
+        look.setColour (juce::AlertWindow::outlineColourId, edge);
     }
 };
