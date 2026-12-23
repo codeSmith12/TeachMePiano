@@ -55,6 +55,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   to load. Only the one you pick is opened, and ones you have used before come first.
 - Your piano's own settings are saved when you close its panel, switch pianos or quit,
   and come back when you load it again. The app reopens your last piano and volume.
+- Two files, one for each hand: select both in Open song and they play as one song. In the song library,
+  Add songs joins them if their names differ only in the hand, such as "Song left" and "Song right" (or LH and RH).
 - One-track MIDI files are split into hands by estimate. Click a note to switch it.
   Your corrections are saved with the song's progress. Click a note again to undo one.
 
@@ -63,6 +65,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Song.h    MIDI loading, sections, hand splitting (no UI, reusable)
 - Source/Fingering.h which finger plays each note (no UI, reusable)
 - Source/FingerWeights.h what was learned about fingering from printed scores (made by fingering/learn.cpp)
+- Source/HandFiles.h joins a left hand file and a right hand file (no UI, reusable)
 - Source/HandOverlay.h draws the hands
 - Source/Theme.h   the colour themes; add your own to the list
 - Source/PianoSize.h the keys shown, and the Settings window

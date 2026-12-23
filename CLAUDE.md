@@ -8,6 +8,8 @@ from beginner to expert. Intended to help people learn; open source under AGPLv3
 - Library: users bring their own MIDI, plus public domain pieces (own or properly licensed
   arrangements). Do not ship modern copyrighted songs.
 - Must work when a MIDI file does not separate left and right hands.
+- A song is one MIDI file, or two: left hand and right hand (Source/HandFiles.h). The owner does not want
+  a way to choose tracks in files with more than two; the two busiest are the hands.
 - Users should be able to load a piano VST.
 - The Max for Live device in max-device/ is the testbed for new ideas. A JUCE plugin
   version may replace it later.
@@ -52,7 +54,7 @@ Trained models: the PIG dataset is for nonprofit academic use only, so do not us
 
 ## Still to port from max-device/falling_notes.js
 Nothing from the original list. The device also has zoom, octave shift, a hit/miss score while
-playing, choosing which track is which hand, and hiding a hand; the app does not.
+playing, choosing which track is which hand (not wanted in the app), and hiding a hand; the app does not.
 
 ## Also not built
 Real piano samples,

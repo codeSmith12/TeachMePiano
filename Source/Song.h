@@ -6,6 +6,7 @@
 #include <set>
 #include <vector>
 #include "Fingering.h"
+#include "HandFiles.h"
 
 struct Tempo { double start, bpm; };
 struct Section { double start; juce::String name; };
@@ -98,7 +99,8 @@ struct Song
 
         Song s;
         s.name = title;
-        std::vector<std::vector<Note>> parts;
+        struct Part { std::vector<Note> notes; juce::String name; };
+        std::vector<Part> parts;
         bool haveTempo = false;
         std::map<int, std::vector<std::pair<double, bool>>> pedalMoves;     // by channel: when, and whether it went down
 
@@ -107,6 +109,7 @@ struct Song
             juce::MidiMessageSequence track (*file.getTrack (t));
             track.updateMatchedPairs();
             std::vector<Note> part;
+            juce::String trackName;
             std::vector<std::pair<double, std::pair<int, int>>> printed;    // fingers from the score: when, pitch, finger
             for (auto* e : track)
             {
@@ -132,6 +135,8 @@ struct Song
                     const int finger = words[2].getIntValue();
                     if (finger >= 1 && finger <= 5) printed.push_back ({ beat, { words[1].getIntValue(), finger } });
                 }
+                else if (m.isTrackNameEvent())
+                    trackName = m.getTextFromTextMetaEvent();
                 else if (m.isTextMetaEvent() && m.getMetaEventType() == 6)
                     s.sections.push_back ({ beat, m.getTextFromTextMetaEvent() });
                 else if (m.isSustainPedalOn() || m.isSustainPedalOff())
@@ -148,7 +153,7 @@ struct Song
                 for (size_t i = from; i < part.size() && part[i].start < when + 0.01; ++i)
                     if (part[i].pitch == what.first) part[i].printed = what.second;
             }
-            if (! part.empty()) parts.push_back (std::move (part));
+            if (! part.empty()) parts.push_back ({ std::move (part), trackName });
         }
         if (parts.empty()) return false;
         std::stable_sort (s.tempos.begin(), s.tempos.end(), [] (auto& a, auto& b) { return a.start < b.start; });
@@ -157,18 +162,19 @@ struct Song
 
         if (parts.size() > 1)
         {
-            // the two busiest tracks are the hands; the higher one is the right hand
-            std::stable_sort (parts.begin(), parts.end(), [] (auto& a, auto& b) { return a.size() > b.size(); });
+            // the two busiest tracks are the hands; their names can tell which is which, or else the higher one is the right hand
+            std::stable_sort (parts.begin(), parts.end(), [] (auto& a, auto& b) { return a.notes.size() > b.notes.size(); });
             parts.resize (2);
-            auto average = [] (const std::vector<Note>& p) { double sum = 0; for (auto& n : p) sum += n.pitch; return sum / (double) p.size(); };
-            if (average (parts[0]) < average (parts[1])) std::swap (parts[0], parts[1]);
+            auto average = [] (const Part& p) { double sum = 0; for (auto& n : p.notes) sum += n.pitch; return sum / (double) p.notes.size(); };
+            const int left = HandNames::find (parts[0].name, parts[1].name).left;
+            if (left == 0 || (left < 0 && average (parts[0]) < average (parts[1]))) std::swap (parts[0], parts[1]);
             for (int h = 0; h < 2; ++h)
-                for (auto n : parts[(size_t) h]) { n.hand = h; s.notes.push_back (n); }
+                for (auto n : parts[(size_t) h].notes) { n.hand = h; s.notes.push_back (n); }
             std::stable_sort (s.notes.begin(), s.notes.end(), byTime);
         }
         else
         {
-            s.notes = parts[0];
+            s.notes = parts[0].notes;
             std::stable_sort (s.notes.begin(), s.notes.end(), byTime);
             autoSplit (s.notes);
             s.guessedHands = true;

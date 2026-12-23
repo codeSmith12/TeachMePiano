@@ -1,6 +1,7 @@
 // Your song library: a folder of MIDI files, plus the songs built into the app.
 #pragma once
 #include "PickList.h"
+#include "HandFiles.h"
 
 struct SongLibrary
 {
@@ -28,11 +29,22 @@ struct SongLibrary
     }
 
     // Copies songs in and leaves the originals alone. Never overwrites: a different song with the
-    // same name gets a number. Returns the files that could not be copied.
-    static juce::StringArray add (const juce::Array<juce::File>& files, const juce::File& dir)
+    // same name gets a number. Two files whose names differ only in the hand become one song.
+    // Returns the files that could not be added.
+    static juce::StringArray add (juce::Array<juce::File> files, const juce::File& dir)
     {
         juce::StringArray failed;
         dir.createDirectory();
+        for (int i = 0; i < files.size(); ++i)
+            for (int j = i + 1; j < files.size(); ++j)
+            {
+                const HandFiles pair (files[i], files[j]);
+                if (! pair.namesMatch() || files[i].getParentDirectory() != files[j].getParentDirectory()) continue;
+                if (! addPair (pair, dir)) failed.add (files[i].getFileName() + " with " + files[j].getFileName());
+                files.remove (j);
+                files.remove (i--);
+                break;
+            }
         for (auto& f : files)
         {
             auto target = dir.getChildFile (f.getFileName());
@@ -40,5 +52,16 @@ struct SongLibrary
             if (! f.copyFileTo (target.getNonexistentSibling())) failed.add (f.getFileName());
         }
         return failed;
+    }
+
+private:
+    static bool addPair (const HandFiles& pair, const juce::File& dir)
+    {
+        juce::MemoryOutputStream song;
+        if (! pair.join (song)) return false;
+        const auto target = dir.getChildFile (juce::File::createLegalFileName (pair.title()) + ".mid");
+        juce::MemoryBlock existing;
+        if (target.loadFileAsData (existing) && existing == song.getMemoryBlock()) return true;
+        return target.getNonexistentSibling().replaceWithData (song.getData(), song.getDataSize());
     }
 };

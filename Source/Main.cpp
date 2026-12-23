@@ -1289,11 +1289,37 @@ private:
 
     void chooseSong()
     {
-        chooser = std::make_unique<FileChooser> ("Open a MIDI file", File(), "*.mid;*.midi");
-        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& c)
+        chooser = std::make_unique<FileChooser> ("Open a MIDI file, or select both the left and right hand files", File(), "*.mid;*.midi");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles
+                                | FileBrowserComponent::canSelectMultipleItems, [this] (const FileChooser& c)
         {
-            if (c.getResult() != File()) loadSong (c.getResult());
+            openFiles (c.getResults());
         });
+    }
+
+    // one song, or a file for each hand
+    void openFiles (const Array<File>& files)
+    {
+        if (files.size() == 1) loadSong (files[0]);
+        else if (files.size() == 2) loadHands ({ files[0], files[1] });
+        else if (files.size() > 2) fail ("Choose one MIDI file, or two: one for the left hand and one for the right.");
+    }
+
+    bool loadHands (const HandFiles& pair)
+    {
+        MemoryOutputStream joined;
+        Song next;
+        if (pair.join (joined))
+        {
+            MemoryInputStream in (joined.getData(), joined.getDataSize(), false);
+            if (next.load (in, pair.title()))
+            {
+                useSong (std::move (next), pair.title());
+                return true;
+            }
+        }
+        fail ("Those two files could not be joined. Each one needs to be a MIDI file with notes in it.");
+        return false;
     }
 
     bool loadSong (const File& file)
@@ -1367,7 +1393,7 @@ private:
 
     void addSongs()
     {
-        chooser = std::make_unique<FileChooser> ("Add MIDI files to your library", File(), "*.mid;*.midi");
+        chooser = std::make_unique<FileChooser> ("Add MIDI files to your library (left and right hand files become one song)", File(), "*.mid;*.midi");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles
                                 | FileBrowserComponent::canSelectMultipleItems, [this] (const FileChooser& c)
         {
