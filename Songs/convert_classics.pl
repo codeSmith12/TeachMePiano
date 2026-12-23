@@ -4,6 +4,7 @@
 # What it changes: names the two hands, sets a playable tempo where the file had none, adds a rest before
 # an upbeat so that bars line up, plays first and second endings in the right order, moves notes that were
 # printed on the other hand's staff, and drops doubled notes. It never changes a pitch.
+# Fingers printed in the scores are in fingerings.txt (song, beat, pitch, hand, finger) and go in as text events.
 #
 # Each line: our file name, theirs, level, title, tempo, rest before the start, and the parts to play
 # in order (from-to, in quarter notes) if there are first and second endings. Tempo is in quarter notes
@@ -50,12 +51,18 @@ my %fix = (
  Gymnopedie1  => sub { my $n = shift; my $bar = int ($n->[0] / 3 + .001); my $in = $n->[0] - 3 * $bar;
                        $n->[3] = 1 if $in > .9 && (abs ($n->[1] - 2) < .15 || (($bar == 37 || $bar == 45) && $n->[1] < 1.1)); },
  # the right hand plays every broken chord; the left only the long low notes
- EtudeOp10No1 => sub { my $n = shift; $n->[3] = 0 if $n->[1] < .3; },
+ EtudeOp10No1 => sub { my ($n, $all) = @_; my $on = $n->[0] - int ($n->[0] + .001) < .1;
+                       my ($bass) = grep { $_->[3] == 1 && $_->[1] >= .3 && abs ($_->[0] - $n->[0]) < .01 && $_->[2] == $n->[2] - 12 } @$all;
+                       # the file swaps two lengths where the right hand strikes a key the left is holding
+                       if ($n->[3] == 1 && $on && $n->[1] < .3 && $bass) { $n->[1] = $bass->[1] }
+                       elsif ($n->[1] < .3 || ! $on) { $n->[3] = 0; $n->[1] = .25 if $n->[1] > .3 } },
 );
 
 my $from = shift or die "usage: perl convert_classics.pl folder\n";
 (my $here = $0) =~ s{[^/\\]*$}{};
 $here ||= './';
+my %printed;
+if (open my $f, '<', "${here}fingerings.txt") { while (<$f>) { my ($song, @x) = split; push @{ $printed{$song} }, [@x] if @x == 4 } }
 for (@songs) { convert (@$_) }
 
 sub convert
@@ -90,7 +97,7 @@ sub convert
                 $status = $b; my $h = $b >> 4; my $ch = $b & 15;
                 my ($x, $y) = unpack 'CC', substr $e, $i, 2; $i += $h == 12 || $h == 13 ? 1 : 2;
                 if ($h == 9 && $y) { push @{ $on{"$ch.$x"} }, [$at / $div, $y] }
-                elsif ($h == 8 || $h == 9) { if (my $o = shift @{ $on{"$ch.$x"} || [] }) { push @notes, [$o->[0], $at / $div - $o->[0], $x, 0, $o->[1]] } }
+                elsif ($h == 8 || $h == 9) { if (my $o = pop @{ $on{"$ch.$x"} || [] }) { push @notes, [$o->[0], $at / $div - $o->[0], $x, 0, $o->[1]] } }
                 elsif ($h == 11 && $x == 64)
                 {
                     if ($y >= 64) { $down //= $at / $div }
@@ -105,7 +112,7 @@ sub convert
     @hands = reverse @hands if $mean[0] < $mean[1];
     $_->[3] = 1 for @{ $hands[1] };
     my @notes = map { @$_ } @hands;
-    if ($fix{$name}) { $fix{$name}->($_) for @notes }
+    if ($fix{$name}) { $fix{$name}->($_, \@notes) for @notes }
 
     share (\@notes);
 
@@ -162,6 +169,7 @@ sub convert
         my ($s, $e) = ($tick->($_->[0]), $tick->($_->[0] + $_->[1])); $s = 0 if $s < 0; $e = $s + 1 if $e <= $s;
         push @{ $body[$h] }, [$s, 2, pack 'CCC', 0x90, $_->[2], $_->[4]], [$e, 0, pack 'CCC', 0x80, $_->[2], 0] } }
     push @{ $body[1] }, [$tick->($_->[0]), 1, "\xb0\x40\x7f"], [$tick->($_->[1]), 0, "\xb0\x40\0"] for @joined;
+    for (@{ $printed{$name} || [] }) { my $text = "finger $_->[1] $_->[3]"; push @{ $body[$_->[2]] }, [$tick->($_->[0]), 1, "\xff\x01" . chr (length $text) . $text] }
     open my $o, '>:raw', "$here$name.mid" or die "$name: $!";
     print $o "MThd", pack ('Nnnn', 6, 1, 3, $ticks), $track->($title, @head), $track->('Right hand', @{ $body[0] }), $track->('Left hand', @{ $body[1] });
     close $o or die;

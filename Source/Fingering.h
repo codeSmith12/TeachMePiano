@@ -13,6 +13,7 @@ struct Note         // times in beats
     int finger = 0;             // 1 = thumb, 0 = none
     int channel = 0;            // in the MIDI file
     double ring = 0;            // how long it sounds if the pedal holds it longer than the key, otherwise 0
+    int printed = 0;            // the finger given in the score, or 0 if there is none
 };
 
 struct Chord { double start, end; std::vector<size_t> notes; };      // notes one hand plays together
@@ -30,8 +31,8 @@ inline double whitePosition (int pitch)
     return pitch / 12 * 7 + within[pitch % 12];
 }
 
-// What makes a fingering awkward. Chosen by comparing 41 scales, chords and tunes with their usual
-// fingerings. The Max device's method is { 0, 0, 0.4, 1, 0.6, 1, false }.
+// What makes a fingering awkward. The slow costs were chosen by comparing 41 scales, chords and tunes with
+// their usual fingerings, the fast ones with 4,672 fingerings printed in 13 classical pieces.
 struct FingerCosts
 {
     double shift = 2;           // moving the hand by one white key...
@@ -40,7 +41,19 @@ struct FingerCosts
     double cross = 3;           // passing the thumb under, or a finger over it
     double thumbOnBlack = 2;    // thumb or little finger on a black key
     double closed = 0.1;        // share of the usual cost when fingers are closer than a stretch, but not cramped
-    bool evenCross = true;      // crossing costs the same for fingers 2, 3 and 4
+    double hop = 2, hopFar = 0.8;       // the same finger on another key, and for each white key it moves
+    double over = 3;            // crossing without the thumb
+
+    // for notes that follow each other in less than a third of a second
+    static FingerCosts fast()
+    {
+        FingerCosts c;
+        c.shift = 1;
+        c.hop = 8;
+        c.hopFar = 2.5;
+        c.over = 1;
+        return c;
+    }
 };
 // How awkward it is to have finger f at x and finger g at y, in white keys, seen as a right hand.
 inline double fingerPairCost (int f, double x, int g, double y, const FingerCosts& costs)
@@ -50,21 +63,24 @@ inline double fingerPairCost (int f, double x, int g, double y, const FingerCost
                                      { {}, {}, {}, { 1.2, 3 }, { 2.3, 4 }, { 3.8, 6 } },
                                      { {}, {}, {}, {}, { 1.1, 2.5 }, { 2.3, 4 } },
                                      { {}, {}, {}, {}, {}, { 1.1, 3 } }, {} };
-    if (f == g) return x == y ? 0 : 2 + std::abs (y - x) * 0.8;
+    if (f == g) return x == y ? 0 : costs.hop + std::abs (y - x) * costs.hopFar;
     if (f > g) return fingerPairCost (g, y, f, x, costs);
     const double d = y - x;
     const auto r = reach[f][g];
     double c = (d - r.comfortable) * (d - r.comfortable) * 0.15;
     if (d >= g - f && d <= r.comfortable) c *= costs.closed;
     if (d > r.most) c += (d - r.most) * 3;
-    if (costs.evenCross && f == 1 && g < 5 && d < 0 && d > -3) return costs.cross;
-    if (d < 0) c += f == 1 && d > -3 ? costs.cross : 3 - d * 2;        // crossing over; thumb-under is cheap
+    if (f == 1 && g < 5 && d < 0 && d > -3) return costs.cross;
+    if (d < 0) c += f == 1 && d > -3 ? costs.cross : costs.over - d * 2;        // crossing over; thumb-under is cheap
     return c;
 }
 
 // Sets the finger of every note in one hand, choosing the easiest path through all its chords.
-// notes must be sorted by start. Returns the chords, for drawing the hand.
-inline std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand, const FingerCosts& costs = {})
+// Fingers printed in the score are kept. notes must be sorted by start. secondsPerBeat gives the tempo at a beat.
+// Returns the chords, for drawing the hand.
+template <typename Tempo>
+std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand, Tempo&& secondsPerBeat,
+                               const FingerCosts& costs = {}, const FingerCosts& fastCosts = FingerCosts::fast())
 {
     struct Option { std::vector<int> fingers; double cost; int back; double thumb; };       // thumb: where the thumb would rest
 
@@ -88,6 +104,8 @@ inline std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand, const 
         std::stable_sort (chord.notes.begin(), chord.notes.end(),
                           [&] (size_t a, size_t b) { return dir * notes[a].pitch < dir * notes[b].pitch; });
         const int used = (int) std::min<size_t> (5, chord.notes.size());
+        const bool fast = c > 0 && (chord.start - chords[c - 1].start) * secondsPerBeat (chord.start) < 0.33;
+        const auto& moving = fast ? fastCosts : costs;
         std::vector<Option> options;
         // every way to pick that many fingers, in order across the hand
         std::vector<int> set ((size_t) used);
@@ -100,6 +118,8 @@ inline std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand, const 
                 const int f = set[(size_t) m];
                 if ((f == 1 || f == 5) && isBlackKey (notes[chord.notes[(size_t) m]].pitch)) own += costs.thumbOnBlack;
                 if (f == 4) own += costs.fourth;
+                const int printed = notes[chord.notes[(size_t) m]].printed;
+                if (printed != 0 && printed != f) own += 1000;         // the score knows better
                 for (int q = m + 1; q < used; ++q) own += fingerPairCost (f, place (chord, (size_t) m), set[(size_t) q], place (chord, (size_t) q), costs);
                 thumb += (place (chord, (size_t) m) - (f - 1)) / used;
             }
@@ -114,9 +134,9 @@ inline std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand, const 
                     double travel = 0;
                     for (size_t x = 0; x < p.fingers.size(); ++x)
                         for (size_t y = 0; y < set.size(); ++y)
-                            travel += fingerPairCost (p.fingers[x], place (chords[c - 1], x), set[y], place (chord, y), costs);
+                            travel += fingerPairCost (p.fingers[x], place (chords[c - 1], x), set[y], place (chord, y), moving);
                     const double total = p.cost + own + travel / (double) (p.fingers.size() * set.size())
-                                         + costs.shift * std::min (costs.mostShift, std::max (0.0, std::abs (thumb - p.thumb) - 0.5));
+                                         + moving.shift * std::min (moving.mostShift, std::max (0.0, std::abs (thumb - p.thumb) - 0.5));
                     if (total < best) { best = total; o.back = (int) b; }
                 }
                 o.cost = best;

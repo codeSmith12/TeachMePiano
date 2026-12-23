@@ -7,6 +7,9 @@ The medium, hard and expert songs are by composers whose work is in the public d
 volunteers of the [Mutopia Project](https://www.mutopiaproject.org), who placed the files below in the public domain.
 Thank you to all of them. `convert_classics.pl` adapted the MIDI files for this app; the notes are theirs.
 
+Eleven of the songs also carry finger numbers printed in those scores (`fingerings.txt`). Most of them are from old
+Peters editions of Chopin edited by Herrmann Scholtz.
+
 | Song | Level | Typeset by | Source |
 |---|---|---|---|
 | Old French Song (Tchaikovsky) | Medium | David McNamara | https://www.mutopiaproject.org/ftp/TchaikovskyPI/O39/16OldFrenchSong/ |

@@ -63,6 +63,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/BuiltInSongs.h the songs that come with the app
 - Songs/make_songs.ps1 the beginner arrangements as text; run it to write the MIDI files
 - Songs/convert_classics.pl makes the other built-in songs from Mutopia Project files
+- Songs/fingerings.txt fingers printed in the scores of some built-in songs; the app estimates the others
 - Songs/CREDITS.md where each built-in song comes from
 - Source/Grading.h marks the memory and timed tests (no UI, reusable)
 - Source/SongTest.h the screen for both tests

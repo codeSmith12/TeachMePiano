@@ -107,6 +107,7 @@ struct Song
             juce::MidiMessageSequence track (*file.getTrack (t));
             track.updateMatchedPairs();
             std::vector<Note> part;
+            std::vector<std::pair<double, std::pair<int, int>>> printed;    // fingers from the score: when, pitch, finger
             for (auto* e : track)
             {
                 const auto& m = e->message;
@@ -124,6 +125,13 @@ struct Song
                     m.getTimeSignatureInfo (num, den);
                     s.beatsPerBar = juce::jmax (0.25, num * 4.0 / juce::jmax (1, den));
                 }
+                else if (m.isTextMetaEvent() && m.getMetaEventType() == 1 && m.getTextFromTextMetaEvent().startsWith ("finger "))
+                {
+                    // written by Songs/convert_classics.pl: finger, pitch, number
+                    const auto words = juce::StringArray::fromTokens (m.getTextFromTextMetaEvent(), " ", {});
+                    const int finger = words[2].getIntValue();
+                    if (finger >= 1 && finger <= 5) printed.push_back ({ beat, { words[1].getIntValue(), finger } });
+                }
                 else if (m.isTextMetaEvent() && m.getMetaEventType() == 6)
                     s.sections.push_back ({ beat, m.getTextFromTextMetaEvent() });
                 else if (m.isSustainPedalOn() || m.isSustainPedalOff())
@@ -131,6 +139,14 @@ struct Song
                 else if (m.isNoteOn() && m.getChannel() != 10 && e->noteOffObject != nullptr)   // 10 = drums
                     part.push_back ({ m.getNoteNumber(), beat,
                                       e->noteOffObject->message.getTimeStamp() / ticks - beat, 0, 0, m.getChannel() });
+            }
+            // both lists are in order of time
+            size_t from = 0;
+            for (auto& [when, what] : printed)
+            {
+                while (from < part.size() && part[from].start < when - 0.01) ++from;
+                for (size_t i = from; i < part.size() && part[i].start < when + 0.01; ++i)
+                    if (part[i].pitch == what.first) part[i].printed = what.second;
             }
             if (! part.empty()) parts.push_back (std::move (part));
         }
@@ -221,7 +237,7 @@ struct Song
     // call again after changing which hand plays a note
     void updateFingering()
     {
-        for (int h = 0; h < 2; ++h) chords[h] = fingerHand (notes, h);
+        for (int h = 0; h < 2; ++h) chords[h] = fingerHand (notes, h, [this] (double beat) { return 60 / bpmAt (beat); });
     }
 
     double bpmAt (double beat) const

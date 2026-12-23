@@ -38,6 +38,12 @@ Songs/convert_classics.pl (credits in Songs/CREDITS.md). Check the license in ea
 Songs can change tempo (Song::bpmAt) and have bars that are not whole beats (3/8, 9/8). A change of time signature
 partway through is not supported: the last one is used for the whole song.
 
+Fingering: 11 built-in songs carry the fingers printed in their scores (Songs/fingerings.txt, 3,849 of them, stored as
+"finger pitch number" text events). fingerHand keeps those and estimates the rest. Against all 4,672 printed fingers
+it matched 57.5% by itself (52.6% before the fast-passage costs). Tuning all the costs freely overfits: it
+raised the tuned pieces to 63-67% but not unseen ones. Remembering where each finger last was did not help.
+Trained models: the PIG dataset is for nonprofit academic use only, so do not use models trained on it.
+
 ## Still to port from max-device/falling_notes.js
 Nothing from the original list. The device also has zoom, octave shift, a hit/miss score while
 playing, choosing which track is which hand, and hiding a hand; the app does not.

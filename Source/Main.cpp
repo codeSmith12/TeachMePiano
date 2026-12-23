@@ -423,6 +423,7 @@ public:
                     const ScopedLock sl (engine.lock);
                     auto& n = engine.song.notes[it->second];
                     n.hand = 1 - n.hand;
+                    n.printed = 0;                  // it was for the other hand
                 }
                 engine.song.updateFingering();      // the audio side never reads this
                 engine.silence();
