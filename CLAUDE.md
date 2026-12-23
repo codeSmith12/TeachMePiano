@@ -21,11 +21,11 @@ Done: MIDI open, falling notes, hand auto-split and click-to-switch, play/speed,
 mute my part, arrow-key note stepping, Wait for me, built-in placeholder tone, VST3/AU load
 from a list of installed plugins, volume (0 to 400%), song library window, saved plugin settings,
 last piano and volume reopened at start, section buttons, section and 2-bar looping,
-memory test (grading matches the device on 600 random performances).
+memory test and timed test (grading matches the device on 600 random performances each, except that
+notes hit just before stopping a timed test count in the total). Key times allow for output latency.
 
 ## Still to port from max-device/falling_notes.js
-Timed test (metronome, early/late);
-estimated fingering and hand overlay. Suggested order: the timed test first.
+Estimated fingering and hand overlay.
 
 ## Also not built
 More built-in songs (only Ode to Joy so far), saving hand corrections, real piano samples,

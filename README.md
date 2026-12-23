@@ -30,6 +30,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Memory test: hides everything while you play the chosen hand from memory, then grades the notes
   and lists bars to practice. Timing is not graded. Tests the loop if one is on, otherwise the whole
   song. Space finishes, Escape leaves.
+- Timed test: counts in, then plays the song with your part silent and a metronome. Grades the notes
+  and how early or late they were (within 0.12 s is on time). Uses the current speed.
 - Mute my part: silences the hand you are practicing during playback.
 - Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
 - Song library: the built-in song plus your own MIDI files. Add songs copies files into
@@ -46,14 +48,14 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Engine.h  timing, playback, built-in placeholder sound, plugin audio
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder
-- Source/Grading.h marks the memory test (no UI, reusable)
-- Source/MemoryTest.h the memory test screen
+- Source/Grading.h marks the memory and timed tests (no UI, reusable)
+- Source/SongTest.h the screen for both tests
 - Source/PickList.h the filterable list both windows use
 - Source/Main.cpp  window, falling notes, practice logic
 
 ## Not done yet
 
-Timed test, finger numbers and hands,
+Finger numbers and hands,
 saving your hand corrections, real piano samples,
 plugin (VST3/AU) version.
 

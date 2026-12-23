@@ -56,7 +56,9 @@ public:
 
     // keys pressed and released, handed to the UI thread
     juce::CriticalSection inputLock;
-    std::vector<juce::MidiMessage> input;
+    struct Key { int pitch; bool down; double beat; };      // beat: where the song was, as you heard it
+    std::vector<Key> input;
+    std::atomic<double> latency { 0 };          // seconds between making sound and hearing it
 
     Engine()
     {
@@ -70,7 +72,7 @@ public:
         if (m.isNoteOnOrOff())
         {
             const juce::ScopedLock sl (inputLock);
-            input.push_back (m);
+            input.push_back ({ m.getNoteNumber(), m.isNoteOn(), clockBeat + (m.getTimeStamp() - clockTime - latency) * clockRate });
         }
     }
 
@@ -94,6 +96,32 @@ public:
     bool isLooping() const       { return loopEnd > loopStart; }
     double getLoopStart() const  { return loopStart; }
     double getLoopEnd() const    { return loopEnd; }
+
+    // Timed test: counts in with the metronome, then plays only what starts between two beats.
+    void startTimed (double from, double to, int countIn)
+    {
+        const juce::ScopedLock sl (lock);
+        loopStart = loopEnd = 0;
+        playFrom = from - 0.02;
+        playTo = to - 0.02;
+        metronome = true;
+        position = from - countIn;
+        flush = true;
+        playing = true;
+    }
+
+    void stopTimed()
+    {
+        const juce::ScopedLock sl (lock);
+        playing = false;
+        metronome = false;
+        playFrom = -1e9;
+        playTo = 1e9;
+        flush = true;
+    }
+
+    // where the song is right now, as you hear it
+    double heardBeat() const { return position - latency * song.bpm * speed / 60.0; }
 
     void setPlugin (std::unique_ptr<juce::AudioPluginInstance> next)
     {
@@ -120,6 +148,14 @@ public:
     void getNextAudioBlock (const juce::AudioSourceChannelInfo& info) override
     {
         info.clearActiveBufferRegion();
+        {
+            // lets a key press be placed between blocks
+            const juce::ScopedLock sl (inputLock);
+            clockTime = juce::Time::getMillisecondCounterHiRes() * 0.001;
+            clockBeat = position;
+            clockRate = playing ? song.bpm * speed / 60.0 : 0.0;
+        }
+        numClicks = 0;
         juce::MidiBuffer midi;
         collector.removeNextBlockOfMessages (midi, info.numSamples);
         keyboard.processNextMidiBuffer (midi, 0, info.numSamples, true);
@@ -183,6 +219,7 @@ public:
         const float gain = volume;
         info.buffer->applyGainRamp (info.startSample, info.numSamples, lastGain, gain);
         lastGain = gain;
+        playClicks (info, juce::jmin (1.0f, gain));
     }
 
 private:
@@ -191,18 +228,48 @@ private:
     void playNotes (juce::MidiBuffer& midi, double from, double to, double perSample, double at, int numSamples, Stop& stopSongNote)
     {
         auto offset = [&] (double beat) { return juce::jlimit (0, numSamples - 1, (int) (at + (beat - from) / perSample)); };
+        if (metronome)
+            for (double b = std::ceil (from); b < to && b < playTo && numClicks < 16; ++b)
+                clicks[numClicks++] = { offset (b), std::fmod (b, song.beatsPerBar) == 0 };
         for (auto& n : song.notes)
         {
             if (mutedHands & (1 << n.hand)) continue;
             const double end = n.start + n.length - 0.02;
             if (end >= from && end < to) stopSongNote (n.pitch, offset (end));
-            if (n.start >= from && n.start < to)
+            if (n.start >= from && n.start < to && n.start >= playFrom && n.start < playTo)
             {
                 midi.addEvent (juce::MidiMessage::noteOn (1, n.pitch, 0.7f), offset (n.start));
                 songSounding[n.pitch] = 1 << n.hand;
             }
         }
     }
+
+    // metronome: a short beep on each beat, higher on the first beat of a bar
+    void playClicks (const juce::AudioSourceChannelInfo& info, float volumeNow)
+    {
+        for (int i = 0, next = 0; i < info.numSamples; ++i)
+        {
+            if (next < numClicks && clicks[next].at <= i)
+            {
+                clickPhase = 0;
+                clickLevel = 0.35;
+                clickStep = (clicks[next++].accent ? 1600.0 : 1000.0) / rate * juce::MathConstants<double>::twoPi;
+            }
+            if (clickLevel < 0.0005) continue;
+            const auto v = (float) (clickLevel * std::sin (clickPhase)) * volumeNow;
+            for (int c = 0; c < info.buffer->getNumChannels(); ++c) info.buffer->addSample (c, info.startSample + i, v);
+            clickPhase += clickStep;
+            clickLevel *= std::exp (-1.0 / (0.012 * rate));
+        }
+    }
+
+    struct Click { int at; bool accent; };
+    Click clicks[16];
+    int numClicks = 0;
+    double clickPhase = 0, clickStep = 0, clickLevel = 0;
+    bool metronome = false;                     // these three are guarded by lock
+    double playFrom = -1e9, playTo = 1e9;
+    double clockTime = 0, clockBeat = 0, clockRate = 0;     // the block now being made; guarded by inputLock
 
     juce::Synthesiser synth;
     juce::MidiMessageCollector collector;

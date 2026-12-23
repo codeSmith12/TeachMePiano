@@ -1,4 +1,4 @@
-// Marks what you played from memory against what is written. No UI here.
+// Marks what you played in the memory and timed tests against what is written. No UI here.
 #pragma once
 #include "Song.h"
 #include <set>
@@ -72,5 +72,60 @@ inline MemoryResult gradeMemory (const std::vector<Note>& want, const std::vecto
         if (noteFor[(size_t) j] >= 0) bar = barOf (note (noteFor[(size_t) j]).start);
         else { ++r.extra; r.barsToPractice.insert (bar); }
     }
+    return r;
+}
+
+struct TimedKey { int pitch; double beat; };
+
+struct TimedResult
+{
+    int total = 0, correct = 0, missed = 0, wrong = 0;      // total: notes up to where you stopped
+    int onTime = 0, early = 0, late = 0;
+    int typicalMs = 0;                                      // the middle value; below 0 is early
+    std::set<int> barsToPractice;
+
+    int notesPercent() const  { return total + wrong > 0 ? juce::roundToInt (100.0 * correct / (total + wrong)) : 0; }
+    int timingPercent() const { return correct > 0 ? juce::roundToInt (100.0 * onTime / correct) : 0; }
+};
+
+// Matches each key to the nearest written note of that pitch within 0.4 s. Within 0.12 s is on time.
+// Same method as gradeTimed() in max-device/falling_notes.js, except that notes you hit just before
+// stopping always count in the total.
+inline TimedResult gradeTimed (const std::vector<Note>& want, const std::vector<TimedKey>& got,
+                               double msPerBeat, double stoppedAt, int beatsPerBar)
+{
+    auto barOf = [&] (double beat) { return (int) std::floor (std::max (0.0, beat) / beatsPerBar + 0.001) + 1; };
+    TimedResult r;
+    std::vector<bool> used (want.size(), false);
+    std::vector<double> offsets;
+    for (auto& k : got)
+    {
+        int best = -1;
+        double gap = 400 / msPerBeat;
+        for (size_t i = 0; i < want.size(); ++i)
+        {
+            const double d = std::abs (want[i].start - k.beat);
+            if (! used[i] && want[i].pitch == k.pitch && d <= gap) { best = (int) i; gap = d; }
+        }
+        if (best < 0) { ++r.wrong; r.barsToPractice.insert (barOf (k.beat)); continue; }
+        used[(size_t) best] = true;
+        ++r.correct;
+        const double off = (k.beat - want[(size_t) best].start) * msPerBeat;
+        offsets.push_back (off);
+        if (std::abs (off) <= 120) ++r.onTime;
+        else
+        {
+            ++(off < 0 ? r.early : r.late);
+            r.barsToPractice.insert (barOf (want[(size_t) best].start));
+        }
+    }
+    for (size_t i = 0; i < want.size(); ++i)
+    {
+        if (want[i].start > stoppedAt && ! used[i]) continue;
+        ++r.total;
+        if (! used[i]) { ++r.missed; r.barsToPractice.insert (barOf (want[i].start)); }
+    }
+    std::sort (offsets.begin(), offsets.end());
+    if (! offsets.empty()) r.typicalMs = (int) std::floor (offsets[offsets.size() / 2] + 0.5);
     return r;
 }
