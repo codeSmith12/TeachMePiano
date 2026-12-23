@@ -63,6 +63,15 @@ public:
             settingsFile.setValue ("volume", volume.getValue());
         };
 
+        // the sliders must not keep the keyboard, or the arrow keys and space stop working
+        for (auto* s : { &speed, &volume })
+        {
+            s->setTextBoxIsEditable (false);
+            s->setWantsKeyboardFocus (false);
+            s->setMouseClickGrabsKeyboardFocus (false);
+            s->onDragEnd = [this] { grabKeyboardFocus(); };
+        }
+
         MemoryInputStream demo (BinaryData::OdeToJoy_mid, BinaryData::OdeToJoy_midSize, false);
         engine.song.load (demo, "Ode to Joy");
 
