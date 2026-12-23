@@ -1,5 +1,5 @@
 // Suggests which finger plays each note. An estimate: there is often more than one good answer.
-// Same method as fingerHand() in max-device/falling_notes.js. No UI here.
+// Based on fingerHand() in max-device/falling_notes.js, but prefers to keep the hand still. No UI here.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -22,8 +22,20 @@ inline double whitePosition (int pitch)
     return pitch / 12 * 7 + within[pitch % 12];
 }
 
+// What makes a fingering awkward. Chosen by comparing 41 scales, chords and tunes with their usual
+// fingerings. The Max device's method is { 0, 0, 0.4, 1, 0.6, 1, false }.
+struct FingerCosts
+{
+    double shift = 2;           // moving the hand by one white key...
+    double mostShift = 1.5;     // ...up to this many keys; big leaps cost the same however they are fingered
+    double fourth = 0.4;        // using the fourth finger
+    double cross = 3;           // passing the thumb under, or a finger over it
+    double thumbOnBlack = 2;    // thumb or little finger on a black key
+    double closed = 0.1;        // share of the usual cost when fingers are closer than a stretch, but not cramped
+    bool evenCross = true;      // crossing costs the same for fingers 2, 3 and 4
+};
 // How awkward it is to have finger f at x and finger g at y, in white keys, seen as a right hand.
-inline double fingerPairCost (int f, double x, int g, double y)
+inline double fingerPairCost (int f, double x, int g, double y, const FingerCosts& costs)
 {
     struct Reach { double comfortable, most; };
     static const Reach reach[6][6] { {}, { {}, {}, { 2, 5 }, { 3.5, 6 }, { 5, 7 }, { 6.5, 8 } },
@@ -31,20 +43,22 @@ inline double fingerPairCost (int f, double x, int g, double y)
                                      { {}, {}, {}, {}, { 1.1, 2.5 }, { 2.3, 4 } },
                                      { {}, {}, {}, {}, {}, { 1.1, 3 } }, {} };
     if (f == g) return x == y ? 0 : 2 + std::abs (y - x) * 0.8;
-    if (f > g) return fingerPairCost (g, y, f, x);
+    if (f > g) return fingerPairCost (g, y, f, x, costs);
     const double d = y - x;
     const auto r = reach[f][g];
     double c = (d - r.comfortable) * (d - r.comfortable) * 0.15;
+    if (d >= g - f && d <= r.comfortable) c *= costs.closed;
     if (d > r.most) c += (d - r.most) * 3;
-    if (d < 0) c += f == 1 && d > -3 ? 1 : 3 - d * 2;        // crossing over; thumb-under is cheap
+    if (costs.evenCross && f == 1 && g < 5 && d < 0 && d > -3) return costs.cross;
+    if (d < 0) c += f == 1 && d > -3 ? costs.cross : 3 - d * 2;        // crossing over; thumb-under is cheap
     return c;
 }
 
 // Sets the finger of every note in one hand, choosing the easiest path through all its chords.
 // notes must be sorted by start. Returns the chords, for drawing the hand.
-inline std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand)
+inline std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand, const FingerCosts& costs = {})
 {
-    struct Option { std::vector<int> fingers; double cost; int back; };
+    struct Option { std::vector<int> fingers; double cost; int back; double thumb; };       // thumb: where the thumb would rest
 
     std::vector<Chord> chords;
     for (size_t i = 0; i < notes.size(); ++i)
@@ -72,15 +86,16 @@ inline std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand)
         for (int i = 0; i < used; ++i) set[(size_t) i] = i + 1;
         for (bool more = true; more;)
         {
-            double own = 0;
+            double own = 0, thumb = 0;
             for (int m = 0; m < used; ++m)
             {
                 const int f = set[(size_t) m];
-                if ((f == 1 || f == 5) && isBlackKey (notes[chord.notes[(size_t) m]].pitch)) own += 0.6;
-                if (f == 4) own += 0.4;
-                for (int q = m + 1; q < used; ++q) own += fingerPairCost (f, place (chord, (size_t) m), set[(size_t) q], place (chord, (size_t) q));
+                if ((f == 1 || f == 5) && isBlackKey (notes[chord.notes[(size_t) m]].pitch)) own += costs.thumbOnBlack;
+                if (f == 4) own += costs.fourth;
+                for (int q = m + 1; q < used; ++q) own += fingerPairCost (f, place (chord, (size_t) m), set[(size_t) q], place (chord, (size_t) q), costs);
+                thumb += (place (chord, (size_t) m) - (f - 1)) / used;
             }
-            Option o { set, own, -1 };
+            Option o { set, own, -1, thumb };
             if (c > 0)
             {
                 double best = 1e9;
@@ -91,8 +106,9 @@ inline std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand)
                     double travel = 0;
                     for (size_t x = 0; x < p.fingers.size(); ++x)
                         for (size_t y = 0; y < set.size(); ++y)
-                            travel += fingerPairCost (p.fingers[x], place (chords[c - 1], x), set[y], place (chord, y));
-                    const double total = p.cost + own + travel / (double) (p.fingers.size() * set.size());
+                            travel += fingerPairCost (p.fingers[x], place (chords[c - 1], x), set[y], place (chord, y), costs);
+                    const double total = p.cost + own + travel / (double) (p.fingers.size() * set.size())
+                                         + costs.shift * std::min (costs.mostShift, std::max (0.0, std::abs (thumb - p.thumb) - 0.5));
                     if (total < best) { best = total; o.back = (int) b; }
                 }
                 o.cost = best;

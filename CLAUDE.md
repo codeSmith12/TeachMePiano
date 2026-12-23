@@ -23,7 +23,9 @@ from a list of installed plugins, volume (0 to 400%), song library window, saved
 last piano and volume reopened at start, section buttons, section and 2-bar looping,
 memory test and timed test (grading matches the device on 600 random performances each, except that
 notes hit just before stopping a timed test count in the total). Key times allow for output latency.
-Finger numbers and hands overlay, each with a switch (fingering matches the device on 500 random pieces).
+Finger numbers and hands overlay, each with a switch (fingering started as the device's
+method, then was changed to keep the hand still: 95% of notes match the usual fingering on tunes it was
+not tuned on, against 74% for the device. The device still has the old method.)
 
 ## Still to port from max-device/falling_notes.js
 Nothing from the original list. The device also has zoom, octave shift, a hit/miss score while
