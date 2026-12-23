@@ -14,17 +14,21 @@ from beginner to expert. Intended to help people learn; no plan to sell was stat
 - Owner is on Windows. Ableton Live Suite user.
 
 ## State of the app (version 0.1)
-Built and screenshot-tested on Linux only. Sound, MIDI keyboard, VST loading, ASIO and the
-Windows build are untested. Hand splitting matches the JavaScript version (92.6% on one song).
+Builds and runs on Windows (Visual Studio 2026, CMake). The owner has used Wait for me with a
+MIDI keyboard and loaded VST3 plugins. ASIO and reopening a real plugin with its saved settings
+are unconfirmed. Hand splitting matches the JavaScript version (92.6% on one song).
 Done: MIDI open, falling notes, hand auto-split and click-to-switch, play/speed, hand select,
-mute my part, arrow-key note stepping, Wait for me, built-in placeholder tone, VST3/AU load.
+mute my part, arrow-key note stepping, Wait for me, built-in placeholder tone, VST3/AU load
+from a list of installed plugins, volume (0 to 400%), song library window, saved plugin settings,
+last piano and volume reopened at start.
 
 ## Still to port from max-device/falling_notes.js
 Section buttons and section/2-bar looping; memory test; timed test (metronome, early/late);
 estimated fingering and hand overlay. Suggested order: looping, then the two tests.
 
 ## Also not built
-Song library, saving settings and hand corrections, real piano samples, plugin target.
+More built-in songs (only Ode to Joy so far), saving hand corrections, real piano samples,
+plugin target.
 
 ## Behaviour the owner asked for
 - Wait for me advances only when all notes are held together, freshly pressed, with no
@@ -33,7 +37,13 @@ Song library, saving settings and hand corrections, real piano samples, plugin t
 - Picking a section then Play starts from that section.
 - Hiding a hand should also silence it (device behaviour).
 - Hands overlay must be possible to turn off.
+- Held keys keep sounding until released, even when Wait for me moves on.
+- Never scan plugins by opening them: many are effects, and opening one can bring up its own windows.
+  List file names and open only the one picked.
 
 ## Notes
+- User data: %APPDATA%\Falling Notes (settings.xml, used-plugins.txt, pianos\*.state) and
+  Documents\Falling Notes Songs.
+- The build cannot replace the .exe while the app is open. Ask before closing it.
 - max-device/build.py regenerates the .amxd. The device has not had automated tests inside Live.
 - Note names: the app uses C4 = middle C; the Ableton device uses C3.

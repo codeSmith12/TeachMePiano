@@ -118,13 +118,17 @@ public:
         // Stop only what the song started. Keys you are holding keep sounding until you let go.
         auto stopSongNote = [&] (int pitch, int at)
         {
-            if (! songSounding[pitch]) return;
-            songSounding[pitch] = false;
+            if (songSounding[pitch] == 0) return;
+            songSounding[pitch] = 0;
             if (! keyboard.isNoteOnForChannels (0xffff, pitch)) midi.addEvent (juce::MidiMessage::noteOff (1, pitch), at);
         };
 
         if (flush.exchange (false))
             for (int p = 0; p < 128; ++p) stopSongNote (p, 0);
+
+        // muting a hand also stops its notes that are already sounding
+        for (int p = 0; p < 128; ++p)
+            if ((songSounding[p] & mutedHands) != 0) stopSongNote (p, 0);
 
         if (playing)
         {
@@ -139,7 +143,7 @@ public:
                 if (n.start >= from && n.start < to)
                 {
                     midi.addEvent (juce::MidiMessage::noteOn (1, n.pitch, 0.7f), offset (n.start));
-                    songSounding[n.pitch] = true;
+                    songSounding[n.pitch] = 1 << n.hand;
                 }
             }
             position = to;
@@ -174,7 +178,7 @@ private:
     std::unique_ptr<juce::AudioPluginInstance> plugin;
     juce::AudioBuffer<float> scratch;
     std::atomic<bool> flush { false };
-    bool songSounding[128] {};                  // notes the song has on, audio thread only
+    int songSounding[128] {};                   // notes the song has on: 0 or the hand's bit, as in mutedHands. Audio thread only
     float lastGain = 1;
     double rate = 44100;
     int block = 512;
