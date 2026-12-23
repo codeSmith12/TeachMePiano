@@ -43,6 +43,9 @@ Songs/convert_classics.pl (credits in Songs/CREDITS.md). Check the license in ea
 Songs can change tempo (Song::bpmAt) and have bars that are not whole beats (3/8, 9/8). A change of time signature
 partway through is not supported: the last one is used for the whole song.
 
+Scales (Source/Scales.h): made as songs, progress kept under "scale:" names. Fingers are the usual textbook ones, set as printed.
+Melodic minor is left out: its fingers differ going up and coming down.
+
 Fingering: 11 built-in songs carry the fingers printed in their scores (Songs/fingerings.txt, 3,849 of them, stored as
 "finger pitch number" text events). fingerHand keeps those and estimates the rest, from hand-written costs plus
 weights learned from 10,328 printed fingers in 69 public domain scores (fingering/README.md). On 23 more pieces, kept out

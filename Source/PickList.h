@@ -22,12 +22,13 @@ public:
         setSize (520, 520);
     }
 
-    void addButton (const juce::String& text, std::function<void()> action)
+    juce::TextButton& addButton (const juce::String& text, std::function<void()> action)
     {
         auto* b = extra.add (new juce::TextButton (text));
         b->onClick = std::move (action);
         addAndMakeVisible (b);
         resized();
+        return *b;
     }
 
     void setItems (std::vector<PickItem> items) { all = std::move (items); update(); }

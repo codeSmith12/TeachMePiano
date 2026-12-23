@@ -3,6 +3,7 @@
 #include "Engine.h"
 #include "Plugins.h"
 #include "BuiltInSongs.h"
+#include "Scales.h"
 #include "SongTest.h"
 #include "ProgressView.h"
 #include "PianoSize.h"
@@ -19,13 +20,14 @@ class MainComponent : public Component, private Timer
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &session, &progressButton })
+        for (auto* b : { &open, &library, &scales, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &session, &progressButton })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
         open.onClick     = [this] { chooseSong(); };
         library.onClick  = [this] { showLibrary(); };
+        scales.onClick   = [this] { showScales(); };
         play.onClick     = [this] { togglePlay(); };
         restart.onClick  = [this] { restartSong(); };
         session.onClick  = [this] { showSessionMenu(); };
@@ -173,7 +175,7 @@ public:
             x += gap;
         };
 
-        group ("Song", { { &open, 80 }, { &library, 95 } });
+        group ("Song", { { &open, 55 }, { &library, 65 }, { &scales, 60 } });
         group ("Playback", { { &play, 60 }, { &restart, 70 } });
         group ("Hand to practice", { { &left, 50 }, { &right, 55 }, { &both, 50 } });
         group ("Practice", { { &wait, 95 }, { &mute, 100 } });
@@ -1391,6 +1393,47 @@ private:
         grabKeyboardFocus();
     }
 
+    void showScales()
+    {
+        if (scaleList == nullptr)
+        {
+            auto list = std::make_unique<PickList> ("Type to filter, for example: major", "scale", "Open");
+            list->onChoose = [this] (const String& name) { loadScale (name); };
+            scaleOctaves = &list->addButton ({}, [this]
+            {
+                settingsFile.setValue ("scaleOctaves", octaves() == 1 ? 2 : 1);
+                listScales();
+            });
+            scaleList = std::make_unique<PickWindow> ("Scales", std::move (list));
+        }
+        listScales();
+        scaleList->open();
+    }
+
+    int octaves() const { return jlimit (1, 2, settingsFile.getIntValue ("scaleOctaves", 1)); }
+
+    void listScales()
+    {
+        std::vector<PickItem> items;
+        for (auto& s : Scale::all()) items.push_back ({ s.name(), s.name() + (octaves() == 1 ? ", 1 octave" : ", 2 octaves"), s.signature() });
+        scaleList->list.setItems (std::move (items));
+        scaleOctaves->setButtonText (octaves() == 1 ? "Use 2 octaves" : "Use 1 octave");
+    }
+
+    void loadScale (const String& name)
+    {
+        for (auto& s : Scale::all())
+        {
+            if (s.name() != name) continue;
+            auto next = s.song (octaves());
+            const String id = "scale:" + next.name;
+            useSong (std::move (next), id);
+        }
+        if (scaleList != nullptr) scaleList->setVisible (false);
+        getTopLevelComponent()->toFront (true);
+        grabKeyboardFocus();
+    }
+
     void addSongs()
     {
         chooser = std::make_unique<FileChooser> ("Add MIDI files to your library (left and right hand files become one song)", File(), "*.mid;*.midi");
@@ -1557,8 +1600,9 @@ private:
     bool loadingDrawn = false;          // whether that name has been drawn yet
     int ticksToLoad = 0;
     std::function<void()> startLoading;
-    std::unique_ptr<PickWindow> pianoList, songList;
-    TextButton open { "Open song" }, library { "Song library" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
+    std::unique_ptr<PickWindow> pianoList, songList, scaleList;
+    TextButton* scaleOctaves = nullptr;         // in scaleList
+    TextButton open { "Open" }, library { "Library" }, scales { "Scales" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },

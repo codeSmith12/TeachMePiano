@@ -55,7 +55,9 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   to load. Only the one you pick is opened, and ones you have used before come first.
 - Your piano's own settings are saved when you close its panel, switch pianos or quit,
   and come back when you load it again. The app reopens your last piano and volume.
-- Two files, one for each hand: select both in Open song and they play as one song. In the song library,
+- Scales: all 12 major, natural minor and harmonic minor scales, one or two octaves, with the usual textbook fingers.
+  They work like songs: slow them down, loop them, practice one hand, use Wait for me and the tests, and see your progress.
+- Two files, one for each hand: select both in Open and they play as one song. In the song library,
   Add songs joins them if their names differ only in the hand, such as "Song left" and "Song right" (or LH and RH).
 - One-track MIDI files are split into hands by estimate. Click a note to switch it.
   Your corrections are saved with the song's progress. Click a note again to undo one.
@@ -74,6 +76,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Plugins.h finding plugins, and saving their settings
 - Source/Library.h song library folder
 - Source/BuiltInSongs.h the songs that come with the app
+- Source/Scales.h  the scales and their fingers (no UI, reusable)
 - Songs/make_songs.ps1 the beginner arrangements as text; run it to write the MIDI files
 - Songs/convert_classics.pl makes the other built-in songs from Mutopia Project files
 - Songs/fingerings.txt fingers printed in the scores of some built-in songs; the app estimates the others
