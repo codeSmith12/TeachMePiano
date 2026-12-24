@@ -13,6 +13,9 @@ struct EarQuestion
     std::vector<int> answer;            // from low to high for a chord, in order for the rest
     int given = -1;                     // a key you are told, or -1
     bool together = false;              // a chord: in any order
+    juce::String topic = {};            // what it is about, if that is more than this one question: a distance, from any key
+
+    juce::String learned() const { return topic.isEmpty() ? key : topic; }      // what is remembered when you miss it
 
     double listenUntil() const { return sound.empty() ? 0 : sound.back().at; }      // when its last note begins
 };
@@ -39,8 +42,9 @@ struct EarAnswer
             for (size_t i = 0; i < sorted.size(); ++i) if (sorted[i] - q.answer[i] != shift) return wrong;
             return done (shift, octave (shift));
         }
-        // the start of an interval may be played first, or left out
-        if (q.answer.size() == 1 && q.given >= 0 && q.given != q.answer[0] && pitch != q.answer[0] && played.empty() && octave (pitch - q.given))
+        // The start of an interval may be played first, or left out. The octave above it (or below, for one going down) is an answer.
+        if (q.answer.size() == 1 && q.given >= 0 && q.given != q.answer[0] && pitch != q.answer[0] && played.empty() && octave (pitch - q.given)
+            && pitch != q.given + (q.answer[0] > q.given ? 12 : -12))
         {
             played.push_back (pitch);
             return waiting;
@@ -67,12 +71,12 @@ private:
 
 struct EarTraining
 {
-    enum Kind { notes, intervals, chords, inversions, melodies };
-    static constexpr int kinds = 5, levels = 5, perRound = 10;
+    enum Kind { notes, intervals, chords, inversions, sevenths, melodies };
+    static constexpr int kinds = 6, levels = 5, perRound = 10;
 
     static juce::String kindName (int kind)
     {
-        return std::array<const char*, kinds> { "Single notes", "Intervals", "Major or minor", "Inversions", "Melodies" }[(size_t) kind];
+        return std::array<const char*, kinds> { "Single notes", "Intervals", "Major or minor", "Inversions", "7th chords", "Melodies" }[(size_t) kind];
     }
     static juce::String about (int kind)
     {
@@ -80,15 +84,17 @@ struct EarTraining
                                                 "You hear two notes, one after the other, and are told the first. Find the second.",
                                                 "You hear a chord of three notes. Play it.",
                                                 "You hear a chord with its notes in a different order. Play it the same way.",
+                                                "You hear a chord of four notes. Play it.",
                                                 "You hear a few notes of a tune. Play it back." }[(size_t) kind];
     }
     static juce::String describe (int kind, int level)
     {
         static const char* text[kinds][levels] {
             { "C, D and E", "white keys from C to G", "white keys, one octave", "all keys, one octave", "all keys, two octaves" },
-            { "up from C: 3 different ones", "up from C, white keys", "up from C, all keys", "up from any white key", "up or down from any key" },
+            { "up: 3rd, 5th and octave", "with 2nds and 4ths", "with 6ths and 7ths", "all up to an octave, from any key", "all, up or down" },
             { "C major or C minor", "on C, F and G", "on any white key", "on any key", "on any key, without being told which" },
             { "C major", "C major and C minor", "C, F and G major", "on any white key, told only the lowest note", "on any key, told nothing" },
+            { "C7 or Cmaj7", "C7, Cmaj7 or Cm7", "on C, F and G", "on any white key", "on any key, without being told which" },
             { "3 notes", "4 notes", "5 notes", "6 notes", "8 notes" } };
         return text[kind][level - 1];
     }
@@ -141,16 +147,18 @@ struct EarTraining
         }
         else if (kind == intervals)
         {
-            for (int root = 60; root <= (level >= 4 ? 71 : 60); ++root)
+            // It starts somewhere else each time, so that you learn the distance and not the note. More distances at each level.
+            const auto asked = [level] (int step) { return level >= 4 || step == 4 || step == 7 || step == 12 || (level >= 2 && (step == 2 || step == 5)) || (level == 3 && (step == 9 || step == 11)); };
+            for (int root = 60; root <= 71; ++root)
             {
-                if (level == 4 && ! white (root)) continue;
+                if (level < 4 && ! white (root)) continue;
                 for (int step = level == 5 ? -12 : 1; step <= 12; ++step)
                 {
-                    if (step == 0 || (level == 1 && step != 2 && step != 4 && step != 7) || (level == 2 && ! white (root + step))) continue;
+                    if (step == 0 || ! asked (step)) continue;
                     const int to = root + step;
                     out.push_back ({ juce::String (root) + ">" + juce::String (to), "It starts on " + noteName (root) + ". Find the second note.",
                                      intervalName (std::abs (step)) + (step > 0 ? " up" : " down") + ", " + noteName (root) + " to " + noteName (to),
-                                     { { root, 0, 0.9 }, { to, 1.0, 1.5 } }, { to }, root });
+                                     { { root, 0, 0.9 }, { to, 1.0, 1.5 } }, { to }, root, false, (step > 0 ? "up " : "down ") + juce::String (std::abs (step)) });
                 }
             }
         }
@@ -185,6 +193,26 @@ struct EarTraining
                 }
             }
         }
+        else if (kind == sevenths)
+        {
+            for (int root = 55; root <= 66; ++root)
+            {
+                const int r = root % 12;
+                if ((level <= 2 && r != 0) || (level == 3 && r != 0 && r != 5 && r != 7) || (level == 4 && ! white (root))) continue;
+                for (int type = 0; type < (level == 1 ? 2 : 3); ++type)         // C7, Cmaj7, Cm7
+                {
+                    const std::vector<int> p { root, root + (type == 2 ? 3 : 4), root + 7, root + (type == 1 ? 11 : 10) };
+                    EarQuestion q;
+                    for (int n : p) { q.key << (q.key.isEmpty() ? "" : ",") << n; q.sound.push_back ({ n, 0, 2.0 }); }
+                    q.name = rootName (r) + (type == 0 ? "7" : type == 1 ? "maj7" : "m7");
+                    q.prompt = level < 5 ? "The lowest note is " + noteName (root) + ". Play all four notes." : juce::String ("Play all four notes.");
+                    if (level < 5) q.given = root;
+                    q.together = true;
+                    q.answer = p;
+                    out.push_back (std::move (q));
+                }
+            }
+        }
         else
         {
             const size_t size = (size_t) std::array<int, levels> { 3, 4, 5, 6, 8 }[(size_t) level - 1];
@@ -205,13 +233,13 @@ struct EarTraining
         return out;
     }
 
-    // Ones you missed come more often. Never the same one twice in a row, if there is another.
+    // Ones you missed come more often. Never the same one twice in a row, unless there are so few that this gives the next one away.
     static EarQuestion pick (const std::vector<EarQuestion>& from, const std::map<juce::String, int>& misses, const juce::String& last, juce::Random& random)
     {
         const auto weight = [&] (const EarQuestion& q)
         {
-            if (q.key == last && from.size() > 1) return 0;
-            const auto m = misses.find (q.key);
+            if (q.key == last && from.size() > 3) return 0;
+            const auto m = misses.find (q.learned());
             return m == misses.end() ? 1 : 1 + 2 * m->second;
         };
         int sum = 0;

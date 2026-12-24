@@ -135,11 +135,11 @@ Sections are not joined: a whole playthrough hides each at its own level, so it 
   scales test compares two scales at level 5 pixel by pixel: do the same here.
 - Hints only when asked for (owner's choice).
 
-## 5. Chords and arpeggios (DONE), 7th chords and melodic minor
+## 5. Chords and arpeggios and 7th chords (DONE), melodic minor
 
 Chords are done: `Source/Chords.h`, `tests/chords.cpp`, 60 exercises, and the **Scales** button is now **Exercises**, with a Scales/Chords switch
 in its list. Major and minor arpeggios are done too: `Source/Arpeggios.h`, `tests/arps.cpp`.
-7th chord arpeggios and melodic minor are still to do.
+7th chords (7, maj7, m7) are done, as inversions, arpeggios, ii7-V7-Imaj7 and in ear training. Diminished 7ths and melodic minor are still to do.
 
 - Follow `Source/Scales.h`: made as songs, fingers set as `printed`, progress under their own id prefix (`arpeggio:`,
   `chord:`). Allow those prefixes in `isExercise()`.

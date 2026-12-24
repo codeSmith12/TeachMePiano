@@ -446,9 +446,9 @@ public:
             for (auto& [r, i] : falling)
                 if (std::abs (song.notes[i].start - c.start) < 0.02 && r.getRight() > right) { right = r.getRight(); bottom = r.getBottom(); }
             if (right == 0) continue;
-            auto place = Rectangle<float> (right + 10, bottom - 22, 100, 20);
+            auto place = Rectangle<float> (right + 10, bottom - 22, 180, 20);
             g.setColour (theme->bar);
-            if (c.numeral.isNotEmpty()) g.drawText (c.numeral, place.removeFromLeft (32), Justification::centredLeft, false);
+            if (c.numeral.isNotEmpty()) g.drawText (c.numeral, place.removeFromLeft (jmax (32.0f, 12.0f * (float) c.numeral.length())), Justification::centredLeft, false);
             g.setColour (theme->text);
             g.drawText (c.name, place, Justification::centredLeft, false);
         }
@@ -937,7 +937,7 @@ private:
         auto r = badge.reduced (6, 8);
         g.setColour (theme->bar.withAlpha (strength));
         g.setFont (FontOptions (numbered ? 44.0f : 36.0f, Font::bold));
-        g.drawText (numbered ? chordPlayed.numeral : chordPlayed.name, r.removeFromTop (numbered ? 46.0f : 60.0f), Justification::centred, false);
+        g.drawFittedText (numbered ? chordPlayed.numeral : chordPlayed.name, r.removeFromTop (numbered ? 46.0f : 60.0f).toNearestInt(), Justification::centred, 1, 0.5f);       // long names get narrower
         g.setColour (theme->text.withAlpha (strength));
         g.setFont (FontOptions (18.0f, Font::bold));
         if (numbered) g.drawText (chordPlayed.name, r.removeFromTop (22), Justification::centred, false);
@@ -2471,9 +2471,10 @@ private:
             addChords (chordList[i]);
             addChords (chordList[24 + i]);
         }
-        for (auto& a : Arpeggio::all()) addArpeggio (a, 1, true);
+        for (auto& a : Arpeggio::all()) if (a.seventh == 0) addArpeggio (a, 1, true);
         for (size_t i = 24; i < scaleList.size(); ++i) addScale (scaleList[i], 1, true);
-        for (size_t i = 48; i < chordList.size(); ++i) addChords (chordList[i]);
+        for (size_t i = 48; i < chordList.size(); ++i) addChords (chordList[i]);        // the ones with a 7th last
+        for (auto& a : Arpeggio::all()) if (a.seventh != 0) addArpeggio (a, 1, true);
         for (auto& s : scaleList) addScale (s, 2, false);
         for (auto& a : Arpeggio::all()) addArpeggio (a, 2, false);
         for (auto& s : builtInSongs()) c.songs.push_back ({ String (SongLibrary::builtIn) + s.name, s.name, s.level });

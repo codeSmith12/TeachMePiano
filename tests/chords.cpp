@@ -31,7 +31,7 @@ int main()
     auto text = [] (const String& name)
     {
         String r;
-        for (auto& c : ChordExercise::all()) if (c.name() == name) for (auto& t : c.triads())
+        for (auto& c : ChordExercise::all()) if (c.name() == name) for (auto& t : c.chords())
         {
             r << (r.isEmpty() ? "" : " | ") << t.name() << " =";
             for (int p : t.notes) r << " " << MidiMessage::getMidiNoteName (p, true, true, 4);
@@ -48,28 +48,33 @@ int main()
     want ("Gb major chords, I-IV-V-I", "Gb = F#4 A#4 C#5 | Cb/Gb = F#4 B4 D#5 | Db/F = F4 G#4 C#5 | Gb = F#4 A#4 C#5");
     want ("G# minor chords, i-iv-V-i", "G#m = G#3 B3 D#4 | C#m/G# = G#3 C#4 E4 | D#/F## = G3 A#3 D#4 | G#m = G#3 B3 D#4");
 
+    want ("C7 chord, inversions", "C7 = C4 E4 G4 A#4 | C7/E = E4 G4 A#4 C5 | C7/G = G4 A#4 C5 E5 | C7/Bb = A#4 C5 E5 G5 | C7 = C5 E5 G5 A#5 | C7/Bb = A#4 C5 E5 G5 | C7/G = G4 A#4 C5 E5 | C7/E = E4 G4 A#4 C5 | C7 = C4 E4 G4 A#4");
+    want ("C major chords, ii7-V7-Imaj7", "Dm7 = D4 F4 A4 C5 | G7/D = D4 F4 G4 B4 | Cmaj7 = C4 E4 G4 B4");
+    want ("Ab major chords, ii7-V7-Imaj7", "Bbm7 = A#3 C#4 F4 G#4 | Eb7/Bb = A#3 C#4 D#4 G4 | Abmaj7 = G#3 C4 D#4 G4");
+    ok ("7ths are spelled right", text ("Amaj7 chord, inversions").contains ("Amaj7/G#") && text ("Gb7 chord, inversions").contains ("Gb7/Fb") && text ("F#m7 chord, inversions").contains ("F#m7/E") && text ("Dbmaj7 chord, inversions").contains ("Dbmaj7/C"));
+
     std::set<String> names; bool range = true, kept = true, fits = true, inKey = true, hugs = true, spelled = true;
     for (auto& c : ChordExercise::all())
     {
         names.insert (c.name());
-        const auto s = c.song(); const auto ts = c.triads();
-        fits &= s.length == (c.kind == ChordExercise::pop ? 20 : 16) && s.notes.size() == ts.size() * 6 && s.chordNames.size() == ts.size() && ! s.guessedHands;
+        const auto s = c.song(); const auto ts = c.chords();
+        fits &= s.length == (c.kind == ChordExercise::pop || c.seventh != 0 ? 20 : 16) && s.notes.size() == ts.size() * 2 * (c.seventh != 0 || c.kind == ChordExercise::jazz ? 4 : 3) && s.chordNames.size() == ts.size() && ! s.guessedHands;
         std::set<int> scale; for (int d : { 0, 2, 4, 5, 7, 9, 11 }) scale.insert ((((d + 7 * (c.fifths - (c.minor ? 3 : 0))) % 12) + 12) % 12);
         for (auto& n : s.notes) { range &= n.pitch >= 36 && n.pitch <= 96; kept &= n.finger == n.printed && n.finger > 0; }
         for (size_t i = 0; i < ts.size(); ++i)
         {
             spelled &= ((ts[i].fifths * 7 - ts[i].root) % 12) == 0;
-            for (int p : ts[i].notes) inKey &= scale.count (p % 12) > 0 || (c.minor && (p - c.pitch + 24) % 12 == 11);     // the raised 7th
-            if (i > 0 && c.kind != ChordExercise::inversions) for (int k = 0; k < 3; ++k) hugs &= std::abs (ts[i].notes[k] - ts[i - 1].notes[k]) <= 4;
+            for (int p : ts[i].notes) inKey &= scale.count (p % 12) > 0 || (c.seventh == 10 && ! c.minor && (p - c.pitch + 24) % 12 == 10) || (c.minor && (p - c.pitch + 24) % 12 == 11);     // the raised 7th
+            if (i > 0 && c.kind != ChordExercise::inversions) for (size_t k = 0; k < ts[i].notes.size(); ++k) hugs &= std::abs (ts[i].notes[k] - ts[i - 1].notes[k]) <= 4;
         }
     }
-    ok ("60 exercises, all with different names", names.size() == 60 && ChordExercise::all().size() == 60);
+    ok ("108 exercises, all with different names", names.size() == 108 && ChordExercise::all().size() == 108);
     ok ("right length, every chord has a name", fits); ok ("fits 61 keys", range); ok ("the app shows the given fingers", kept);
     ok ("only notes of the key", inKey); ok ("names match the notes", spelled); ok ("progressions hardly move the hand", hugs);
 
     // in the window
     m.setTheme ("Aurora"); m.showScales(); loop (100); ok ("opens with scales", m.kindButtons[0]->getToggleState() && m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 36);
-    m.kindButtons[2]->onClick(); loop (100); ok ("switches to chords", m.kindButtons[2]->getToggleState() && ! m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 60);
+    m.kindButtons[2]->onClick(); loop (100); ok ("switches to chords", m.kindButtons[2]->getToggleState() && ! m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 108);
     save (m.scaleList->list.createComponentSnapshot (m.scaleList->list.getLocalBounds()), "ch_list.png");
     ok ("toolbar still has two rows", m.scales.getY() == m.speed.getY());
     m.scaleList->list.onChoose ("C major chord, inversions"); loop (150); ok ("opens", m.engine.song.name == "C major chord, inversions" && ! m.scaleList->isVisible() && m.isExercise()); shot ("ch_inv.png");
@@ -97,6 +102,10 @@ int main()
     m.loadChords ("C major chords, I-IV-V-I"); m.setWaiting (true); press ({ 48, 52, 55, 60, 64, 67 }); ok ("Wait for me: moves on and still shows the I you hit", m.engine.position == 4 && shows ("I", "C", "1st chord of C major")); loop (500); shot ("ch_badge_wait.png"); press ({}); m.setWaiting (false);
     m.settingsFile.setValue ("startMode", "keys"); m.loadChords ("C major chords, I-IV-V-I"); m.startPlaying(); press ({ 48, 52, 55, 60, 64, 67 }); ok ("Play: the first chord shows too", m.engine.playing && m.chordHeld); m.togglePlay(); press ({}); m.settingsFile.setValue ("startMode", "now");
     { bool clear = true; for (int keys : { 88, 61 }) { m.settingsFile.setValue ("keys", keys); for (auto& c : ChordExercise::all()) { m.loadChords (c.name()); m.chordPlayed = m.engine.song.chordNames[0]; for (auto& n : m.engine.song.chordNames) { m.engine.seek (n.start); m.createComponentSnapshot (m.getLocalBounds(), true, 0.25f); for (auto& s : m.shown) clear &= ! s.first.expanded (1, 0).intersects (m.badge); } } if (keys == 61) { m.loadChords ("Gb major chord, inversions"); m.engine.seek (6); press ({ 78, 82, 85 }); loop (500); shot ("ch_badge_61.png"); press ({}); } } m.settingsFile.removeValue ("keys"); ok ("never covers a note, with 88 or 61 keys", clear); }
+
+    m.loadChords ("C major chords, ii7-V7-Imaj7"); { String all; for (auto& c : m.engine.song.chordNames) all << c.numeral << " "; ok ("numerals of ii7-V7-Imaj7", all == "ii7 V7 Imaj7 "); }
+    press ({ 62, 65, 69, 72 }); ok ("ii7", shows ("ii7", "Dm7", "2nd chord of C major")); press ({ 62, 65, 69 }); ok ("not without its 7th", ! m.chordHeld); press ({ 60, 64, 67, 71 }); ok ("Imaj7", shows ("Imaj7", "Cmaj7", "1st chord of C major")); m.engine.seek (8); loop (500); shot ("ch_jazz.png");
+    press ({}); m.loadChords ("Bbmaj7 chord, inversions"); press ({ 69, 70, 74, 77 }); ok ("3rd inversion", shows ("", "Bbmaj7/A", "3rd inversion")); m.engine.seek (6); loop (500); shot ("ch_7inv.png"); press ({});
 
     // from memory: two different progressions must look the same when everything is hidden
     std::vector<Image> im;

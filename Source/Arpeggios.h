@@ -4,22 +4,23 @@
 
 struct Arpeggio
 {
-    // Fingers for the root, 3rd and 5th, which repeat in each octave. The first and last note can have their own.
-    struct Fingers { int root, third, fifth, first, last; };
+    // Fingers for the root, 3rd, 5th and 7th, which repeat in each octave. The first and last note can have their own.
+    struct Fingers { int root, third, fifth, first, last, seventh = 0; };
 
     juce::String key, signature;
     int pitch = 60, fifths = 0;                 // the lowest note of the right hand, and its place in the circle of fifths
     bool minor = false;
     Fingers right {}, left {};
+    int seventh = 0;                            // how far the 7th is above the root, 10 or 11, or 0 without one
 
-    juce::String name() const { return key + (minor ? " minor arpeggio" : " major arpeggio"); }
+    juce::String name() const { return seventh != 0 ? key + ChordExercise::suffix (minor, seventh) + " arpeggio" : key + (minor ? " minor arpeggio" : " major arpeggio"); }
 
-    // Both hands, an octave apart, up and back down twice in 4 bars.
+    // Both hands, an octave apart, up and back down twice in 4 bars, or 5 with a 7th.
     Song song (int octaves) const
     {
-        const int steps[] { 0, minor ? 3 : 4, 7 };
-        const int top = 3 * octaves, count = 4 * top + 1;
-        const double beats = 3.0 / top;         // quarter notes in one octave, eighths in two
+        const int steps[] { 0, minor ? 3 : 4, 7, seventh };
+        const int size = seventh != 0 ? 4 : 3, top = size * octaves, count = 4 * top + 1;
+        const double beats = (double) size / top;         // quarter notes in one octave, eighths in two
         Song s;
         s.name = name() + ", " + juce::String (octaves) + (octaves == 1 ? " octave" : " octaves");
         s.bpm = 60;
@@ -29,26 +30,45 @@ struct Arpeggio
             for (int hand : { 1, 0 })           // the lower note first
             {
                 const auto& f = hand == 0 ? right : left;
-                const int inOctave[] { f.root, f.third, f.fifth };
-                Note n { pitch - 12 * hand + 12 * (step / 3) + steps[step % 3], i * beats, i == count - 1 ? 4.0 : beats, hand };
-                n.printed = step == 0 ? f.first : step == top ? f.last : inOctave[step % 3];
+                const int inOctave[] { f.root, f.third, f.fifth, f.seventh };
+                Note n { pitch - 12 * hand + 12 * (step / size) + steps[step % size], i * beats, i == count - 1 ? 4.0 : beats, hand };
+                n.printed = step == 0 ? f.first : step == top ? f.last : inOctave[step % size];
                 n.channel = hand + 1;
                 s.notes.push_back (n);
             }
         }
         // what each note is in the chord, for the badge
-        const juce::String chord = key + (minor ? "m" : "");
-        const int places[] { fifths, fifths + (minor ? -3 : 4), fifths + 1 };
-        const char* const parts[] { "root", "3rd", "5th" };
-        for (int i = 0; i < 3; ++i)
+        const juce::String chord = key + ChordExercise::suffix (minor, seventh);
+        const int places[] { fifths, fifths + (minor ? -3 : 4), fifths + 1, fifths + (seventh == 11 ? 5 : -2) };
+        const char* const parts[] { "root", "3rd", "5th", "7th" };
+        for (int i = 0; i < size; ++i)
             s.noteRoles[(pitch + steps[i]) % 12] = { 0, chord, {}, ChordExercise::noteName (places[i]) + " is the " + parts[i] };
-        s.length = 16;
+        s.length = 4 * size + 4;
         s.prepareSections();
         s.updateFingering();
         return s;
     }
 
-    // Major, then minor, each starting with the keys that have the fewest sharps and flats.
+    // The usual rule for arpeggios with a 7th: 1 2 3 4 in each octave, with the thumb on the root if that is a white key.
+    // From a black key it goes on the first white key on the way: up for the right hand, down for the left. This gives the fingers
+    // of Fergus Black's guide for all C7 kinds of chords (see CLAUDE.md), and the same rule is used for maj7 and m7.
+    void setFingersWithSeventh()
+    {
+        const int steps[] { 0, minor ? 3 : 4, 7, seventh };
+        const auto white = [&] (int i) { return ! juce::MidiMessage::isMidiNoteBlack (pitch + steps[i]); };
+        int up = 0, down = 0;                   // which note of the chord gets each thumb. All black keys: as if white
+        if (! white (0))
+        {
+            for (int i = 3; i > 0; --i) if (white (i)) up = i;
+            for (int i = 1; i < 4; ++i) if (white (i)) down = i;
+        }
+        const auto r = [up] (int i) { return (i - up + 4) % 4 + 1; };
+        const auto l = [down] (int i) { return (down - i + 4) % 4 + 1; };
+        right = { r (0), r (1), r (2), up == 0 ? 1 : up == 1 ? 2 : r (0), up == 0 ? 5 : r (0), r (3) };       // starting on 2 is easier than 4
+        left  = { l (0), l (1), l (2), down == 0 ? 5 : l (0), l (0), l (3) };
+    }
+
+    // Major, then minor, then the ones with a 7th, each starting with the keys that have the fewest sharps and flats.
     // The fingers follow the charts of Robert Kelley and the University of Miami (see CLAUDE.md).
     static const std::vector<Arpeggio>& all()
     {
@@ -78,6 +98,13 @@ struct Arpeggio
                     }
                     out.push_back (a);
                 }
+            for (auto& c : ChordExercise::all())
+            {
+                if (c.seventh == 0) continue;
+                Arpeggio a { c.key, c.signature, c.pitch, c.fifths, c.minor, {}, {}, c.seventh };
+                a.setFingersWithSeventh();
+                out.push_back (a);
+            }
             return out;
         }();
         return list;

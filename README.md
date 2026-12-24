@@ -80,9 +80,11 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Chords: every major and minor chord with its inversions, and the progressions I-IV-V-I (i-iv-V-i in minor) and I-V-vi-IV in
   each key, with the usual fingers and the name and number (I, IV, V, vi) of each chord beside it. A badge at the right shows
   the number of the chord you press.
-- Ear training (Exercises, then Ear training): hear something and find it on your piano. Single notes, intervals, major or minor chords,
+- Ear training (Exercises, then Ear training): hear something and find it on your piano. Intervals (distances, such as a 5th) start on a different key each time. Single notes, intervals, major or minor chords, 7th chords,
   inversions and short melodies, each with five levels. A round is ten questions: 8 or more right go up a level, 5 or fewer go
   down. Hear each one as often as you like. The ones you miss come back more often.
+- 7th chords: C7, Cmaj7 and Cm7 on every key, with their inversions and as arpeggios, and the progression ii7-V7-Imaj7 in each
+  major key. Type 7 in the list to find them. Ear training has them too.
 - Learning scales, arpeggios and chords by heart: the notes disappear in five levels, from all shown to nothing shown. Two clean runs in a row
   (95% or better, no hints) take you up a level and a rough one takes you down. The gaps differ each time. Press H for a
   hint. Use the Level button to pick a level yourself or stop it changing. Each hand has its own level.

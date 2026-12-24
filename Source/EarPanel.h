@@ -164,7 +164,7 @@ private:
     void answered (bool good)
     {
         results.push_back (good);
-        EarTraining::remember (progress.misses, question.key, good);
+        EarTraining::remember (progress.misses, question.learned(), good);
         state = good ? right : wrong;
         if (good) goOnAt = clock() + 1.4;
         else

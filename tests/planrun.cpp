@@ -25,7 +25,7 @@ int main()
     const File folder = m.settingsFile.getFile().getSiblingFile ("progress"); if (! folder.getFullPathName().contains ("Falling Notes Test")) return 9;
     folder.deleteRecursively(); for (auto* k : { "planMinutes", "autoLevel", "exercises" }) m.settingsFile.removeValue (k); m.settingsFile.setValue ("startMode", "keys"); m.setTheme ("Aurora");
 
-    { bool all = true; const auto c = MainComponent::catalogue(); std::set<String> ids; for (auto& e : c.exercises) { all &= m.openPiece (e.id) && m.progress.id == e.id && m.engine.song.name == e.title; ids.insert (e.id); } for (auto& s : c.songs) all &= m.openPiece (s.id) && m.progress.id == s.id; ok ("everything in the catalogue opens", all && c.exercises.size() == 180 && ids.size() == 180 && c.songs.size() == 41); }
+    { bool all = true; const auto c = MainComponent::catalogue(); std::set<String> ids; for (auto& e : c.exercises) { all &= m.openPiece (e.id) && m.progress.id == e.id && m.engine.song.name == e.title; ids.insert (e.id); } for (auto& s : c.songs) all &= m.openPiece (s.id) && m.progress.id == s.id; ok ("everything in the catalogue opens", all && c.exercises.size() == 300 && ids.size() == 300 && c.songs.size() == 41); }
 
     // your own song: found where it was opened from, and not once it is gone
     { const File mine = out.getChildFile ("Plan test tune.mid"); mine.replaceWithData (BinaryData::OdeToJoy_mid, (size_t) BinaryData::OdeToJoy_midSize); m.loadSong (mine); ok ("no file is made just by opening a song", ! m.store.fileFor ("Plan test tune").existsAsFile());

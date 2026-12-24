@@ -52,13 +52,27 @@ int main()
                 fingers &= same;
             }
         }
-    ok ("all 24 are in the chart, with its fingers", checked == 24 && Arpeggio::all().size() == 24 && fingers);
+    ok ("all 24 are in the chart, with its fingers", checked == 24 && Arpeggio::all().size() == 60 && fingers);
+    // Two octaves of the ones with a 7th, typed in. The first five rows are Fergus Black's (2 to start the right hand where he allows it);
+    // the rest follow his rule: the thumb on the first white key.
+    const Row sevenths[] {
+        { "C7,D7,E7,F7,G7,A7,B7,Cmaj7,Dmaj7,Emaj7,Fmaj7,Gmaj7,Amaj7,Bmaj7,Cm7,Dm7,Em7,Fm7,Gm7,Am7,Bm7,Ebm7", "123412345", "543214321" },
+        { "Gb7", "234123412", "432143214" }, { "Eb7,Ab7", "212341234", "214321432" }, { "Db7", "212341234", "432143214" }, { "Bb7", "212341234", "321432143" },
+        { "Dbmaj7,Ebmaj7,Abmaj7,Bbmaj7", "212341234", "432143214" }, { "Gbmaj7", "234123412", "432143214" },
+        { "F#m7", "212341234", "432143214" }, { "C#m7", "212341234", "432143214" }, { "G#m7", "212341234", "214321432" }, { "Bbm7", "341234123", "321432143" } };
+    int seen = 0; bool same7 = true;
+    for (auto& row : sevenths) for (auto& key : StringArray::fromTokens (row.keys, ",", ""))
+    {
+        auto* a = find (key + " arpeggio"); if (a == nullptr) { ok (key.toRawUTF8(), false); continue; } ++seen;
+        for (int h : { 0, 1 }) { const auto s = a->song (2); String up; for (auto& n : s.notes) if (n.hand == h && up.length() < 9) up << n.finger; if (up != (h == 0 ? row.right : row.left)) { same7 = false; std::printf ("      %s, hand %d: %s\n", key.toRawUTF8(), h, up.toRawUTF8()); } }
+    }
+    ok ("all 36 with a 7th have the right fingers", seen == 36 && same7);
     for (auto& a : Arpeggio::all())
     {
         names.insert (a.name());
         for (int o : { 1, 2 })
         {
-            const auto s = a.song (o); range &= s.length == 16 && s.notes.size() == size_t (2 * (12 * o + 1)) && std::abs (s.notes.back().start + s.notes.back().length - 16) < 0.001;
+            const auto s = a.song (o); const int size = a.seventh != 0 ? 4 : 3; range &= s.length == 4 * size + 4 && s.notes.size() == size_t (2 * (4 * size * o + 1)) && std::abs (s.notes.back().start + s.notes.back().length - s.length) < 0.001;
             for (int h : { 0, 1 })
             {
                 std::vector<Note> v; for (auto& n : s.notes) if (n.hand == h) v.push_back (n);
@@ -70,15 +84,15 @@ int main()
                     if (white && v[i].finger == 1 && isBlackKey (v[i].pitch)) thumbs = false;
                     if (i > 0) repeats &= v[i].finger != v[i - 1].finger;
                 }
-                const int root = v[0].pitch; notes &= v[1].pitch == root + (a.minor ? 3 : 4) && v[2].pitch == root + 7 && v[3].pitch == root + 12 && v[(size_t) (3 * o)].pitch == root + 12 * o;
+                const int root = v[0].pitch; notes &= v[1].pitch == root + (a.minor ? 3 : 4) && v[2].pitch == root + 7 && (a.seventh == 0 || v[3].pitch == root + a.seventh) && v[(size_t) size].pitch == root + 12 && v[(size_t) (size * o)].pitch == root + 12 * o;
             }
         }
     }
-    ok ("names differ", names.size() == 24); ok ("root, 3rd, 5th, octave", notes); ok ("4 bars, fits 61 keys", range); ok ("the app shows the given fingers", kept); ok ("same way down as up", back);
+    ok ("names differ", names.size() == 60); ok ("root, 3rd, 5th, octave", notes); ok ("4 bars, fits 61 keys", range); ok ("the app shows the given fingers", kept); ok ("same way down as up", back);
     ok ("no thumb on a black key, unless there are no white ones", thumbs); ok ("no finger twice in a row", repeats); ok ("every note has its place in the chord", roles);
 
     // in the window
-    m.setTheme ("Aurora"); m.showScales(); m.kindButtons[1]->onClick(); loop (100); ok ("lists arpeggios", m.kindButtons[1]->getToggleState() && m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 24);
+    m.setTheme ("Aurora"); m.showScales(); m.kindButtons[1]->onClick(); loop (100); ok ("lists arpeggios", m.kindButtons[1]->getToggleState() && m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 60);
     save (m.scaleList->list.createComponentSnapshot (m.scaleList->list.getLocalBounds()), "arp_list.png");
     m.scaleList->list.onChoose ("C minor arpeggio"); ok ("opens in one octave", m.engine.song.name == "C minor arpeggio, 1 octave" && m.isExercise() && m.isArpeggio());
     m.showScales(); m.scaleOctaves->onClick(); m.loadArpeggio ("C minor arpeggio"); loop (60); ok ("and in two", m.engine.song.name == "C minor arpeggio, 2 octaves" && m.badge.isEmpty());
@@ -87,6 +101,8 @@ int main()
     m.key (60, true, 0); ok ("root", shows ("Cm", "C is the root")); m.key (60, false, 0); ok ("dims after letting go", ! m.chordHeld);
     m.key (63, true, 0); ok ("3rd, with the right name", shows ("Cm", "Eb is the 3rd")); m.key (63, false, 0); m.key (67, true, 0); ok ("5th", shows ("Cm", "G is the 5th")); m.key (67, false, 0);
     ok ("a note outside the chord is not named", ! tap (62) && m.chordPlayed.detail == "G is the 5th");
+
+    m.loadArpeggio ("Amaj7 arpeggio"); m.key (68, true, 0); ok ("7th", shows ("Amaj7", "G# is the 7th")); m.key (68, false, 0); m.loadArpeggio ("Dbmaj7 arpeggio"); m.engine.seek (3); m.key (72, true, 0); loop (500); shot ("arp_7.png"); m.key (72, false, 0); m.loadArpeggio ("C minor arpeggio");
 
     // a whole run in Wait for me
     m.hands = 3; m.goTo (0); m.setWaiting (true);

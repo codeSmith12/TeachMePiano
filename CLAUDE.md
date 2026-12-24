@@ -52,6 +52,9 @@ the notes (Song::chordNames, hidden with them). The badge (drawChordBadge) shows
 Arpeggios (Source/Arpeggios.h, "arpeggio:" names): root position, major and minor. Fingers from two full charts that agree, robertkelleyphd.com/home/arpfing.htm and
 www.cs.miami.edu/~burt/music/finger-charts.html, except the left hand in Gb (3 as in Kelley, 4 in Miami) and which finger starts the right hand on Ab, Db, Eb, F#m,
 C#m and G#m (2 as in Kelley, 3 in Miami). Song::noteRoles gives the badge its root, 3rd and 5th.
+7th chords (7, maj7, m7; no diminished): inversions and ii7-V7-Imaj7 in Chords.h, arpeggios in Arpeggios.h, a kind in ear training. Arpeggio fingers: Fergus Black's guide to
+dominant sevenths (ABRSM grade 8) and piano-play-it.com/support-files/arpeggios-dominant-7-chords.pdf agree except the left hand in Db7 (4321 as in Black). No full chart was found for
+maj7 and m7, so those follow Black's rule: thumb on the first white key (setFingersWithSeventh). Chord fingers: masterpiano.com for the inversions, where sites differ; root position is agreed.
 Melodic minor is left out: its fingers differ going up and coming down.
 
 Built-in pianos (Source/Pianos.h): Bright grand, Dark grand and Soft felt are one set of recordings (Salamander Grand Piano V3, CC BY 3.0:
@@ -76,9 +79,9 @@ displays live BPM above the Speed slider, and plays song MIDI notes using their 
 Daily practice plan (Source/Plan.h chooses, Source/PlanPanel.h shows it, PlanRun in Main.cpp runs it): warm-up, trouble spots, from memory (exercises, and songs with hiding turned on),
 new song or favourite. Exercises come back after 1, 2, 4, 8, then 16 days. Only playing time on the part's own piece counts, and it moves on only from a result card or
 between drill passes, never while playing. Never opens by itself. The owner's own songs need SongProgress::path (saved from Dec 23, 2026) or a file in Falling Notes Songs.
-Ear training (Source/EarTraining.h makes the questions, Source/EarPanel.h is the screen, "ear:" names): five kinds, five levels, ten questions a round.
+Ear training (Source/EarTraining.h makes the questions, Source/EarPanel.h is the screen, "ear:" names): six kinds, five levels, ten questions a round.
 Nothing about the answer may show on the keys before it is given. A whole answer in another octave is right. Sounds are a made-up Take played with startReplay, so the
-song does not move. The level is in SongProgress::fading[3], missed questions in SongProgress::misses. Not in the daily plan yet (Plan.h skips "ear:" names).
+song does not move. The level is in SongProgress::fading[3], missed questions in SongProgress::misses (for intervals the distance, EarQuestion::topic, as each starts on another key). Not in the daily plan yet (Plan.h skips "ear:" names).
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine
