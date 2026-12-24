@@ -52,18 +52,24 @@ public:
         }
         else if (state == wrong && clock() >= listenUntil)  // playing it right is the way on
         {
+            hearAt = 0;                                     // you are already playing it
             const auto s = answer2.press (question, pitch);
             if (s == EarAnswer::right) { fixed = true; goOnAt = clock() + 1.0; update(); }
             else if (s == EarAnswer::wrong) answer2 = {};
         }
     }
 
-    void release (int pitch) { held.erase (pitch); repaint(); }
+    void release (int pitch) { held.erase (pitch); releasedAt = clock(); repaint(); }
 
     // call often
     void tick()
     {
-        if (goOnAt > 0 && clock() >= goOnAt && held.empty()) next();
+        if (goOnAt > 0 && clock() >= goOnAt && held.empty() && clock() >= releasedAt + afterRelease) next();
+        if (hearAt > 0 && clock() >= hearAt)
+        {
+            hearAt = 0;
+            if (onPlay) onPlay (question.sound);
+        }
     }
 
     void resized() override
@@ -118,7 +124,7 @@ private:
         results.clear();
         change = 0;
         state = ready;
-        goOnAt = 0;
+        goOnAt = hearAt = 0;
         if (onStop) onStop();
         if (onSave) onSave();
         update();
@@ -134,7 +140,7 @@ private:
 
     void next()
     {
-        goOnAt = 0;
+        goOnAt = hearAt = 0;
         if ((int) results.size() >= EarTraining::perRound) return finish();
         if (pool.empty()) return;
         question = EarTraining::pick (pool, progress.misses, question.key, random);
@@ -148,6 +154,7 @@ private:
     void hear()
     {
         if (state == ready || state == finished) return;
+        hearAt = 0;
         if (state == asking) answer = {};                   // a fresh try
         listenUntil = clock() + (state == asking ? question.listenUntil() : 0);
         if (onPlay) onPlay (question.sound);
@@ -162,7 +169,7 @@ private:
         if (good) goOnAt = clock() + 1.4;
         else
         {
-            if (onPlay) onPlay (question.sound);            // so that you hear it while you see it
+            hearAt = clock() + 0.7;                         // so that you hear it while you see it, but your own note first
             listenUntil = clock() + 0.3;                    // not the rest of a chord you were still pressing
         }
         update();
@@ -296,7 +303,8 @@ private:
     bool fixed = false;
     std::vector<bool> results;
     int change = 0;
-    double listenUntil = 0, goOnAt = 0;
+    static constexpr double afterRelease = 0.6;      // seconds of quiet between your note and the next question
+    double listenUntil = 0, goOnAt = 0, hearAt = 0, releasedAt = 0;
     std::set<int> held;
     juce::Random random;
     juce::TextButton main, again { "Hear it again" }, show { "I don't know" }, close { "Back to practice" };

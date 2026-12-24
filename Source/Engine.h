@@ -295,6 +295,15 @@ public:
         const juce::ScopedTryLock sl (lock);
         if (! sl.isLocked()) return;
 
+        // letting go of a key leaves the same note sounding if it is being played for you, until that one ends
+        if (replayActive)
+        {
+            juce::MidiBuffer kept;
+            for (const auto m : midi)
+                if (! (m.getMessage().isNoteOff() && replaySounding[m.getMessage().getNoteNumber()])) kept.addEvent (m.getMessage(), m.samplePosition);
+            midi.swapWith (kept);
+        }
+
         // Stop only what the song started. Keys you are holding keep sounding until you let go.
         auto stopSongNote = [&] (int pitch, int at)
         {
@@ -365,7 +374,7 @@ public:
                 }
                 else if (ev.kind == TakeEvent::noteOff)
                 {
-                    midi.addEvent (juce::MidiMessage::noteOff (1, ev.pitch), at);
+                    if (! keyboard.isNoteOnForChannels (0xffff, ev.pitch)) midi.addEvent (juce::MidiMessage::noteOff (1, ev.pitch), at);     // not a key you are holding
                     replaySounding[ev.pitch] = false;
                 }
                 else if (ev.kind == TakeEvent::pedal)
