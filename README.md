@@ -26,7 +26,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   are divided every 8 bars, or more for long songs.
 - Loop section / Loop 2 bars: repeat the current section, or two bars from where you are.
   Works with Play, Wait for me and the arrow keys. Click again to stop looping.
-- Wait for me: holds until you press the right keys. It is on when the app starts; Play turns it off. Keep long notes down: if you let one go too soon, press it again to go on.
+- Wait for me: holds until you press the right keys. It is on when the app starts; Play turns it off. Keep long notes down: if you let one go too soon, press it again to go on. Being slightly early or uneven is fine.
 - Memory test: hides everything while you play the chosen hand from memory, then grades the notes
   and lists bars to practice. Timing is not graded. Tests the loop if one is on, otherwise the whole
   song. Space finishes, Escape leaves.

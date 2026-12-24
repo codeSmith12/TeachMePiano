@@ -62,6 +62,26 @@ int main()
     down (36); up (36); down (60); ok ("out of reach: may be let go", at (2));
     up (60); down (38); ok ("and is not asked for later", at (3));
 
+    // A little early or uneven is fine. later() makes it seem that time has passed.
+    auto later = [&] (double s) { for (auto& [p, k] : m.nextKeys) k.when -= s; for (auto& [p, t] : m.justLetGo) t -= s; m.followEarlyKeys(); };
+    auto lines = [&] { start (3); m.engine.song.notes = { { 64, 0, 1, 0 }, { 48, 0, 1, 1 }, { 65, 1, 1, 0 }, { 50, 1, 1, 1 }, { 67, 2, 1, 0 }, { 52, 2, 1, 1 }, { 69, 3, 1, 0 } }; m.goTo (0); };
+    lines(); down (64); up (64); down (65); later (0.1); ok ("one hand ahead: not wrong", at (0) && m.run.wrong == 0 && m.held[65].good); down (48); ok ("this step is done", at (1)); down (50); ok ("and the early note counts", at (2) && m.run.wrong == 0);
+    lines(); down (64); down (65); up (65); later (0.1); down (48); down (50); ok ("also if it was let go again", at (2) && m.run.wrong == 0);
+    lines(); down (64); down (65); down (50); down (48); ok ("a whole step early", at (2) && m.run.wrong == 0);
+    lines(); down (64); down (65); later (0.3); ok ("too early is wrong", m.run.wrong == 1 && ! m.held[65].good); down (48); ok ("and blocks", at (0)); up (65); ok ("until it is let go", at (1)); down (50); ok ("and has to be played again", at (1)); down (65); ok ("which moves on", at (2));
+    lines(); down (64); down (65); up (65); later (0.3); ok ("too early and let go is wrong too, once", m.run.wrong == 1); later (0.3); ok ("only once", m.run.wrong == 1);
+    lines(); down (67); ok ("two steps ahead is wrong at once", m.run.wrong == 1 && ! m.held[67].good);
+    lines(); down (64); up (64); later (0.1); down (48); ok ("an uneven chord counts", at (1)); up (48);
+    down (65); up (65); later (0.2); down (50); ok ("but not a broken one", at (1)); down (65); ok ("until it is together", at (2));
+    lines(); down (65); m.stepNote (1); down (50); ok ("the arrow keys forget early notes", at (1));
+    start (3); m.engine.song.notes = { { 48, 0, 2, 1 }, { 64, 0, 1, 0 }, { 65, 1, 0.5, 0 }, { 67, 1.5, 0.5, 0 }, { 69, 2, 1, 0 } }; m.goTo (0);
+    down (48); down (64); down (65); up (48); ok ("half a beat left: may be let go", at (1.5) && m.letGo().empty()); down (67); ok ("and moves on", at (2));
+    start (3); m.engine.song.notes = { { 48, 0, 1, 1 }, { 64, 0, 0.5, 0 }, { 65, 0.5, 0.5, 0 }, { 48, 1, 1, 1 }, { 67, 1, 1, 0 }, { 60, 2, 1, 0 } }; m.goTo (0);
+    down (48); down (64); up (48); down (48); down (65); down (67); ok ("the same note again, early", at (2) && m.run.wrong == 0);
+    start (3); m.engine.song.notes = { { 64, 0, 1, 0 }, { 48, 0, 1, 1 }, { 65, 1, 1, 0 } }; m.goTo (0);
+    m.pendingTake = { { TakeEvent::noteOn, 64, 0.7f, 0, 0 }, { TakeEvent::noteOn, 65, 0.7f, 0, 0.1 }, { TakeEvent::noteOn, 48, 0.7f, 0, 0.2 } }; down (64); down (65); down (48);
+    ok ("early with the last note: the song is done, all right", ! m.run.active && m.card != nullptr && m.progress.runs.back().percent() == 100 && m.lastTake != nullptr && m.lastTake->missedIndices.empty() && m.lastTake->notes[1].status == TakeNote::onTime); m.closeCard();
+
     // a player who holds what is asked for gets through every built-in song
     for (auto& s : builtInSongs())
     {

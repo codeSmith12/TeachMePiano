@@ -610,6 +610,7 @@ private:
         if (run.active && ! replayMode && test == nullptr)
             pendingTake.insert (pendingTake.end(), captured.begin(), captured.end());
         for (auto& m : messages) key (m.pitch, m.down, m.beat);
+        followEarlyKeys();
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
         followRun();
@@ -788,7 +789,12 @@ private:
 
     bool mine (const Note& n) const { return (hands & (1 << n.hand)) != 0; }
 
-    // Wait for me: move on only when the whole chord is held, freshly pressed, with no wrong key down.
+    // Wait for me does not ask for exact timing. In seconds, except the last, which is in beats.
+    static constexpr double earlyGrace = 0.25;      // a note of the next step may come this long before this step is done
+    static constexpr double chordGrace = 0.15;      // a note of a chord still counts this long after it is let go
+    static constexpr double endGrace = 0.5;         // a long note may be let go when this little of it is left
+
+    // Wait for me: move on only when the whole chord is pressed together, freshly, with no wrong key down.
     void key (int pitch, bool down, double beat)
     {
         if (replayMode) return;         // live keys still sound through the engine, without recording or marking
@@ -798,18 +804,21 @@ private:
             if (down) test->press (pitch, beat);
             return;
         }
+        followEarlyKeys();
         if (! down) held.erase (pitch);
         else
         {
             bool good = false;
             for (auto i : chord()) good = good || engine.song.notes[i].pitch == pitch;
             const bool again = ! good && stillSounding (pitch);        // let go too soon and pressed again
-            held[pitch] = { good || again, handFor (pitch) };
-            if (waiting && ! good && ! again && card == nullptr) countWrong (pitch);
+            const bool soon = waiting && ! good && card == nullptr && ! hasPanel() && letGo().count (pitch) == 0 && isNext (pitch);
+            held[pitch] = { good || again || soon, handFor (pitch) };
+            if (soon) nextKeys[pitch] = { clock(), again };
+            else if (waiting && ! good && ! again && card == nullptr) countWrong (pitch);
             if (good) fresh.insert (pitch);
             countKey (pitch, beat);
         }
-        if (! down) fresh.erase (pitch);
+        if (! down && fresh.erase (pitch) > 0) justLetGo[pitch] = clock();
         if (engine.song.noteRoles.empty()) findChordPlayed();
         else findNoteRole (pitch, down);
         if (drill.active && drill.waitingToStart && card == nullptr && ! hasPanel())
@@ -841,17 +850,64 @@ private:
         }
         if (! waiting || card != nullptr || hasPanel()) return;
 
+        while (stepIfPlayed()) {}       // again if you were early with all of the next step too
+    }
+
+    // Wait for me: goes to the next step if you have played this one. Returns true if it did.
+    bool stepIfPlayed()
+    {
         const auto wanted = chord();
-        if (wanted.empty()) return;
-        for (auto i : wanted) if (fresh.count (engine.song.notes[i].pitch) == 0) return;
-        for (auto& [p, h] : held) if (! h.good) return;
-        if (! letGo().empty()) return;
+        if (wanted.empty()) return false;
+        for (auto i : wanted)
+        {
+            const int p = engine.song.notes[i].pitch;
+            const auto gone = justLetGo.find (p);
+            if (fresh.count (p) == 0 && (gone == justLetGo.end() || clock() - gone->second > chordGrace)) return false;
+        }
+        for (auto& [p, h] : held) if (! h.good) return false;
+        if (! letGo().empty()) return false;
         auto keep = longNotes;
         keep.insert (wanted.begin(), wanted.end());
+        const auto early = nextKeys;
         const double before = engine.position;
-        if (countChord (wanted)) return;
-        stepNote (1);                                       // forgets the long notes, as any other jump does
+        if (countChord (wanted)) return false;
+        stepNote (1);                                       // forgets the long notes and early keys, as any other jump does
         if (engine.position > before) longNotes = notesToHold (keep);
+
+        for (auto& [p, k] : early)                          // now they are on time
+        {
+            if (held.count (p) > 0) fresh.insert (p);
+            else justLetGo[p] = clock();
+            for (auto e = pendingTake.rbegin(); e != pendingTake.rend(); ++e)      // and right in Hear it back
+                if (e->kind == TakeEvent::noteOn && e->pitch == p) { e->beat = engine.position; break; }
+            if (! engine.song.noteRoles.empty()) findNoteRole (p, true);
+        }
+        return ! early.empty();
+    }
+
+    // Is it one of your notes in the step after this one?
+    bool isNext (int pitch) const
+    {
+        const double next = nextStep (1);
+        if (next < 0) return false;
+        for (auto& n : engine.song.notes)
+            if (mine (n) && n.pitch == pitch && std::abs (n.start - next) <= 0.02) return true;
+        return false;
+    }
+
+    // Keys pressed for the next step are wrong after all if this step is not done soon after.
+    void followEarlyKeys()
+    {
+        for (auto it = nextKeys.begin(); it != nextKeys.end();)
+        {
+            if (clock() - it->second.when <= earlyGrace) { ++it; continue; }
+            if (waiting && ! it->second.again && card == nullptr && ! hasPanel())
+            {
+                countWrong (it->first);
+                if (const auto h = held.find (it->first); h != held.end()) h->second.good = false;
+            }
+            it = nextKeys.erase (it);
+        }
     }
 
     // Of the notes you have played, those that must still be down at the current position. Left out are notes that are
@@ -865,7 +921,7 @@ private:
         for (auto it = played.rbegin(); it != played.rend(); ++it)      // the latest first
         {
             const auto& n = notes[*it];
-            if (! mine (n) || n.start + n.length <= engine.position + 0.2 || now.count (n.pitch) > 0) continue;
+            if (! mine (n) || n.start + n.length <= engine.position + endGrace + 0.02 || now.count (n.pitch) > 0) continue;
             auto together = keys[n.hand];
             together.insert (n.pitch);
             const bool between = ! keys[n.hand].empty() && n.pitch > *keys[n.hand].begin() && n.pitch < *keys[n.hand].rbegin();
@@ -908,7 +964,8 @@ private:
         return out;
     }
 
-    void stepNote (int direction)
+    // where the next or previous of your notes starts; below 0 if there is none
+    double nextStep (int direction) const
     {
         const double now = engine.position;
         double target = -1;
@@ -926,6 +983,12 @@ private:
                 if (mine (n) && n.start >= engine.getLoopStart() - 0.02 && n.start < engine.getLoopEnd() - 0.02) { first = n.start; break; }
             if (first >= 0 && (target < first || target >= engine.getLoopEnd() - 0.02)) target = first;
         }
+        return target;
+    }
+
+    void stepNote (int direction)
+    {
+        const double target = nextStep (direction);
         if (target < 0) return;
         engine.playing = false;
         moveTo (target);
@@ -945,6 +1008,8 @@ private:
         stopCountdown();
         closeCard();
         fresh.clear();
+        justLetGo.clear();
+        nextKeys.clear();
         longNotes.clear();
         engine.seek (beat);
         if (waiting && chord().empty())
@@ -3027,6 +3092,9 @@ private:
     std::deque<double> recentNotes;     // when the song's notes of the last second started
     std::map<int, Held> held;           // by pitch
     std::set<int> fresh;                // wanted notes pressed for this step
+    std::map<int, double> justLetGo;    // those let go again, and when
+    struct NextKey { double when; bool again; };        // again: it still sounded, so it is never a wrong key
+    std::map<int, NextKey> nextKeys;    // Wait for me: notes of the next step pressed a little early
     ChordName chordPlayed {};           // the chord you pressed last, in chord exercises; no name if none
     bool chordHeld = false;             // and whether you are still holding it
     double chordPlayedAt = 0;

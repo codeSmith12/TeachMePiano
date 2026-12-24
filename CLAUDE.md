@@ -99,7 +99,8 @@ plugin target.
 ## Behaviour the owner asked for
 - Wait for me is on when the app starts (waitAtStart, called by the app and not by the tests' window).
 - Wait for me advances only when all notes are held together, freshly pressed, with no
-  wrong key held.
+  wrong key held. Timing need not be exact (earlyGrace, chordGrace, endGrace in Main.cpp): a note of the next step may come 0.25 s early, a chord note
+  still counts 0.15 s after it is let go, and a long note may be let go with half a beat left. Notes further ahead are wrong at once.
   Long notes must stay down: if one is let go too soon, the song waits until it is pressed again, which does not count as
   a wrong key. Notes the hand cannot reach along with what it plays next (over an octave) may be let go (notesToHold).
 - Left/right arrows move one note or chord, not a bar or section.
