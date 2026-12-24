@@ -1,10 +1,10 @@
 // The daily practice plan: chooses what to practice from what you have played. No UI here.
 #pragma once
-#include "Progress.h"
+#include "EarTraining.h"
 
 struct Plan
 {
-    enum Kind { warmUp, trouble, memory, newSong, favourite };
+    enum Kind { warmUp, trouble, memory, newSong, favourite, ear };
 
     struct Choice
     {
@@ -25,19 +25,37 @@ struct Plan
     };
 
     // What there is to practice, in the order to learn it. Songs are the ones that come with the app.
-    struct Piece { juce::String id, title, level {}; bool offer = true; };     // offer: may be suggested before it was ever played
+    struct Piece { juce::String id, title, level {}; bool offer = true; juce::String topic {}; };     // offer: may be suggested before it was ever played
     struct Catalogue
     {
         std::vector<Piece> exercises, songs;
+        std::set<juce::String> off;                             // topics you do not want in your plan
         std::function<bool (const SongProgress&)> canOpen;      // for your own songs, which may have been moved
     };
+
+    // What a plan can be made of, for you to choose from. Kept as the ones turned off, so that new ones are on.
+    enum Group { exercises, earTraining, songs };
+    struct Topic { juce::String id, name; Group group; };
+    static const std::vector<Topic>& topics()
+    {
+        static const std::vector<Topic> list = []
+        {
+            std::vector<Topic> out;
+            for (auto* n : { "Major scales", "Minor scales", "Melodic minor scales", "Arpeggios", "Chord inversions", "Chord progressions", "7th chords", "9th chords" }) out.push_back ({ n, n, exercises });
+            for (int k = 0; k < EarTraining::kinds; ++k) out.push_back ({ EarTraining::id (k), EarTraining::kindName (k), earTraining });
+            for (auto k : { trouble, memory, newSong, favourite }) out.push_back ({ kindName (k), kindName (k), songs });
+            return out;
+        }();
+        return list;
+    }
+    static juce::String groupName (Group g) { return g == exercises ? "Exercises" : g == earTraining ? "Ear training" : "Songs and memory"; }
 
     int minutes = 15;
     std::vector<Item> items;
 
     static juce::String kindName (Kind k)
     {
-        return k == warmUp ? "Warm-up" : k == trouble ? "Trouble spots" : k == memory ? "From memory" : k == newSong ? "Something new" : "A song you enjoy";
+        return k == warmUp ? "Warm-up" : k == trouble ? "Trouble spots" : k == memory ? "From memory" : k == newSong ? "Something new" : k == ear ? "Ear training" : "A song you enjoy";
     }
 
     //==============================================================================
@@ -92,8 +110,10 @@ struct Plan
         struct Due { int overdue; Choice choice; };
         std::vector<Due> due;
         std::vector<Choice> fresh, resting;
+        const auto on = [&] (const juce::String& topic) { return catalogue.off.count (topic) == 0; };
         for (auto& e : catalogue.exercises)
         {
+            if (! on (e.topic)) continue;
             if (auto* runs = runsOf (e.id))
             {
                 const auto r = review (*runs);
@@ -116,7 +136,7 @@ struct Plan
         for (auto& e : catalogue.exercises)
         {
             auto* runs = runsOf (e.id);
-            if (runs == nullptr) continue;
+            if (runs == nullptr || ! on (e.topic)) continue;
             const auto& s = *played[e.id];
             const int ago = today - dayOf (juce::Time (runs->back().when));
             int hands = 0;
@@ -164,7 +184,7 @@ struct Plan
         }
         std::sort (work.begin(), work.end(), [] (auto& a, auto& b) { return a.doneToday != b.doneToday ? b.doneToday : a.when > b.when; });
         Item spots { trouble };
-        for (auto& w : work) spots.choices.push_back (w.choice);
+        if (on (kindName (trouble))) for (auto& w : work) spots.choices.push_back (w.choice);
 
         // From memory, songs: only those you turned it on for. The first section you have started on and do not know yet.
         for (auto& s : all)
@@ -185,12 +205,12 @@ struct Plan
             byHeart.push_back ({ latest->when > 0 ? today - dayOf (juce::Time (latest->when)) : 0, c });
         }
         std::stable_sort (byHeart.begin(), byHeart.end(), [] (auto& a, auto& b) { return a.overdue > b.overdue; });
-        for (auto& b : byHeart)
+        if (on (kindName (memory))) for (auto& b : byHeart)
             if ((warm.choices.empty() || b.choice.id != warm.now().id) && (spots.choices.empty() || b.choice.id != spots.now().id)) heart.choices.push_back (b.choice);
 
         // Something new, when there is no song being worked on: the next song at the level you play well.
         Item next { newSong };
-        if (spots.choices.empty())
+        if (spots.choices.empty() && on (kindName (newSong)))
         {
             size_t from = 0;
             for (size_t i = 0; i < catalogue.songs.size(); ++i)
@@ -206,10 +226,36 @@ struct Plan
                 }
         }
 
+        // Ear training: the kind that has waited longest. A new kind comes in once you are past the first level of the others.
+        Item listen { ear };
+        {
+            std::vector<Due> kinds;
+            bool ready = true;
+            Choice fresh2;
+            for (int k = 0; k < EarTraining::kinds; ++k)
+            {
+                const auto id = EarTraining::id (k);
+                if (! on (id)) continue;
+                const SongProgress* saved = nullptr;
+                for (auto& s : all) if (s.id == id && ! s.runs.empty()) saved = &s;
+                if (saved == nullptr)
+                {
+                    if (fresh2.id.isEmpty()) fresh2 = { id, EarTraining::kindName (k), kinds.empty() ? "Find what you hear on the piano" : "A new kind to try" };
+                    continue;
+                }
+                const int ago = today - dayOf (juce::Time (saved->runs.back().when)), level = saved->fading[3].level;
+                ready = ready && level > 1;
+                kinds.push_back ({ ago, { id, EarTraining::kindName (k), "Level " + juce::String (level) + " of " + juce::String (EarTraining::levels) + ", last played " + daysAgo (ago) } });
+            }
+            if (fresh2.id.isNotEmpty()) kinds.push_back ({ ready ? 3 : 0, fresh2 });
+            std::stable_sort (kinds.begin(), kinds.end(), [] (auto& a, auto& b) { return a.overdue > b.overdue; });
+            for (auto& k : kinds) listen.choices.push_back (k.choice);
+        }
+
         // A song you enjoy: good scores and much time spent on it. One of the best three, so that it is not always the same.
         Item fun { favourite };
         std::vector<const SongProgress*> liked;
-        for (auto* s : songs)
+        if (on (kindName (favourite))) for (auto* s : songs)
             if ((spots.choices.empty() || s->id != spots.now().id) && (heart.choices.empty() || s->id != heart.now().id)) liked.push_back (s);
         const auto best = [] (const SongProgress& s) { int b = 0; for (auto& r : s.runs) b = juce::jmax (b, r.percent()); return b; };
         std::sort (liked.begin(), liked.end(), [&] (auto* a, auto* b)
@@ -222,8 +268,8 @@ struct Plan
         while (top < liked.size() && top < 3 && agoOf (*liked[top]) > 0 && best (*liked[top]) >= 80) ++top;
         if (top > 1) fun.chosen = (size_t) random.nextInt ((int) top);
 
-        for (auto* i : { &warm, &spots, &next, &heart, &fun }) if (! i->choices.empty()) plan.items.push_back (std::move (*i));
-        plan.share();
+        for (auto* i : { &warm, &spots, &next, &heart, &listen, &fun }) if (! i->choices.empty()) plan.items.push_back (std::move (*i));
+        if (! plan.items.empty()) plan.share();
         return plan;
     }
 

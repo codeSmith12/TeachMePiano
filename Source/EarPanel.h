@@ -10,16 +10,20 @@ public:
     std::function<void (const std::vector<EarNote>&)> onPlay;
     std::function<void()> onStop, onSave, onClose;
 
+    // As a part of the daily plan: how to go on to the next part, and the seconds left for this one. It only ever goes on when you say so.
+    struct InPlan { juce::String next; std::function<double()> left; std::function<void()> goOn; };
+
     EarPanel (int whichKind, SongProgress& saved, std::vector<EarTraining::Tune> t, const Theme* const& th)
         : kind (whichKind), progress (saved), tunes (std::move (t)), theme (th)
     {
         setOpaque (true);
-        for (auto* b : { &main, &again, &show, &close }) { addAndMakeVisible (b); b->setWantsKeyboardFocus (false); }
+        for (auto* b : { &main, &again, &show, &onward, &close }) { addAndMakeVisible (b); b->setWantsKeyboardFocus (false); }
         main.setToggleState (true, juce::dontSendNotification);
         main.onClick = [this] { pressMain(); };
         again.onClick = [this] { hear(); };
         show.onClick = [this] { if (state == asking) answered (false); };
         close.onClick = [this] { if (onClose) onClose(); };
+        onward.onClick = [this] { if (timeUp) startRound(); else if (inPlan.goOn) inPlan.goOn(); };
         for (int l = 1; l <= EarTraining::levels; ++l)
         {
             auto* b = levelButtons.add (new juce::TextButton ("Level " + juce::String (l)));
@@ -32,10 +36,13 @@ public:
 
     int level() const { return progress.fading[3].level; }
 
+    void setPlan (InPlan p) { inPlan = std::move (p); update(); }
+
     // Space: start, hear it again, or go on
     void pressMain()
     {
-        if (state == ready || state == finished) startRound();
+        if (state == finished && timeUp) { if (inPlan.goOn) inPlan.goOn(); }
+        else if (state == ready || state == finished) startRound();
         else if (state == asking) hear();
         else next();
     }
@@ -80,6 +87,7 @@ public:
         main.setBounds (30, y, 190, 38);
         again.setBounds (230, y, 130, 38);
         show.setBounds (again.isVisible() ? 370 : 230, y, 130, 38);
+        onward.setBounds (230, y, 130, 38);
     }
 
     void paint (juce::Graphics& g) override
@@ -123,6 +131,7 @@ private:
         progress.fading[3].level = l;
         results.clear();
         change = 0;
+        timeUp = false;
         state = ready;
         goOnAt = hearAt = 0;
         if (onStop) onStop();
@@ -134,6 +143,7 @@ private:
     {
         results.clear();
         change = 0;
+        timeUp = false;
         pool = EarTraining::all (kind, level(), tunes);
         next();
     }
@@ -189,6 +199,7 @@ private:
         const int to = EarTraining::levelAfter (level(), good);
         change = to - level();
         progress.fading[3].level = to;
+        timeUp = inPlan.left && inPlan.left() <= 0;
         if (onSave) onSave();
         update();
     }
@@ -227,7 +238,9 @@ private:
                 int best = 0, rounds = 0;
                 for (auto& r : progress.runs) if (r.level == progress.runs.back().level) { best = juce::jmax (best, r.correct); ++rounds; }
                 return "Best at level " + juce::String (progress.runs.back().level) + ": " + juce::String (best) + " of " + juce::String (EarTraining::perRound)
-                       + ", in " + juce::String (rounds) + (rounds == 1 ? " round." : " rounds.");
+                       + ", in " + juce::String (rounds) + (rounds == 1 ? " round." : " rounds.")
+                       + (! inPlan.left ? juce::String() : timeUp ? juce::String (" The time for this part of your plan is up.")
+                          : " About " + juce::String (juce::jmax (1, juce::roundToInt (inPlan.left() / 60))) + " min left for this part of your plan.");
             }
         }
     }
@@ -277,10 +290,12 @@ private:
     void update()
     {
         for (int i = 0; i < levelButtons.size(); ++i) levelButtons[i]->setToggleState (i + 1 == level(), juce::dontSendNotification);
-        main.setButtonText (state == ready ? "Start (Space)" : state == asking ? "Hear it again (Space)" : state == finished ? "Another round (Space)"
+        main.setButtonText (state == ready ? "Start (Space)" : state == asking ? "Hear it again (Space)" : state == finished ? (timeUp ? inPlan.next : juce::String ("Another round")) + " (Space)"
                             : (int) results.size() >= EarTraining::perRound ? "See the result (Space)" : "Next (Space)");
         again.setVisible (state == right || state == wrong);
         show.setVisible (state == asking);
+        onward.setButtonText (timeUp ? juce::String ("Another round") : inPlan.next);
+        onward.setVisible (inPlan.goOn != nullptr && (state == ready || state == finished));
         resized();
         repaint();
     }
@@ -306,7 +321,9 @@ private:
     static constexpr double afterRelease = 0.6;      // seconds of quiet between your note and the next question
     double listenUntil = 0, goOnAt = 0, hearAt = 0, releasedAt = 0;
     std::set<int> held;
+    InPlan inPlan;
+    bool timeUp = false;                // the time for this part of the plan was up when the round ended
     juce::Random random;
-    juce::TextButton main, again { "Hear it again" }, show { "I don't know" }, close { "Back to practice" };
+    juce::TextButton main, again { "Hear it again" }, show { "I don't know" }, onward, close { "Back to practice" };
     juce::OwnedArray<juce::TextButton> levelButtons;
 };

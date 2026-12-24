@@ -71,7 +71,7 @@ Implemented in `Source/Drill.h`, `Source/Progress.h` (`DrillRecord` / `SongProgr
 
 ## 2. Daily practice plan (DONE)
 
-Built in `Source/Plan.h`, `Source/PlanPanel.h`, `tests/plan.cpp` and `tests/planrun.cpp`. "From memory" also picks songs that hiding is turned on for.
+Built in `Source/Plan.h`, `Source/PlanPanel.h`, `tests/plan.cpp` and `tests/planrun.cpp`. "From memory" also picks songs that hiding is turned on for. Ear training is a part too, and "Choose what's in it" turns topics on and off.
 
 **Goal:** press one button and get about 15 minutes of practice, chosen from what the owner has played.
 
@@ -139,7 +139,7 @@ Sections are not joined: a whole playthrough hides each at its own level, so it 
 
 Chords are done: `Source/Chords.h`, `tests/chords.cpp`, 60 exercises, and the **Scales** button is now **Exercises**, with a Scales/Chords switch
 in its list. Major and minor arpeggios are done too: `Source/Arpeggios.h`, `tests/arps.cpp`.
-7th chords (7, maj7, m7) are done, as inversions, arpeggios, ii7-V7-Imaj7 and in ear training. Diminished 7ths and melodic minor are still to do.
+7th chords (7, maj7, m7) are done, as inversions, arpeggios, ii7-V7-Imaj7 and in ear training. Diminished 7ths, 9th chords and melodic minor scales are done too.
 
 - Follow `Source/Scales.h`: made as songs, fingers set as `printed`, progress under their own id prefix (`arpeggio:`,
   `chord:`). Allow those prefixes in `isExercise()`.
@@ -158,7 +158,10 @@ Implemented in `Source/Take.h`, `Source/Engine.h`, `Source/Main.cpp`, and `tests
 
 **Later:** compare today's take with one from a month ago (weekly + best takes kept per song) and WAV export.
 
-## 7. Play without a MIDI keyboard
+## 7. Play without a MIDI keyboard, and buttons on a MIDI controller (DONE)
+
+Built in `Source/ComputerKeys.h`, `Source/Buttons.h`, `Source/ButtonsPanel.h` and `tests/input.cpp`. The hint key is N while computer keys are on. Not done: clicking the
+drawn piano with the mouse, and buttons that send notes.
 
 **Goal:** anyone can try the app with the computer's keyboard.
 
@@ -171,6 +174,16 @@ Implemented in `Source/Take.h`, `Source/Engine.h`, `Source/Main.cpp`, and `tests
 - Many computer keyboards cannot register certain groups of 3 or more keys, so suggest one hand and easy songs. Letting
   mouse clicks play the drawn piano is a simple extra.
 - Offer it when no MIDI device is found, without a pop-up that gets in the way.
+
+### With it: buttons on a MIDI controller (asked for by the owner on Dec 24, 2026)
+
+**Goal:** play, stop, back and next from the buttons on the controller, so that the computer keyboard is not needed while practicing.
+
+- Controllers send these in different ways: MIDI Machine Control messages, MIDI start and stop, or plain control changes that differ from
+  one model to another. So know the standard ones, and let the player teach the rest: pick an action, then press the button.
+- Some controllers send their buttons as notes, on a second MIDI port. Those must not sound or count as wrong keys once taught.
+- Play does what Space does, so it also starts a plan, goes on from a result card and hears an ear training question again. Back and
+  next do what the arrow keys do. Never react to the sustain pedal, wheels or volume knobs.
 
 ## 8. Sheet music view
 
@@ -193,7 +206,7 @@ show it to the owner before going further.
 
 ## 9. Ear training (DONE)
 
-Built in `Source/EarTraining.h`, `Source/EarPanel.h` and `tests/ears.cpp`, opened from the Exercises list. The daily plan does not include it yet.
+Built in `Source/EarTraining.h`, `Source/EarPanel.h` and `tests/ears.cpp`, opened from the Exercises list and part of the daily plan.
 
 **Goal:** hear something and find it on the piano.
 

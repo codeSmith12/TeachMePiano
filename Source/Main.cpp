@@ -15,6 +15,8 @@
 #include "Drill.h"
 #include "PianoSize.h"
 #include "PianoPanel.h"
+#include "ButtonsPanel.h"
+#include "ComputerKeys.h"
 #include "HandOverlay.h"
 #include "Theme.h"
 #include "Effects.h"
@@ -135,6 +137,11 @@ public:
         devices.initialiseWithDefaultDevices (0, 2);
         for (auto& d : MidiInput::getAvailableDevices()) devices.setMidiInputDeviceEnabled (d.identifier, true);
         devices.addMidiInputDeviceCallback ({}, &engine);
+        midiList = MidiInput::getAvailableDevices();
+        midiConnection = MidiDeviceListConnection::make ([safe = SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->midiDevicesChanged(); });
+        buttons.fromString (settingsFile.getValue ("midiButtons"));
+        buttons.onChange = [this] { settingsFile.setValue ("midiButtons", buttons.toString()); takeButtons(); };
+        takeButtons();
         player.setSource (&engine);
         devices.addAudioCallback (&player);
 
@@ -147,6 +154,8 @@ public:
 
     ~MainComponent() override
     {
+        midiConnection.reset();
+        delete buttonsWindow.getComponent();
         saveProgress();
         savePiano();
         rememberPiano();
@@ -260,8 +269,35 @@ public:
         placeCard();
     }
 
+    // Computer keys are followed here for speed, and on every frame, which also lets go of them when the window loses the keyboard.
+    bool keyStateChanged (bool) override
+    {
+        followComputerKeys();
+        return false;
+    }
+
+    bool usesComputerKeys() const { return settingsFile.getBoolValue ("computerKeys", false); }
+
+    void followComputerKeys()
+    {
+        if (! usesComputerKeys() && computerKeys.held.empty()) return;
+        const auto mods = ModifierKeys::currentModifiers;
+        const bool allowed = usesComputerKeys() && hasFocus() && nameBox == nullptr && ! mods.isCtrlDown() && ! mods.isAltDown() && ! mods.isCommandDown();
+        computerKeys.follow (allowed, [this] (int note, bool down)
+        {
+            auto m = down ? MidiMessage::noteOn (1, note, (uint8) 89) : MidiMessage::noteOff (1, note);       // there is no soft or loud
+            m.setTimeStamp (clock());
+            engine.handleIncomingMidiMessage (nullptr, m);
+        });
+    }
+
+    bool hasFocus() const { return hasKeyboardFocus (true) && Process::isForegroundProcess(); }
+
     bool keyPressed (const KeyPress& k) override
     {
+        // these play notes instead of being shortcuts, and must not make Windows beep
+        const auto letter = CharacterFunctions::toLowerCase ((juce_wchar) k.getKeyCode());
+        if (usesComputerKeys() && ! k.getModifiers().isCtrlDown() && ! k.getModifiers().isAltDown() && ! k.getModifiers().isCommandDown() && String ("awsedftgyhujkolp;'zx").containsChar (letter)) return true;
         if (test != nullptr)
         {
             if (k == KeyPress::spaceKey) test->isRunning() ? test->finishIfStarted() : test->replayIfOffered();
@@ -277,13 +313,13 @@ public:
         if (hasPanel())
         {
             if (k == KeyPress::escapeKey) closeProgress();
-            else if (k == KeyPress::spaceKey && planPanel && ! planPanel->getPlan().items.empty()) startPlan (planPanel->getPlan());
+            else if (k == KeyPress::spaceKey && planPanel) planPanel->pressMain();
             return true;
         }
         if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
         if (card != nullptr && k == KeyPress::escapeKey) { closeCard(); return true; }
         if (k == KeyPress::spaceKey)     { togglePlay(); return true; }
-        if (k.getKeyCode() == 'H' || k.getKeyCode() == 'h') { giveHint(); return true; }
+        if (letter == (usesComputerKeys() ? 'n' : 'h')) { giveHint(); return true; }
         if (k == KeyPress::leftKey)      { stepNote (-1); return true; }
         if (k == KeyPress::rightKey)     { stepNote (1); return true; }
         return false;
@@ -478,6 +514,7 @@ public:
         g.setFont (FontOptions (15.0f));
         for (auto& [pitch, h] : held) lit[pitch] = heldColour (h);
 
+        const bool letters = usesComputerKeys();
         for (int black = 0; black < 2; ++black)
             for (int p = lo; p <= hi; ++p)
             {
@@ -495,6 +532,11 @@ public:
                 {
                     g.setColour (Colour (0xff50505a));
                     g.drawText ("C" + String (p / 12 - 1), key[p].withTrimmedTop (key[p].getHeight() - 18), Justification::centred);
+                }
+                if (const auto letter = letters ? computerKeys.letterFor (p) : String(); letter.isNotEmpty())
+                {
+                    g.setColour (black ? Colours::white : Colour (0xff202028));
+                    g.drawText (letter, black ? key[p].withTrimmedTop (key[p].getHeight() * 0.3f).withHeight (16).expanded (4, 0) : key[p].withTrimmedTop (key[p].getHeight() - 33).withHeight (16), Justification::centred, false);
                 }
             }
         // a long note you let go of too soon: its key gets a frame until you press it again
@@ -531,6 +573,12 @@ public:
             g.setFont (FontOptions (12.0f));
             g.drawText ("Hands and fingers are estimates. What works best varies from person to person.",
                         getLocalBounds().removeFromBottom (18).reduced (8, 0), Justification::centredLeft);
+        }
+        if (const auto help = inputHelp(); help.isNotEmpty())
+        {
+            g.setColour (theme->dimText);
+            g.setFont (FontOptions (12.0f));
+            g.drawText (help, getLocalBounds().removeFromBottom (18).reduced (8, 0).withTrimmedLeft (showHands.getToggleState() ? 460 : 0), Justification::centredRight);
         }
         fireworks.draw (g, glow);
         drawDrillBanner (g);
@@ -790,10 +838,13 @@ private:
 
     void timerCallback() override
     {
+        followComputerKeys();
         std::vector<Engine::Key> messages;
+        std::vector<MidiButton> pressed;
         {
             const ScopedLock sl (engine.inputLock);
             messages.swap (engine.input);
+            pressed.swap (engine.pressed);
         }
         std::vector<TakeEvent> captured;
         engine.drainTakeEvents (captured);
@@ -801,6 +852,7 @@ private:
             pendingTake.insert (pendingTake.end(), captured.begin(), captured.end());
         if (test != nullptr && test->isRunning()) testTake.insert (testTake.end(), captured.begin(), captured.end());
         for (auto& m : messages) key (m.pitch, m.down, m.beat);
+        for (auto& b : pressed) if (const int action = buttons.feed (b, clock()); action >= 0) pressButton (action);
         followEarlyKeys();
         if (earPanel != nullptr) earPanel->tick();
         if (test != nullptr) test->setBeat (engine.heardBeat());
@@ -817,6 +869,68 @@ private:
         repaint();
         loadWhenShown();
         followPianoLoader();
+    }
+
+    //==============================================================================
+    // The buttons of a MIDI controller. They do what the keyboard and the buttons on the screen do.
+    void takeButtons()
+    {
+        for (auto& kind : engine.taken) for (auto& one : kind) one = false;
+        for (auto& t : buttons.taught)
+        {
+            const auto parts = StringArray::fromTokens (t.id, ":", "");
+            const int kind = parts[0] == "control" ? 0 : parts[0] == "program" ? 1 : -1, channel = parts[1].getIntValue(), number = parts[2].getIntValue();
+            if (kind >= 0 && channel >= 1 && channel <= 16 && number >= 0 && number < 128) engine.taken[kind][(size_t) ((channel - 1) * 128 + number)] = true;
+        }
+    }
+
+    void pressButton (int action)
+    {
+        if (buttonsWindow != nullptr || nameBox != nullptr || Component::getCurrentlyModalComponent() != nullptr) return;
+        const bool covered = test != nullptr || hasPanel();
+        switch (action)
+        {
+            case Buttons::play: keyPressed (KeyPress (KeyPress::spaceKey)); break;
+            case Buttons::back: keyPressed (KeyPress (KeyPress::leftKey)); break;
+            case Buttons::next: keyPressed (KeyPress (KeyPress::rightKey)); break;
+            case Buttons::restart: if (! covered) { if (waiting) closeCard(); restartSong(); } break;
+            case Buttons::wait: if (! covered) setWaiting (! waiting); break;
+            case Buttons::loop: if (! covered) loopSection.onClick(); break;
+            case Buttons::stop:
+                if (test != nullptr && test->canFinish()) test->finishIfStarted();
+                else if (covered || card != nullptr) keyPressed (KeyPress (KeyPress::escapeKey));
+                else if (isGoing()) togglePlay();
+                else if (drill.active) stopDrill (false, true);
+                else if (replayMode) stopHearBack();
+                break;
+            default: break;
+        }
+    }
+
+    void showButtons()
+    {
+        if (buttonsWindow != nullptr) return buttonsWindow->toFront (true);
+        DialogWindow::LaunchOptions o;
+        o.content.setOwned (new ButtonsPanel (buttons));
+        o.dialogTitle = "MIDI keyboard buttons";
+        o.dialogBackgroundColour = theme->window();
+        o.resizable = false;
+        buttonsWindow = o.launchAsync();
+    }
+
+    // A keyboard plugged in while the app is open works right away.
+    void midiDevicesChanged()
+    {
+        const auto now = MidiInput::getAvailableDevices();
+        for (auto& d : now) if (! midiList.contains (d)) devices.setMidiInputDeviceEnabled (d.identifier, true);
+        midiList = now;
+    }
+
+    // Tells how to play without a MIDI keyboard, at the bottom right.
+    String inputHelp() const
+    {
+        if (usesComputerKeys()) return "Computer keys: the letters on the piano. Z and X change the octave.";
+        return midiList.isEmpty() ? "No MIDI keyboard found. To play with your computer's keyboard, open Settings." : String();
     }
 
     struct Held { bool good; int hand; };       // good: it was a wanted note
@@ -962,20 +1076,21 @@ private:
         chordHeld = false;
         if (engine.song.chordNames.empty() || held.size() < 3) return;
         std::set<int> pressed;
-        for (auto& [p, h] : held) pressed.insert (p % 12);
-        const int lowest = held.begin()->first % 12;
-        for (auto& c : engine.song.chordNames)
-        {
-            std::set<int> written;
-            int bass = 128;
-            for (auto& n : engine.song.notes)
-                if (std::abs (n.start - c.start) < 0.02) { written.insert (n.pitch % 12); bass = jmin (bass, n.pitch); }
-            if (written != pressed || (chordHeld && bass % 12 != lowest)) continue;
-            const bool exact = bass % 12 == lowest;
-            chordPlayed = c;
-            chordHeld = true;
-            if (exact) break;
-        }
+        for (auto& [p, h] : held) pressed.insert (p);
+        const auto classes = [] (const std::set<int>& keys) { std::set<int> out; for (int k : keys) out.insert (k % 12); return out; };
+        // 2: the two lowest notes are the same, 1: only the lowest. With a 9th, the root is always the lowest.
+        const auto alike = [] (const std::set<int>& a, const std::set<int>& b) { return *a.begin() % 12 != *b.begin() % 12 ? 0 : *std::next (a.begin()) % 12 != *std::next (b.begin()) % 12 ? 1 : 2; };
+        int best = -1;
+        for (bool all : { true, false })                // the whole chord, or what the hand you practice has of it
+            for (auto& c : engine.song.chordNames)
+            {
+                std::set<int> written;
+                for (auto& n : engine.song.notes) if (std::abs (n.start - c.start) < 0.02 && (all || mine (n))) written.insert (n.pitch);
+                if (written.size() < 3 || classes (written) != classes (pressed) || alike (written, pressed) <= best) continue;
+                best = alike (written, pressed);
+                chordPlayed = c;
+                chordHeld = true;
+            }
         if (chordHeld) chordPlayedAt = clock();
     }
 
@@ -2242,7 +2357,7 @@ private:
         for (int l = 1; l <= Fading::levels; ++l) every.addItem ("Level " + String (l) + ": " + Fading::describeSong (l), [this, l] { setSectionLevel (-1, l); });
         menu.addSubMenu ("Set every section to", every);
         menu.addSeparator();
-        menu.addItem ("Show a hint (H)", hinted.size() < hidden.size(), false, [this] { giveHint(); });
+        menu.addItem (usesComputerKeys() ? "Show a hint (N)" : "Show a hint (H)", hinted.size() < hidden.size(), false, [this] { giveHint(); });
         const bool automatic = settingsFile.getBoolValue ("autoLevel", true);
         menu.addItem ("Change level as I improve", true, automatic, [this, automatic] { settingsFile.setValue ("autoLevel", ! automatic); });
         menu.showMenuAsync (PopupMenu::Options().withTargetComponent (levelButton));
@@ -2314,7 +2429,7 @@ private:
     String levelText() const
     {
         const int here = levelHere();
-        return here == 1 || replayMode ? String() : "   " + (isExercise() ? Fading::describe (here) : Fading::describeSong (here)) + ", press H for a hint";
+        return here == 1 || replayMode ? String() : "   " + (isExercise() ? Fading::describe (here) : Fading::describeSong (here)) + ", press " + (usesComputerKeys() ? "N" : "H") + " for a hint";
     }
 
     void playAgain()
@@ -2417,6 +2532,7 @@ private:
         earPanel->onClose = later ([this] { closeProgress(); });
         addAndMakeVisible (*earPanel);
         earPanel->setBounds (getLocalBounds());
+        if (atPlanPart()) earPanel->setPlan ({ isLastPart() ? "Finish plan" : "Next part", [this] { return planLeft(); }, later ([this] { nextPlanPart(); }) });
         closeExercises();
         grabKeyboardFocus();
     }
@@ -2457,14 +2573,17 @@ private:
         const auto addScale = [&] (const Scale& s, int octaves, bool offer)
         {
             const String title = s.name() + " scale, " + (octaves == 1 ? "1 octave" : "2 octaves");
-            c.exercises.push_back ({ "scale:" + title, title, {}, offer });
+            c.exercises.push_back ({ "scale:" + title, title, {}, offer, s.kind == Scale::major ? "Major scales" : s.kind == Scale::melodicMinor ? "Melodic minor scales" : "Minor scales" });
         };
         const auto addArpeggio = [&] (const Arpeggio& a, int octaves, bool offer)
         {
             const String title = a.name() + (octaves == 1 ? ", 1 octave" : ", 2 octaves");
-            c.exercises.push_back ({ "arpeggio:" + title, title, {}, offer });
+            c.exercises.push_back ({ "arpeggio:" + title, title, {}, offer, a.seventh != 0 ? "7th chords" : "Arpeggios" });
         };
-        const auto addChords = [&] (const ChordExercise& e) { c.exercises.push_back ({ "chord:" + e.name(), e.name() }); };
+        const auto addChords = [&] (const ChordExercise& e) 
+        {
+            c.exercises.push_back ({ "chord:" + e.name(), e.name(), {}, true, e.ninth ? "9th chords" : e.hasSevenths() ? "7th chords" : e.kind == ChordExercise::inversions ? "Chord inversions" : "Chord progressions" });
+        };
         for (size_t i = 0; i < 24; ++i)
         {
             addScale (scaleList[i], 1, true);
@@ -2473,8 +2592,9 @@ private:
         }
         for (auto& a : Arpeggio::all()) if (a.seventh == 0) addArpeggio (a, 1, true);
         for (size_t i = 24; i < scaleList.size(); ++i) addScale (scaleList[i], 1, true);
-        for (size_t i = 48; i < chordList.size(); ++i) addChords (chordList[i]);        // the ones with a 7th last
+        for (size_t i = 48; i < chordList.size(); ++i) if (! chordList[i].ninth) addChords (chordList[i]);        // then the ones with a 7th, and with a 9th
         for (auto& a : Arpeggio::all()) if (a.seventh != 0) addArpeggio (a, 1, true);
+        for (auto& e : chordList) if (e.ninth) addChords (e);
         for (auto& s : scaleList) addScale (s, 2, false);
         for (auto& a : Arpeggio::all()) addArpeggio (a, 2, false);
         for (auto& s : builtInSongs()) c.songs.push_back ({ String (SongLibrary::builtIn) + s.name, s.name, s.level });
@@ -2513,6 +2633,21 @@ private:
         return false;
     }
 
+    std::set<String> planOff() const
+    {
+        std::set<String> off;
+        for (auto& t : StringArray::fromTokens (settingsFile.getValue ("planOff"), "|", "")) if (t.isNotEmpty()) off.insert (t);
+        return off;
+    }
+
+    Plan makePlan()
+    {
+        auto all = catalogue();
+        all.canOpen = [] (const SongProgress& s) { return ! filesOf (s.id, s.path).isEmpty(); };
+        all.off = planOff();
+        return Plan::make (store.loadAll(), all, jlimit (10, 30, settingsFile.getIntValue ("planMinutes", 15)), Time::getCurrentTime(), random);
+    }
+
     void showPlan()
     {
         if (isGoing()) togglePlay();
@@ -2521,10 +2656,14 @@ private:
         closeCard();
         closeProgress();
         saveProgress();
-        auto all = catalogue();
-        all.canOpen = [] (const SongProgress& s) { return ! filesOf (s.id, s.path).isEmpty(); };
-        const int minutes = jlimit (10, 30, settingsFile.getIntValue ("planMinutes", 15));
-        planPanel = std::make_unique<PlanPanel> (Plan::make (store.loadAll(), all, minutes, Time::getCurrentTime(), random), theme);
+        planPanel = std::make_unique<PlanPanel> (makePlan(), planOff(), theme);
+        planPanel->onTopics = [this] (const std::set<String>& off)
+        {
+            StringArray list;
+            for (auto& t : off) list.add (t);
+            settingsFile.setValue ("planOff", list.joinIntoString ("|"));
+        };
+        planPanel->newPlan = [this] { return makePlan(); };
         planPanel->onClose = later ([this] { closeProgress(); });
         planPanel->onStart = later ([this] { if (planPanel != nullptr) startPlan (planPanel->getPlan()); });
         planPanel->onMinutes = [this] (int m) { settingsFile.setValue ("planMinutes", m); };
@@ -2551,6 +2690,12 @@ private:
         planRun.played = 0;
         const auto item = planRun.plan.items[index];
         const auto& c = item.now();
+        closeProgress();                                // ear training covers the window
+        if (item.kind == Plan::ear)
+        {
+            for (int k = 0; k < EarTraining::kinds; ++k) if (EarTraining::id (k) == c.id) openEar (k);
+            return;
+        }
         if (! openPiece (c.id)) return;                 // it has said why; the Timer button goes on to the next part
         choose (c.hands);
         if (c.level > 0 && isExercise() && level() < c.level) setLevel (c.level);
@@ -2566,7 +2711,7 @@ private:
 
     bool isLastPart() const { return planRun.at + 1 >= planRun.plan.items.size(); }
     double planLeft() const { return planRun.plan.items[planRun.at].minutes * 60 - planRun.played; }        // seconds
-    bool atPlanPart() const { return planRun.on && progress.id == planRun.plan.items[planRun.at].now().id; }
+    bool atPlanPart() const { return planRun.on && (earPanel != nullptr ? earProgress : progress).id == planRun.plan.items[planRun.at].now().id; }
 
     void nextPlanPart()
     {
@@ -2580,6 +2725,7 @@ private:
     {
         if (isGoing()) togglePlay();
         if (drill.active) stopDrill (false, true);
+        closeProgress();
         planRun.on = false;
         ResultCard::Content c;
         c.title = "Practice plan done!";
@@ -3149,7 +3295,7 @@ private:
         {
             (earPanel != nullptr ? earProgress : progress).seconds += passed;
             practiceLog.add (passed);
-            if (atPlanPart() && earPanel == nullptr) { planRun.played += passed; planRun.total += passed; }
+            if (atPlanPart()) { planRun.played += passed; planRun.total += passed; }
             if (earPanel == nullptr) progressChanged = true;
             if (sessionEnd > 0) sessionPlayed += passed;
         }
@@ -3206,6 +3352,7 @@ private:
         metronome.setToggleState (engine.click, dontSendNotification);
         engine.mutedHands = muteMine || partSilent ? hands : 0;
         play.setButtonText (isGoing() ? "Stop" : "Play");
+        hintButton.setButtonText (usesComputerKeys() ? "Hint (N)" : "Hint (H)");
         right.setToggleState (hands == 1, dontSendNotification);
         left.setToggleState (hands == 2, dontSendNotification);
         both.setToggleState (hands == 3, dontSendNotification);
@@ -3644,10 +3791,18 @@ private:
     void showSettings()
     {
         DialogWindow::LaunchOptions o;
-        o.content.setOwned (new SettingsPanel (devices, settingsFile.getIntValue ("keys", 88), [safe = SafePointer<MainComponent> (this)] (int keys)
+        const SafePointer<MainComponent> safe (this);
+        auto* panel = new SettingsPanel (devices, settingsFile.getIntValue ("keys", 88), [safe] (int keys)
         {
             if (safe != nullptr) safe->settingsFile.setValue ("keys", keys);
-        }));
+        });
+        panel->addInput (usesComputerKeys(), [safe] (bool on)
+        {
+            if (safe == nullptr) return;
+            safe->settingsFile.setValue ("computerKeys", on);
+            safe->refresh();
+        }, [safe] { if (safe != nullptr) safe->showButtons(); });
+        o.content.setOwned (panel);
         o.dialogTitle = "Settings";
         o.dialogBackgroundColour = theme->window();
         o.launchAsync();
@@ -3743,6 +3898,11 @@ private:
     OwnedArray<SectionButton> sectionButtons;
     std::vector<Section> fileSections;  // as they came with the song, before your own
     std::unique_ptr<NameBox> nameBox;
+    Buttons buttons;                    // of a MIDI controller
+    Component::SafePointer<DialogWindow> buttonsWindow;         // where they are taught
+    ComputerKeys computerKeys;
+    Array<MidiDeviceInfo> midiList;
+    MidiDeviceListConnection midiConnection;
     SongProgress earProgress;           // before the panel, which uses it
     std::unique_ptr<EarPanel> earPanel;
     LoopMode loopMode = LoopMode::off;

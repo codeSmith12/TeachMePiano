@@ -68,6 +68,7 @@ set(FALLING_NOTES_GUI_TESTS
   grand
   hands
   heart
+  input
   load
   look
   memtest

@@ -6,7 +6,8 @@ int main()
 {
     int bad = 0; auto ok = [&] (const char* n, bool b) { bad += ! b; std::printf ("%s  %s\n", b ? "PASS" : "FAIL", n); };
     const Time now (2027, 2, 10, 18, 0); const int today = Plan::dayOf (now);
-    Plan::Catalogue cat; cat.canOpen = [] (const SongProgress& s) { return s.path == "there"; };
+    Plan::Catalogue cat; for (int k = 0; k < EarTraining::kinds; ++k) cat.off.insert (EarTraining::id (k));     // on in its own tests below
+    cat.canOpen = [] (const SongProgress& s) { return s.path == "there"; };
     for (auto* n : { "scale:C", "chord:C", "scale:G", "chord:G", "scale:F", "scale:D", "scale:A" }) cat.exercises.push_back ({ n, String (n).fromFirstOccurrenceOf (":", false, false) });
     for (int i = 0; i < 6; ++i) cat.songs.push_back ({ "built-in:B" + String (i), "B" + String (i), "Beginner" });
     for (int i = 0; i < 6; ++i) cat.songs.push_back ({ "built-in:M" + String (i), "M" + String (i), "Medium" });
@@ -43,5 +44,23 @@ int main()
     { auto many = full; for (auto* id : { "built-in:B3", "built-in:B4", "built-in:B5" }) many.push_back (song (id, { run (3, 99) }, 800)); std::set<String> seen; for (int s = 0; s < 40; ++s) seen.insert (find (make (many, 15, s), Plan::favourite)->now().id); ok ("the favourite changes", seen.size() == 3); }
     { auto p = make (full); std::set<String> seen; bool twice = false; for (int i = 0; i < 20; ++i) { p.swap (0); seen.insert (p.items[0].now().id); std::set<String> ids; for (auto& x : p.items) twice |= ! ids.insert (x.now().id).second; } ok ("swapping goes around, never the same thing twice", seen.size() == 6 && ! twice);
       p.skip (1); int sum = 0; for (auto& i : p.items) sum += i.minutes; ok ("skipping gives its time to the others", p.items.size() == 3 && sum == 15); p.skip (0); p.skip (0); ok ("one left has it all", p.items[0].minutes == 15); p.skip (0); ok ("none left", p.items.empty()); }
+    // ear training
+    { cat.off.clear(); auto heard = [&] (int kind, int daysAgo, int level) { auto s = song (EarTraining::id (kind).toRawUTF8(), { run (daysAgo, 80) }); s.fading[3].level = level; return s; };
+      { const auto p = make ({}); auto* e = find (p, Plan::ear); ok ("ear training: single notes first", e != nullptr && e->now().id == "ear:Single notes" && p.items.size() == 3); ok ("time adds up", sums ({})); }
+      { const auto p = make (full); ok ("five parts at most, ending with a song you enjoy", p.items.size() == 5 && p.items[3].kind == Plan::ear && p.items[4].kind == Plan::favourite); ok ("time adds up with five", sums (full)); }
+      auto first = [&] (std::vector<SongProgress> all) { return find (make (all), Plan::ear)->now(); };
+      ok ("still at the first level: the same again", first ({ heard (0, 1, 1) }).id == "ear:Single notes" && first ({ heard (0, 1, 1) }).reason == "Level 1 of 5, last played yesterday");
+      ok ("past it: a new kind", first ({ heard (0, 1, 2) }).id == "ear:Intervals"); ok ("one that waited long comes back first", first ({ heard (0, 5, 3), heard (1, 1, 2) }).id == "ear:Single notes"); ok ("all known: the one that waited longest", first ({ heard (0, 2, 3), heard (1, 1, 3), heard (2, 4, 3), heard (3, 3, 3), heard (4, 1, 3), heard (5, 1, 3) }).id == "ear:Major or minor");
+      ok ("ear training alone does not count as playing songs", find (make ({ heard (0, 1, 2) }), Plan::warmUp)->now().hands == 1); }
+
+    // turning things off
+    { auto has = [&] (const std::vector<SongProgress>& all, const char* id) { for (auto& i : make (all).items) for (auto& c : i.choices) if (c.id == id) return true; return false; };
+      ok ("every topic has a name of its own", [] { std::set<String> ids; for (auto& t : Plan::topics()) ids.insert (t.id); return ids.size() == 18 && Plan::topics().size() == 18; }());
+      for (auto& e : cat.exercises) e.topic = e.id.startsWith ("scale") ? "Major scales" : "Chord inversions";
+      cat.off = { "Chord inversions" }; ok ("no chords: not as a warm-up, nor from memory", ! has (full, "chord:C") && ! has (full, "chord:G") && has (full, "scale:C"));
+      cat.off = { "ear:Intervals" }; ok ("one kind of ear training", ! has (full, "ear:Intervals") && has (full, "ear:Single notes"));
+      bool gone = true; for (auto k : { Plan::trouble, Plan::memory, Plan::favourite }) { cat.off = { Plan::kindName (k) }; gone &= find (make (full), k) == nullptr && sums (full); } ok ("each part of its own", gone);
+      cat.off = { "Trouble spots" }; ok ("without trouble spots there is a new song", find (make (full), Plan::newSong) != nullptr); cat.off = { "Trouble spots", "Something new" }; ok ("unless that is off too", find (make (full), Plan::newSong) == nullptr);
+      for (auto& t : Plan::topics()) cat.off.insert (t.id); ok ("all off: an empty plan", make (full).items.empty() && make ({}).items.empty()); }
     std::printf ("%d failed\n", bad); return bad;
 }

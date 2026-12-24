@@ -20,6 +20,13 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 ## Using it
 
+- No MIDI keyboard? In Settings, turn on Play with the computer keyboard. A S D F G H J K L ; ' are the white keys from middle C and W E T Y U O P
+  the black ones; the piano on the screen shows the letters. Z and X change the octave. The hint key is N instead of H then. Most computer
+  keyboards cannot send every group of three or more keys, so easy songs and one hand work best, and there is no soft or loud.
+- Buttons on your MIDI keyboard: Settings, then MIDI keyboard buttons. Click Teach next to play, stop, back, forward, from the start, Wait for me or
+  loop, and press the button you want for it. Buttons that send standard transport messages (MMC) work without teaching. If a
+  button does nothing here, your keyboard may have it set up for a music program. On a Nektar Impact GX, this makes them send standard
+  messages: press Setup, the key A2, the number key 3, and Enter (C5).
 - Space: play or stop. By default, Play waits at the first note(s) and starts rolling as soon as you press them (or click Start now to listen); you can switch to a 3 second countdown or Start right away in the Timer menu. Left and right arrows: one note or chord back or forward.
 - Left / Right / Both: the hand you are practicing.
 - Song bar: the thin line above the notes shows how far into the song you are, with a gap between sections. Click it to jump there.
@@ -70,11 +77,11 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   both hands: 75%, 90%, and 95% with Play at full speed or in a test.
 - Practice time: My progress and the Timer menu show how long you have practiced in all, in the last 7 days and today.
 - Daily practice plan (in the Timer menu and My progress): 10 to 30 minutes chosen from what you have played: a warm-up, your
-  trouble spots, something from memory and a song you enjoy or a new one. Each part says why it was picked, and can be swapped or skipped.
+  trouble spots, something from memory, ear training and a song you enjoy or a new one. Click Choose what's in it to pick what the plan may ask for. Each part says why it was picked, and can be swapped or skipped.
   It moves on only between playthroughs.
 - Exercises: scales, arpeggios and chords. They work like songs: slow them down, loop them, practice one hand, use Wait for me and
   the tests, and see your progress.
-- Scales: all 12 major, natural minor and harmonic minor scales, one or two octaves, with the usual textbook fingers.
+- Scales: all 12 major, natural minor, harmonic minor and melodic minor scales (melodic minor comes down as natural minor), one or two octaves, with the usual textbook fingers.
 - Arpeggios: all 12 major and 12 minor, one or two octaves, with the usual fingers. A badge says whether the key you press is
   the root, 3rd or 5th.
 - Chords: every major and minor chord with its inversions, and the progressions I-IV-V-I (i-iv-V-i in minor) and I-V-vi-IV in
@@ -83,8 +90,10 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Ear training (Exercises, then Ear training): hear something and find it on your piano. Intervals (distances, such as a 5th) start on a different key each time. Single notes, intervals, major or minor chords, 7th chords,
   inversions and short melodies, each with five levels. A round is ten questions: 8 or more right go up a level, 5 or fewer go
   down. Hear each one as often as you like. The ones you miss come back more often.
-- 7th chords: C7, Cmaj7 and Cm7 on every key, with their inversions and as arpeggios, and the progression ii7-V7-Imaj7 in each
-  major key. Type 7 in the list to find them. Ear training has them too.
+- 7th chords: C7, Cmaj7, Cm7 and Cdim7 on every key, with their inversions and as arpeggios, and the progression ii7-V7-Imaj7 in each
+  major key. Type 7 in the list to find them. Ear training has the first three too.
+- 9th chords: C9, Cmaj9 and Cm9 on every key, and ii9-V9-Imaj9 in each major key. The left hand plays the root and the right hand the
+  other four notes. Type 9 in the list to find them.
 - Learning scales, arpeggios and chords by heart: the notes disappear in five levels, from all shown to nothing shown. Two clean runs in a row
   (95% or better, no hints) take you up a level and a rough one takes you down. The gaps differ each time. Press H for a
   hint. Use the Level button to pick a level yourself or stop it changing. Each hand has its own level.
@@ -123,6 +132,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Songs/CREDITS.md where each built-in song comes from
 - Source/Grading.h marks the memory and timed tests (no UI, reusable)
 - Source/SongTest.h the screen for both tests
+- Source/Buttons.h the buttons of a MIDI controller (no UI, reusable), Source/ButtonsPanel.h its screen, and Source/ComputerKeys.h playing with the computer's keyboard
 - Source/Plan.h    chooses the daily practice plan (no UI, reusable), and Source/PlanPanel.h its screen
 - Source/EarTraining.h the ear training questions and levels (no UI, reusable), and Source/EarPanel.h its screen
 - Source/Progress.h scores and practice time for each song, and saving them (no UI, reusable)

@@ -51,13 +51,25 @@ public:
         setSize (500, 500);
     }
 
+    // playing with the computer's keyboard, and the buttons of a MIDI keyboard
+    void addInput (bool computerKeys, std::function<void (bool)> onKeys, std::function<void()> onButtons)
+    {
+        for (auto* c : std::initializer_list<juce::Component*> { &keys, &buttons }) addAndMakeVisible (c);
+        keys.setToggleState (computerKeys, juce::dontSendNotification);
+        keys.onClick = [this, onKeys] { onKeys (keys.getToggleState()); };
+        buttons.onClick = std::move (onButtons);
+        setSize (500, 540);
+    }
+
     void resized() override
     {
         // lined up with the audio settings, which start their boxes 35% across
         const int split = getWidth() * 35 / 100;
         label.setBounds (0, 14, split, 24);
         size.setBounds (split, 14, 160, 24);
-        audio.setBounds (getLocalBounds().withTrimmedTop (46));
+        keys.setBounds (split - 4, 44, 290, 26);
+        buttons.setBounds (split, 74, 190, 26);
+        audio.setBounds (getLocalBounds().withTrimmedTop (keys.isVisible() ? 108 : 46));
     }
 
     void paint (juce::Graphics& g) override { g.fillAll (findColour (juce::ResizableWindow::backgroundColourId)); }
@@ -65,5 +77,7 @@ public:
 private:
     juce::Label label { {}, "Keys on your piano:" };
     juce::ComboBox size;
+    juce::ToggleButton keys { "Play with the computer keyboard" };
+    juce::TextButton buttons { "MIDI keyboard buttons..." };
     juce::AudioDeviceSelectorComponent audio;
 };

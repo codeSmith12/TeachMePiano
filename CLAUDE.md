@@ -52,10 +52,13 @@ the notes (Song::chordNames, hidden with them). The badge (drawChordBadge) shows
 Arpeggios (Source/Arpeggios.h, "arpeggio:" names): root position, major and minor. Fingers from two full charts that agree, robertkelleyphd.com/home/arpfing.htm and
 www.cs.miami.edu/~burt/music/finger-charts.html, except the left hand in Gb (3 as in Kelley, 4 in Miami) and which finger starts the right hand on Ab, Db, Eb, F#m,
 C#m and G#m (2 as in Kelley, 3 in Miami). Song::noteRoles gives the badge its root, 3rd and 5th.
-7th chords (7, maj7, m7; no diminished): inversions and ii7-V7-Imaj7 in Chords.h, arpeggios in Arpeggios.h, a kind in ear training. Arpeggio fingers: Fergus Black's guide to
+7th chords (7, maj7, m7): inversions and ii7-V7-Imaj7 in Chords.h, arpeggios in Arpeggios.h, a kind in ear training. Arpeggio fingers: Fergus Black's guide to
 dominant sevenths (ABRSM grade 8) and piano-play-it.com/support-files/arpeggios-dominant-7-chords.pdf agree except the left hand in Db7 (4321 as in Black). No full chart was found for
 maj7 and m7, so those follow Black's rule: thumb on the first white key (setFingersWithSeventh). Chord fingers: masterpiano.com for the inversions, where sites differ; root position is agreed.
-Melodic minor is left out: its fingers differ going up and coming down.
+Melodic minor comes down as natural minor. Only the right hand of F# and C# has other fingers going up, as the thumb would be on a black key (chart: composition.gregspero.com/lessons/a3;
+it starts C# with 34, here 23, so that two octaves fit). In both the top note has 3, for the way down.
+Diminished 7ths: arpeggios from Fergus Black's guide to diminished sevenths, all twelve, by the same rule. Chords 1235 and 5321 in every position (pianochord.org for root position; the inversions have the same steps).
+9th chords (9, maj9, m9, ii9-V9-Imaj9): the left hand has the root, the right hand the 3rd, 5th, 7th and 9th. No printed fingers were found, so they are those of the 7th chord with the same shape. No 9th arpeggios, and neither kind is in ear training.
 
 Built-in pianos (Source/Pianos.h): Bright grand, Dark grand and Soft felt are one set of recordings (Salamander Grand Piano V3, CC BY 3.0:
 keep the credit in Piano/CREDITS.md, README and the piano panel) with different filters, velocity layers and reverb. 8 MB in the app, 146 MB
@@ -77,11 +80,14 @@ Play also defaults to waiting for the first key(s) before rolling (configurable 
 displays live BPM above the Speed slider, and plays song MIDI notes using their actual velocities. ProgressPanel includes a song switcher
 (via ProgressStore::loadAll) that inspects other songs without changing the open song.
 Daily practice plan (Source/Plan.h chooses, Source/PlanPanel.h shows it, PlanRun in Main.cpp runs it): warm-up, trouble spots, from memory (exercises, and songs with hiding turned on),
-new song or favourite. Exercises come back after 1, 2, 4, 8, then 16 days. Only playing time on the part's own piece counts, and it moves on only from a result card or
+ear training, new song or favourite. What it may include is chosen in the plan (Plan::topics, kept as the ones turned off in the "planOff" setting, so new ones start on). Exercises come back after 1, 2, 4, 8, then 16 days. Only playing time on the part's own piece counts, and it moves on only from a result card or
 between drill passes, never while playing. Never opens by itself. The owner's own songs need SongProgress::path (saved from Dec 23, 2026) or a file in Falling Notes Songs.
 Ear training (Source/EarTraining.h makes the questions, Source/EarPanel.h is the screen, "ear:" names): six kinds, five levels, ten questions a round.
 Nothing about the answer may show on the keys before it is given. A whole answer in another octave is right. Sounds are a made-up Take played with startReplay, so the
-song does not move. The level is in SongProgress::fading[3], missed questions in SongProgress::misses (for intervals the distance, EarQuestion::topic, as each starts on another key). Not in the daily plan yet (Plan.h skips "ear:" names).
+song does not move. The level is in SongProgress::fading[3], missed questions in SongProgress::misses (for intervals the distance, EarQuestion::topic, as each starts on another key). In the daily plan as a part of its own (EarPanel::InPlan gives it the Next part button).
+Computer keys (Source/ComputerKeys.h, off by default, "computerKeys" setting): by the place of the key, sent through Engine::handleIncomingMidiMessage like MIDI. Not while a name is
+typed or another window has the keyboard. MIDI keyboard buttons (Source/Buttons.h, "midiButtons" setting): MMC and MIDI start/stop work by themselves, control and program messages are taught, notes
+cannot be. Taught messages do not reach the piano. The owner has a Nektar Impact GX61; its guide gives no factory numbers for its buttons, and Setup, A2, 3, C5 switches them to MMC. Not tried on it yet.
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine

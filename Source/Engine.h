@@ -5,6 +5,7 @@
 #include "Take.h"
 #include "Pianos.h"
 #include "Limiter.h"
+#include "Buttons.h"
 #include <atomic>
 
 // A plain tone, heard only if the built-in pianos have not loaded.
@@ -66,6 +67,8 @@ public:
     juce::CriticalSection inputLock;
     struct Key { int pitch; bool down; double beat; };      // beat: where the song was, as you heard it
     std::vector<Key> input;
+    std::vector<MidiButton> pressed;            // buttons of a MIDI controller, in the same way
+    std::array<std::atomic<bool>, 16 * 128> taken[2] {};     // control and program messages of taught buttons: not for the piano
     std::atomic<double> latency { 0 };          // seconds between making sound and hearing it
 
     Engine()
@@ -76,6 +79,14 @@ public:
 
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
     {
+        if (const auto b = MidiButton::from (m))
+        {
+            {
+                const juce::ScopedLock sl (inputLock);
+                pressed.push_back (*b);
+            }
+            if (b->kind > MidiButton::program || taken[b->kind][(size_t) ((b->channel - 1) * 128 + b->number)]) return;
+        }
         if (m.isNoteOn())
         {
             const int sent = adjustVelocity (m.getVelocity());

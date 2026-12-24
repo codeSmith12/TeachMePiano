@@ -4,7 +4,7 @@
 
 struct Scale
 {
-    enum Kind { major, naturalMinor, harmonicMinor };
+    enum Kind { major, naturalMinor, harmonicMinor, melodicMinor };      // melodic: the 6th and 7th are raised going up, and not coming down
 
     // The seven fingers belong to the seven notes of an octave, starting with the key note, and repeat in
     // each octave. The first and last note can have their own.
@@ -16,7 +16,7 @@ struct Scale
 
     juce::String name() const
     {
-        return juce::String (key.name) + (kind == major ? " major" : kind == naturalMinor ? " natural minor" : " harmonic minor");
+        return juce::String (key.name) + (kind == major ? " major" : kind == naturalMinor ? " natural minor" : kind == harmonicMinor ? " harmonic minor" : " melodic minor");
     }
 
     juce::String signature() const
@@ -29,7 +29,11 @@ struct Scale
     // Both hands, an octave apart, up and back down in 4 bars.
     Song song (int octaves) const
     {
-        static const int steps[3][7] = { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 8, 11 } };
+        static const int steps[4][7] = { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 8, 11 }, { 0, 2, 3, 5, 7, 9, 11 } };
+        // going up, the raised notes of these two would put the right thumb on a black key
+        static const Fingers rightUp { "2312341", 2, 3 };
+        const juce::String k (key.name);
+        const bool other = kind == melodicMinor && (k == "F#" || k == "C#");
         const int top = 7 * octaves;
         const double beats = 7.0 / top;             // quarter notes in one octave, eighths in two
         Song s;
@@ -39,10 +43,11 @@ struct Scale
         {
             const int step = i <= top ? i : 2 * top - i;
             const double length = i == 2 * top ? 2.0 : beats;
+            const int form = kind == melodicMinor && i > top ? naturalMinor : kind;
             for (int hand : { 1, 0 })           // the lower note first
             {
-                const auto& f = hand == 0 ? key.right : key.left;
-                Note n { key.pitch - 12 * hand + 12 * (step / 7) + steps[kind][step % 7], i * beats, length, hand };
+                const auto& f = hand == 1 ? key.left : other && i < top ? rightUp : key.right;
+                Note n { key.pitch - 12 * hand + 12 * (step / 7) + steps[form][step % 7], i * beats, length, hand };
                 n.printed = step == 0 ? f.first : step == top ? f.last : f.cycle[step % 7] - '0';
                 n.channel = hand + 1;
                 s.notes.push_back (n);
@@ -76,7 +81,7 @@ struct Scale
                 { "Eb", 63, -6, rightEb, { "2143213", 2, 2 } } };
             std::vector<Scale> out;
             for (auto& k : majors) out.push_back ({ k, major });
-            for (auto kind : { naturalMinor, harmonicMinor })
+            for (auto kind : { naturalMinor, harmonicMinor, melodicMinor })
                 for (auto& k : minors) out.push_back ({ k, kind });
             return out;
         }();
