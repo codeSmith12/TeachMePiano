@@ -108,8 +108,38 @@ struct SongProgress
     std::vector<HandFix> handFixes;
     Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
     std::vector<DrillRecord> drills;
+    std::vector<Section> ownSections;   // all of the song's sections, if you changed them
     bool byHeart = false;               // songs only hide notes once you turn it on
     std::vector<SectionLevel> sections;
+
+    // After the sections have changed: forgets levels of ones that are gone, and that you knew ones whose bars are not the same.
+    void sectionsChanged (const Song& before, const Song& after)
+    {
+        const auto endOf = [] (const Song& song, double start)
+        {
+            for (int i = 0; i < (int) song.sections.size(); ++i)
+                if (std::abs (song.sections[(size_t) i].start - start) < 0.02) return std::pair<int, double> { i, song.sectionEnd (i) };
+            return std::pair<int, double> { -1, 0 };
+        };
+        for (size_t k = sections.size(); k-- > 0;)
+        {
+            auto& s = sections[k];
+            const auto now = endOf (after, s.start);
+            if (now.first < 0) { sections.erase (sections.begin() + (std::ptrdiff_t) k); continue; }
+            s.name = after.sections[(size_t) now.first].name;
+            if (std::abs (now.second - endOf (before, s.start).second) > 0.02) s.fading.clean = 0;
+        }
+    }
+
+    // Puts your own sections into a song that has just been loaded. Ones past its end are skipped, in case the file has changed.
+    void applySections (Song& song) const
+    {
+        std::vector<Section> own;
+        for (auto& s : ownSections) if (s.start >= 0 && s.start < song.length && (own.empty() || s.start > own.back().start + 0.02)) own.push_back (s);
+        if (own.empty()) return;
+        song.sections = own;
+        song.nameAutomatic();
+    }
 
     const SectionLevel* findSection (double start, int hands) const
     {
@@ -329,6 +359,10 @@ private:
                 s.fading[h].level = juce::jlimit (1, Fading::levels, (int) (*f)[0]);
                 s.fading[h].clean = juce::jmax (0, (int) (*f)[1]);
             }
+        if (auto* list = data["ownSections"].getArray())     // start in beats, name; without a name it is named after its bars
+            for (auto& v : *list)
+                if (auto* a = v.getArray(); a != nullptr && a->size() == 2)
+                    s.ownSections.push_back ({ (double) (*a)[0], (*a)[1].toString(), (*a)[1].toString().isEmpty() });
         s.byHeart = data["byHeart"];
         if (auto* list = data["sections"].getArray())
             for (auto& v : *list)
@@ -419,6 +453,12 @@ public:
         juce::Array<juce::var> levels;      // level and clean runs, for the right hand, the left and both
         for (int h = 1; h <= 3; ++h) levels.add (juce::Array<juce::var> { s.fading[h].level, s.fading[h].clean });
         top->setProperty ("fading", levels);
+        if (! s.ownSections.empty())
+        {
+            juce::Array<juce::var> own;
+            for (auto& x : s.ownSections) own.add (juce::Array<juce::var> { x.start, x.automatic ? juce::String() : x.name });
+            top->setProperty ("ownSections", own);
+        }
         if (s.byHeart) top->setProperty ("byHeart", true);
         if (! s.sections.empty())
         {

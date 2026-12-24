@@ -9,7 +9,7 @@
 #include "HandFiles.h"
 
 struct Tempo { double start, bpm; };
-struct Section { double start; juce::String name; };
+struct Section { double start; juce::String name; bool automatic = false; };      // automatic: named after its bars
 struct ChordName { double start; juce::String name, numeral, detail; };      // numeral: its number in the key, such as IV, or empty
 
 // Guess hands for a one-track file: a beam search that follows where each hand has been.
@@ -288,12 +288,48 @@ struct Song
         const int bars = juce::jmax (1, (int) lengthInBars());
         int size = 8;
         while (bars > size * 24) size *= 2;
-        for (int b = 0; b < bars; b += size)
+        for (int b = 0; b < bars; b += size) sections.push_back ({ (double) b * beatsPerBar, {}, true });
+        nameAutomatic();
+    }
+
+    // "Bars 9-16", for the sections without a name of their own
+    void nameAutomatic()
+    {
+        for (int i = 0; i < (int) sections.size(); ++i)
         {
-            const int last = juce::jmin (bars, b + size);
-            sections.push_back ({ (double) b * beatsPerBar, last == b + 1 ? "Bar " + juce::String (last)
-                                                                        : "Bars " + juce::String (b + 1) + "-" + juce::String (last) });
+            auto& s = sections[(size_t) i];
+            if (! s.automatic) continue;
+            const int first = (int) std::floor (s.start / beatsPerBar + 0.01) + 1;
+            const int last = juce::jmax (first, (int) std::ceil (sectionEnd (i) / beatsPerBar - 0.01));
+            s.name = first == last ? "Bar " + juce::String (last) : "Bars " + juce::String (first) + "-" + juce::String (last);
         }
+    }
+
+    // Your own changes to the sections. An empty name means that it is named after its bars.
+    void setSection (double start, const juce::String& name)
+    {
+        const bool automatic = name.isEmpty();
+        auto at = std::find_if (sections.begin(), sections.end(), [&] (auto& s) { return s.start > start - 0.02; });
+        if (at != sections.end() && at->start < start + 0.02) { at->name = name; at->automatic = automatic; }
+        else sections.insert (at, { start, name, automatic });
+        nameAutomatic();
+    }
+
+    // The one before it gets its bars, or for the first the one after it.
+    void removeSection (int i)
+    {
+        if (sections.size() < 2 || i < 0 || i >= (int) sections.size()) return;
+        if (i == 0) sections[1].start = sections[0].start;
+        sections.erase (sections.begin() + i);
+        nameAutomatic();
+    }
+
+    // Leaves only those with a name, and the first, as something has to come before them.
+    void removeAutomaticSections()
+    {
+        if (sections.empty()) return;
+        sections.erase (std::remove_if (sections.begin() + 1, sections.end(), [] (auto& s) { return s.automatic; }), sections.end());
+        nameAutomatic();
     }
 
     // the section playing at this beat, or -1 before the first one

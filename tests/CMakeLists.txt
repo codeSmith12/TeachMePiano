@@ -75,6 +75,7 @@ set(FALLING_NOTES_GUI_TESTS
   pedpic
   planrun
   scale
+  secnames
   size
   stats
   take

@@ -76,6 +76,8 @@ displays live BPM above the Speed slider, and plays song MIDI notes using their 
 Daily practice plan (Source/Plan.h chooses, Source/PlanPanel.h shows it, PlanRun in Main.cpp runs it): warm-up, trouble spots, from memory (exercises, and songs with hiding turned on),
 new song or favourite. Exercises come back after 1, 2, 4, 8, then 16 days. Only playing time on the part's own piece counts, and it moves on only from a result card or
 between drill passes, never while playing. Never opens by itself. The owner's own songs need SongProgress::path (saved from Dec 23, 2026) or a file in Falling Notes Songs.
+Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
+Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine
 (post-slider velocity, releases, pedal, beats and real seconds; false starts keep the previous take). ResultCard offers "Hear it back"
 with Only me / With the song playback and visual outlines over written notes (on-time, early/late chevrons, wrong dashes/X, missed circles),

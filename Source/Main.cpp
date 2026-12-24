@@ -8,6 +8,7 @@
 #include "Chords.h"
 #include "Arpeggios.h"
 #include "PlanPanel.h"
+#include "SectionNames.h"
 #include "SongTest.h"
 #include "ProgressView.h"
 #include "Drill.h"
@@ -241,10 +242,11 @@ public:
         if (! sectionButtons.isEmpty())
         {
             auto width = [] (TextButton& b) { return jlimit (50, 200, b.getButtonText().length() * 8 + 24); };
-            group ("Jump to section", { { sectionButtons[0], width (*sectionButtons[0]) } });
+            group (isExercise() ? "Jump to section" : "Sections (right-click to name)", { { sectionButtons[0], width (*sectionButtons[0]) } });
             x -= gap;
             for (int i = 1; i < sectionButtons.size(); ++i) place (*sectionButtons[i], width (*sectionButtons[i]));
             x += gap;
+            captions.back().first.setWidth (jmax (captions.back().first.getWidth(), jmin (190, getWidth() - captions.back().first.getX())));
         }
         stripBottom = y + captionHeight + buttonHeight + 2 + songBarHeight;
         placeDrillBanner();
@@ -597,11 +599,129 @@ public:
         g.fillEllipse (Rectangle<float> (10, 10).withCentre ({ jlimit (bar.getX() + 5, bar.getRight() - 5, here), bar.getCentreY() }));
     }
 
+    // the start of the bar at that place, in beats
+    double barInSongBar (float x) const
+    {
+        const double size = engine.song.beatsPerBar, wanted = jlimit (0.0, 1.0, (double) (x - songBar().getX()) / songBar().getWidth()) * songBarEnd();
+        return jmin (std::floor (wanted / size), jmax (0.0, engine.song.lengthInBars() - 1)) * size;
+    }
+
+    //==============================================================================
+    // Your own sections, saved with the song's progress. The MIDI file stays as it is.
+    bool canEditSections() const
+    {
+        return progress.id.isNotEmpty() && ! isExercise() && test == nullptr && ! hasPanel() && ! drill.active && ! engine.song.sections.empty();
+    }
+
+    void changeSections (std::function<void (Song&)> change)
+    {
+        if (! canEditSections()) return;
+        Song before, after;                             // only what counts here
+        before.sections = engine.song.sections;
+        before.length = engine.song.length;
+        before.beatsPerBar = engine.song.beatsPerBar;
+        after = before;
+        change (after);
+        engine.song.sections = after.sections;          // the audio side never reads this
+        progress.ownSections = after.sections;
+        progress.sectionsChanged (before, after);
+        sectionsWereChanged();
+    }
+
+    void restoreSections()
+    {
+        if (! canEditSections()) return;
+        changeSections ([this] (Song& s) { s.sections = fileSections; });
+        progress.ownSections.clear();
+        progressChanged = true;
+        saveProgress();
+    }
+
+    void sectionsWereChanged()
+    {
+        progressChanged = true;
+        saveProgress();
+        makeSectionButtons();
+        if (loopMode == LoopMode::section)              // its section may be another one now
+        {
+            loopMode = LoopMode::off;
+            engine.setLoop (0, 0);
+            if (engine.playing || waiting) beginRun();
+        }
+        if (fades()) pickGaps();
+        refresh();
+    }
+
+    void askForName (const String& question, const String& name, std::function<void (String)> onSave)
+    {
+        nameBox = std::make_unique<NameBox> (question, name, theme);
+        nameBox->onSave = std::move (onSave);
+        nameBox->onClose = later ([this] { nameBox.reset(); grabKeyboardFocus(); });
+        addAndMakeVisible (*nameBox);
+        nameBox->setCentrePosition (getWidth() / 2, stripBottom + 90);
+        nameBox->open();
+    }
+
+    PopupMenu sectionNamesMenu (std::function<void (String)> use, const String& question, const String& old) const
+    {
+        PopupMenu names;
+        for (auto* n : { "Intro", "Verse", "Pre-chorus", "Chorus", "Bridge", "Solo", "Outro" }) names.addItem (n, [use, n] { use (n); });
+        names.addSeparator();
+        names.addItem ("Another name...", [this, use, question, old] { const_cast<MainComponent*> (this)->askForName (question, old, use); });
+        return names;
+    }
+
+    // for the bar that starts at this beat, and the section it is in
+    void showSectionMenu (double beat)
+    {
+        if (! canEditSections()) return;
+        PopupMenu menu;
+        const int i = jmax (0, engine.song.sectionAt (beat));
+        const auto& s = engine.song.sections[(size_t) i];
+        const String bar = "bar " + String (barAt (beat + 0.02));
+        if (beat > s.start + 0.02)
+            menu.addSubMenu ("Start a section at " + bar, sectionNamesMenu ([this, beat] (String n) { changeSections ([=] (Song& x) { x.setSection (beat, n); }); }, "Name of the section that starts at " + bar + ":", {}));
+        addSectionItems (menu, i);
+        menu.showMenuAsync (PopupMenu::Options());
+    }
+
+    void showSectionButtonMenu (int i)
+    {
+        if (! canEditSections() || i >= (int) engine.song.sections.size()) return;
+        PopupMenu menu;
+        const double here = std::floor (engine.position / engine.song.beatsPerBar + 0.01) * engine.song.beatsPerBar;
+        addSectionItems (menu, i);
+        const auto& s = engine.song.sections[(size_t) sectionHere()];
+        if (here > s.start + 0.02)
+        {
+            const String bar = "bar " + String (barAt (here + 0.02));
+            menu.addSeparator();
+            menu.addSubMenu ("Start a section where you are, at " + bar, sectionNamesMenu ([this, here] (String n) { changeSections ([=] (Song& x) { x.setSection (here, n); }); }, "Name of the section that starts at " + bar + ":", {}));
+        }
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (sectionButtons[i]));
+    }
+
+    void addSectionItems (PopupMenu& menu, int i)
+    {
+        const auto& sections = engine.song.sections;
+        const auto& s = sections[(size_t) i];
+        const double start = s.start;
+        menu.addSubMenu ("Rename " + s.name, sectionNamesMenu ([this, start] (String n) { changeSections ([=] (Song& x) { x.setSection (start, n); }); }, "New name for " + s.name + ":", s.automatic ? String() : s.name));
+        menu.addItem ("Remove " + s.name + (i == 0 ? " (joins the next one)" : " (joins the one before)"), sections.size() > 1, false, [this, i] { changeSections ([i] (Song& x) { x.removeSection (i); }); });
+        int named = 0, spare = 0;
+        for (size_t k = 0; k < sections.size(); ++k) { named += ! sections[k].automatic; spare += k > 0 && sections[k].automatic; }
+        if (named > 0 && spare > 0) menu.addItem ("Keep only the sections with names", [this] { changeSections ([] (Song& x) { x.removeAutomaticSections(); }); });
+        if (! progress.ownSections.empty())
+        {
+            menu.addSeparator();
+            menu.addItem ("Put back the original sections", [this] { restoreSections(); });
+        }
+    }
+
     void jumpInSongBar (float x)
     {
         if (test != nullptr || hasPanel() || drill.active) return;
-        const double size = engine.song.beatsPerBar, wanted = jlimit (0.0, 1.0, (double) (x - songBar().getX()) / songBar().getWidth()) * songBarEnd();
-        const double beat = jmin (std::floor (wanted / size), jmax (0.0, engine.song.lengthInBars() - 1)) * size;      // the start of that bar
+        const double beat = barInSongBar (x);
         if (replayMode && lastTake != nullptr && lastTake->valid) return engine.seekReplay (lastTake->secondsAtBeat (beat));
         if (engine.isLooping() && (beat < engine.getLoopStart() - 0.01 || beat >= engine.getLoopEnd() - 0.01)) setLoop (LoopMode::off);
         goTo (beat);
@@ -610,7 +730,14 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         grabKeyboardFocus();
-        if (songBar().expanded (0, 3).contains (e.position)) return jumpInSongBar (e.position.x);
+        if (songBar().expanded (0, 3).contains (e.position)) 
+        {
+            if (e.mods.isPopupMenu()) showSectionMenu (barInSongBar (e.position.x));
+            else jumpInSongBar (e.position.x);
+            return;
+        }
+        if (e.mods.isPopupMenu()) return;
+
         if (! engine.song.guessedHands) return;
         for (auto it = shown.rbegin(); it != shown.rend(); ++it)
             if (it->first.contains (e.position))
@@ -1243,9 +1370,10 @@ private:
         sectionButtons.clear();
         for (int i = 0; i < (int) engine.song.sections.size(); ++i)
         {
-            auto* b = sectionButtons.add (new TextButton (engine.song.sections[(size_t) i].name));
+            auto* b = sectionButtons.add (new SectionButton (engine.song.sections[(size_t) i].name));
             b->setWantsKeyboardFocus (false);
             b->onClick = [this, i] { chooseSection (i); };
+            b->onMenu = [this, i] { showSectionButtonMenu (i); };
             addAndMakeVisible (b);
         }
         resized();
@@ -3080,7 +3208,10 @@ private:
             progressChanged = progress.seconds > 0 || ! progress.runs.empty();
             progress.path = path;
         }
+        nameBox.reset();
         progress.applyHandFixes (next);
+        fileSections = next.sections;
+        progress.applySections (next);
         engine.playing = false;
         {
             const ScopedLock sl (engine.lock);
@@ -3521,7 +3652,9 @@ private:
     int burstsLeft = 0;
     double nextBurst = 0;
     bool partSilent = false;            // during a timed test
-    OwnedArray<TextButton> sectionButtons;
+    OwnedArray<SectionButton> sectionButtons;
+    std::vector<Section> fileSections;  // as they came with the song, before your own
+    std::unique_ptr<NameBox> nameBox;
     LoopMode loopMode = LoopMode::off;
     std::vector<std::pair<Rectangle<int>, String>> captions;    // names above the button groups
     size_t speedCaption = 0;            // which of those shows the live BPM
