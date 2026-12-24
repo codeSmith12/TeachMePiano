@@ -76,6 +76,9 @@ displays live BPM above the Speed slider, and plays song MIDI notes using their 
 Daily practice plan (Source/Plan.h chooses, Source/PlanPanel.h shows it, PlanRun in Main.cpp runs it): warm-up, trouble spots, from memory (exercises, and songs with hiding turned on),
 new song or favourite. Exercises come back after 1, 2, 4, 8, then 16 days. Only playing time on the part's own piece counts, and it moves on only from a result card or
 between drill passes, never while playing. Never opens by itself. The owner's own songs need SongProgress::path (saved from Dec 23, 2026) or a file in Falling Notes Songs.
+Ear training (Source/EarTraining.h makes the questions, Source/EarPanel.h is the screen, "ear:" names): five kinds, five levels, ten questions a round.
+Nothing about the answer may show on the keys before it is given. A whole answer in another octave is right. Sounds are a made-up Take played with startReplay, so the
+song does not move. The level is in SongProgress::fading[3], missed questions in SongProgress::misses. Not in the daily plan yet (Plan.h skips "ear:" names).
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine

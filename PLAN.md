@@ -191,7 +191,9 @@ show it to the owner before going further.
 
 **Done when (stage 1):** all scales and beginner songs match a checked, hand-written reference for spelling and rhythm.
 
-## 9. Ear training
+## 9. Ear training (DONE)
+
+Built in `Source/EarTraining.h`, `Source/EarPanel.h` and `tests/ears.cpp`, opened from the Exercises list. The daily plan does not include it yet.
 
 **Goal:** hear something and find it on the piano.
 

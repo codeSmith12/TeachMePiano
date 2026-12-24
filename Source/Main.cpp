@@ -9,6 +9,7 @@
 #include "Arpeggios.h"
 #include "PlanPanel.h"
 #include "SectionNames.h"
+#include "EarPanel.h"
 #include "SongTest.h"
 #include "ProgressView.h"
 #include "Drill.h"
@@ -255,6 +256,7 @@ public:
         if (test != nullptr) test->setBounds (getLocalBounds());
         if (panel != nullptr) panel->setBounds (getLocalBounds());
         if (planPanel) planPanel->setBounds (getLocalBounds());
+        if (earPanel) earPanel->setBounds (getLocalBounds());
         placeCard();
     }
 
@@ -264,6 +266,12 @@ public:
         {
             if (k == KeyPress::spaceKey) test->isRunning() ? test->finishIfStarted() : test->replayIfOffered();
             else if (k == KeyPress::escapeKey) endTest();
+            return true;
+        }
+        if (earPanel != nullptr)
+        {
+            if (k == KeyPress::spaceKey) earPanel->pressMain();
+            else if (k == KeyPress::escapeKey) closeProgress();
             return true;
         }
         if (hasPanel())
@@ -794,6 +802,7 @@ private:
         if (test != nullptr && test->isRunning()) testTake.insert (testTake.end(), captured.begin(), captured.end());
         for (auto& m : messages) key (m.pitch, m.down, m.beat);
         followEarlyKeys();
+        if (earPanel != nullptr) earPanel->tick();
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
         followRun();
@@ -982,6 +991,12 @@ private:
     {
         if (replayMode) return;         // live keys still sound through the engine, without recording or marking
         if (down) lastKeyTime = clock();
+        if (earPanel != nullptr)
+        {
+            if (! down) { held.erase (pitch); earPanel->release (pitch); }
+            else earPanel->press (pitch);
+            return;
+        }
         if (test != nullptr)            // no lights or hints during a test
         {
             if (down) test->press (pitch, beat);
@@ -2336,7 +2351,9 @@ private:
     {
         if (isGoing()) togglePlay();
         closeCard();
-        panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme, store.loadAll(), practiceText());
+        auto saved = store.loadAll();
+        saved.erase (std::remove_if (saved.begin(), saved.end(), [] (auto& s) { return EarTraining::isId (s.id); }), saved.end());       // it has a screen of its own
+        panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme, std::move (saved), practiceText());
         panel->onClose = later ([this] { closeProgress(); });
         panel->onPlan = later ([this] { showPlan(); });
         panel->onDrill = [safe = SafePointer<MainComponent> (this)] (int h)
@@ -2354,8 +2371,71 @@ private:
         grabKeyboardFocus();
     }
 
-    void closeProgress() { panel.reset(); planPanel.reset(); }
-    bool hasPanel() const { return panel != nullptr || planPanel != nullptr; }
+    void closeProgress()
+    {
+        panel.reset();
+        planPanel.reset();
+        if (earPanel == nullptr) return;
+        earPanel.reset();
+        engine.stopReplay();
+        saveEar();
+    }
+    bool hasPanel() const { return panel != nullptr || planPanel != nullptr || earPanel != nullptr; }
+
+    //==============================================================================
+    // Ear training. Its progress is kept like that of a song, under "ear:" names.
+    void saveEar()
+    {
+        if (earProgress.seconds > 0 || ! earProgress.runs.empty() || earProgress.fading[3].level > 1) store.save (earProgress);
+        practiceLog.save();
+    }
+
+    void openEar (int kind)
+    {
+        if (isGoing()) togglePlay();
+        if (drill.active) stopDrill (false, true);
+        endTest();
+        stopHearBack();
+        closeCard();
+        closeProgress();
+        saveProgress();
+        held.clear();
+        std::vector<EarTraining::Tune> tunes;
+        if (kind == EarTraining::melodies)
+            for (auto& s : builtInSongs())
+            {
+                Song song;
+                MemoryInputStream in (s.data, (size_t) s.size, false);
+                if (String (s.level) != "Beginner" || ! song.load (in, s.name)) continue;
+                for (auto& t : EarTraining::tunesFrom (song)) tunes.push_back (std::move (t));
+            }
+        earProgress = store.load (EarTraining::id (kind));
+        earPanel = std::make_unique<EarPanel> (kind, earProgress, std::move (tunes), theme);
+        earPanel->onPlay = [this] (const std::vector<EarNote>& notes) { playForEar (notes); };
+        earPanel->onStop = [this] { engine.stopReplay(); };
+        earPanel->onSave = [this] { saveEar(); };
+        earPanel->onClose = later ([this] { closeProgress(); });
+        addAndMakeVisible (*earPanel);
+        earPanel->setBounds (getLocalBounds());
+        closeExercises();
+        grabKeyboardFocus();
+    }
+
+    // Through the piano that is loaded, the way Hear it back does it. The song stays where it is.
+    void playForEar (const std::vector<EarNote>& notes)
+    {
+        auto take = std::make_shared<Take>();
+        take->valid = true;
+        take->fromBeat = engine.position;
+        for (auto& n : notes)
+        {
+            take->events.push_back ({ TakeEvent::noteOn, n.pitch, 0.65f, 0, n.at });
+            take->events.push_back ({ TakeEvent::noteOff, n.pitch, 0, 0, n.at + jmax (0.1, n.length - 0.03) });
+            take->durationSeconds = jmax (take->durationSeconds, n.at + n.length);
+        }
+        std::stable_sort (take->events.begin(), take->events.end(), [] (auto& a, auto& b) { return a.seconds < b.seconds; });
+        engine.startReplay (take, false);
+    }
 
     //==============================================================================
     // The daily practice plan: Plan chooses, and this goes through its parts. It moves on only when you say so,
@@ -3066,10 +3146,10 @@ private:
         lastTick = now;
         if (! replayMode && now - lastKeyTime < 10)             // time counts while you are playing keys
         {
-            progress.seconds += passed;
+            (earPanel != nullptr ? earProgress : progress).seconds += passed;
             practiceLog.add (passed);
-            if (atPlanPart()) { planRun.played += passed; planRun.total += passed; }
-            progressChanged = true;
+            if (atPlanPart() && earPanel == nullptr) { planRun.played += passed; planRun.total += passed; }
+            if (earPanel == nullptr) progressChanged = true;
             if (sessionEnd > 0) sessionPlayed += passed;
         }
         if (progressChanged && now - lastSave > 30) saveProgress();
@@ -3277,14 +3357,15 @@ private:
         if (scaleList == nullptr)
         {
             auto list = std::make_unique<PickList> ("Type to filter, for example: C major", "exercise", "Open");
-            list->setSize (620, 520);
+            list->setSize (740, 520);
             list->onChoose = [this] (const String& name)
             {
                 if (exerciseKind() == "chords") loadChords (name);
                 else if (exerciseKind() == "arpeggios") loadArpeggio (name);
+                else if (exerciseKind() == "ear training") openEar (name.getIntValue());
                 else loadScale (name);
             };
-            for (auto* kind : { "Scales", "Arpeggios", "Chords" })
+            for (auto* kind : { "Scales", "Arpeggios", "Chords", "Ear training" })
                 kindButtons.push_back (&list->addButton (kind, [this, name = String (kind).toLowerCase()]
                 {
                     settingsFile.setValue ("exercises", name);
@@ -3301,7 +3382,7 @@ private:
         scaleList->open();
     }
 
-    String exerciseKind() const { return settingsFile.getValue ("exercises", "scales"); }     // or arpeggios or chords
+    String exerciseKind() const { return settingsFile.getValue ("exercises", "scales"); }     // or arpeggios, chords or ear training
     int octaves() const { return jlimit (1, 2, settingsFile.getIntValue ("scaleOctaves", 1)); }
 
     void listScales()
@@ -3311,9 +3392,15 @@ private:
         const String size = octaves() == 1 ? ", 1 octave" : ", 2 octaves";
         if (kind == "chords") for (auto& c : ChordExercise::all()) items.push_back ({ c.name(), c.name(), c.signature });
         else if (kind == "arpeggios") for (auto& a : Arpeggio::all()) items.push_back ({ a.name(), a.name() + size, a.signature });
+        else if (kind == "ear training")
+            for (int i = 0; i < EarTraining::kinds; ++i)
+            {
+                const auto saved = store.load (EarTraining::id (i));
+                items.push_back ({ String (i), EarTraining::kindName (i), saved.runs.empty() ? String ("not tried yet") : "level " + String (saved.fading[3].level) + " of " + String (EarTraining::levels) });
+            }
         else for (auto& s : Scale::all()) items.push_back ({ s.name(), s.name() + size, s.signature() });
         for (auto* b : kindButtons) b->setToggleState (b->getButtonText().equalsIgnoreCase (kind), dontSendNotification);
-        scaleOctaves->setVisible (kind != "chords");
+        scaleOctaves->setVisible (kind == "scales" || kind == "arpeggios");
         scaleList->list.setItems (std::move (items));
         scaleOctaves->setButtonText (octaves() == 1 ? "Use 2 octaves" : "Use 1 octave");
     }
@@ -3655,6 +3742,8 @@ private:
     OwnedArray<SectionButton> sectionButtons;
     std::vector<Section> fileSections;  // as they came with the song, before your own
     std::unique_ptr<NameBox> nameBox;
+    SongProgress earProgress;           // before the panel, which uses it
+    std::unique_ptr<EarPanel> earPanel;
     LoopMode loopMode = LoopMode::off;
     std::vector<std::pair<Rectangle<int>, String>> captions;    // names above the button groups
     size_t speedCaption = 0;            // which of those shows the live BPM

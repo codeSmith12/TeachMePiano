@@ -108,6 +108,7 @@ struct SongProgress
     std::vector<HandFix> handFixes;
     Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
     std::vector<DrillRecord> drills;
+    std::map<juce::String, int> misses;  // ear training: questions to bring back more often
     std::vector<Section> ownSections;   // all of the song's sections, if you changed them
     bool byHeart = false;               // songs only hide notes once you turn it on
     std::vector<SectionLevel> sections;
@@ -363,6 +364,8 @@ private:
             for (auto& v : *list)
                 if (auto* a = v.getArray(); a != nullptr && a->size() == 2)
                     s.ownSections.push_back ({ (double) (*a)[0], (*a)[1].toString(), (*a)[1].toString().isEmpty() });
+        if (auto* list = data["misses"].getDynamicObject())
+            for (auto& m : list->getProperties()) s.misses[m.name.toString()] = juce::jlimit (1, 6, (int) m.value);
         s.byHeart = data["byHeart"];
         if (auto* list = data["sections"].getArray())
             for (auto& v : *list)
@@ -453,6 +456,12 @@ public:
         juce::Array<juce::var> levels;      // level and clean runs, for the right hand, the left and both
         for (int h = 1; h <= 3; ++h) levels.add (juce::Array<juce::var> { s.fading[h].level, s.fading[h].clean });
         top->setProperty ("fading", levels);
+        if (! s.misses.empty())
+        {
+            auto* o = new juce::DynamicObject();
+            for (auto& [key, count] : s.misses) o->setProperty (key, count);
+            top->setProperty ("misses", juce::var (o));
+        }
         if (! s.ownSections.empty())
         {
             juce::Array<juce::var> own;

@@ -62,6 +62,7 @@ set(FALLING_NOTES_GUI_TESTS
   chords
   classic
   drill
+  ears
   fade
   fixes
   grand
