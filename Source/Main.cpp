@@ -16,6 +16,8 @@
 #include "PianoSize.h"
 #include "PianoPanel.h"
 #include "ButtonsPanel.h"
+#include "Look.h"
+#include "WelcomePanel.h"
 #include "ComputerKeys.h"
 #include "HandOverlay.h"
 #include "Theme.h"
@@ -27,20 +29,28 @@ using namespace juce;
 
 class MainComponent : public Component, private Timer
 {
+private:
+    AppLook look;                       // before everything that is drawn with it
 public:
     MainComponent()
     {
-        for (auto* b : { &open, &library, &scales, &play, &restart, &both, &left, &right, &wait, &mute, &piano, &pianoWindow, &settings, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &session, &progressButton, &metronome, &levelButton, &hintButton })
+        LookAndFeel::setDefaultLookAndFeel (&look);
+        for (auto* b : { &library, &scales, &play, &listen, &restart, &both, &left, &right, &mute, &wait, &settings, &loopMenu, &memoryMenu, &soundMenu, &viewMenu, &planButton, &session, &progressButton, &metronome })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
-        for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose })
+        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
+        dressButtons();
+        makePopovers();
+        for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose, &showNotes })
         {
             addChildComponent (b);
             b->setWantsKeyboardFocus (false);
         }
         drillSkip.onClick = [this] { skipDrillSpot(); };
+        showNotes.onClick = [this] { showAllNotes(); };
+        showNotes.setTooltip ("To hide notes again, open Memory at the top");
         drillStop.onClick = [this] { stopDrill (false, true); };
         startNow.onClick  = [this] { if (readyToPlay) { readyToPlay = false; placeStartBanner(); playNow(); } };
         replayToggle.onClick = [this]
@@ -54,7 +64,8 @@ public:
         open.onClick     = [this] { chooseSong(); };
         library.onClick  = [this] { showLibrary(); };
         scales.onClick   = [this] { showScales(); };
-        play.onClick     = [this] { togglePlay(); };
+        play.onClick     = [this] { if (listening) stopListening(); togglePlay(); };
+        listen.onClick   = [this] { listening ? stopListening() : startListening(); };
         restart.onClick  = [this] { restartSong(); };
         session.onClick  = [this] { showSessionMenu(); };
         metronome.onClick = [this] { settingsFile.setValue ("metronome", ! settingsFile.getBoolValue ("metronome", false)); lastKeyTime = jmax (lastKeyTime, clock() - 5); refresh(); };
@@ -89,14 +100,14 @@ public:
             if (run.active) run.speeds.push_back ({ engine.position, engine.speed });
         };
 
-        addAndMakeVisible (volume);
+        volume.setVisible (true);
         volume.setRange (0, 400, 5);
         volume.setSkewFactorFromMidPoint (100);
         volume.setValue (settingsFile.getDoubleValue ("volume", 100), dontSendNotification);
         engine.volume = (float) volume.getValue() / 100.0f;
         volume.setDoubleClickReturnValue (true, 100);
         volume.setTextValueSuffix ("%");
-        volume.setTextBoxStyle (Slider::TextBoxRight, false, 50, 20);
+        volume.setTextBoxStyle (Slider::TextBoxRight, false, 50, 24);
         volume.setWantsKeyboardFocus (false);
         volume.onValueChange = [this]
         {
@@ -104,7 +115,7 @@ public:
             settingsFile.setValue ("volume", volume.getValue());
         };
 
-        addAndMakeVisible (velocity);
+        velocity.setVisible (true);
         velocity.setTitle ("Key velocity");
         velocity.setRange (1, 127, 1);
         velocity.setMinAndMaxValues (settingsFile.getIntValue ("softest", 1), settingsFile.getIntValue ("hardest", 127), dontSendNotification);
@@ -156,6 +167,7 @@ public:
     {
         midiConnection.reset();
         delete buttonsWindow.getComponent();
+        LookAndFeel::setDefaultLookAndFeel (nullptr);
         saveProgress();
         savePiano();
         rememberPiano();
@@ -188,7 +200,46 @@ public:
     }
 
     // the app starts with Wait for me on
-    void waitAtStart() { setWaiting (true); }
+    void waitAtStart() { setWaiting (settingsFile.getBoolValue ("waitAtStart", true)); }
+
+    // Asked once, at the first start. Settings can ask again.
+    void welcomeAtStart() { if (! settingsFile.containsKey ("skill")) showWelcome(); }
+
+    void showWelcome()
+    {
+        if (isGoing()) togglePlay();
+        if (drill.active) stopDrill (false, true);
+        endTest();
+        stopHearBack();
+        closeCard();
+        closeProgress();
+        welcome = std::make_unique<WelcomePanel> (settingsFile.getValue ("skill"), theme);
+        welcome->onChoose = [safe = SafePointer<MainComponent> (this)] (const Skill& s) { MessageManager::callAsync ([safe, &s] { if (safe != nullptr) safe->useSkill (s); }); };
+        welcome->onSkip = later ([this] { skipWelcome(); });
+        addAndMakeVisible (*welcome);
+        welcome->setBounds (getLocalBounds());
+        grabKeyboardFocus();
+    }
+
+    void skipWelcome()
+    {
+        if (! settingsFile.containsKey ("skill")) settingsFile.setValue ("skill", "none");
+        closeProgress();
+    }
+
+    void useSkill (const Skill& s)
+    {
+        settingsFile.setValue ("skill", s.id);
+        settingsFile.setValue ("fingers", s.fingers);
+        settingsFile.setValue ("hands", s.hands);
+        settingsFile.setValue ("waitAtStart", s.wait);
+        settingsFile.setValue ("scaleOctaves", s.octaves);
+        settingsFile.setValue ("planMinutes", s.minutes);
+        savePlanOff (std::set<String> (s.off.begin(), s.off.end()));
+        closeProgress();
+        setWaiting (s.wait);
+        refresh();
+    }
 
     // a built-in piano that is not remembered, for --test
     void tryPiano()
@@ -200,68 +251,60 @@ public:
     // used for automated screenshots
     void preview (double beat) { engine.seek (beat); refresh(); }
 
+    // Three rows that are the same height in every window: where to go, what to do while practicing, and the song as a map.
+    // What is needed only now and then is in the popovers. The falling notes get all the rest.
+    static constexpr int headerHeight = 50, controlHeight = 46, mapHeight = 34;
+
     void resized() override
     {
-        // Buttons sit in named groups. A group that does not fit goes on to the next row.
-        captions.clear();
-        const int captionHeight = 15, buttonHeight = 28, gap = 12;
-        int x = 4, y = 4;
-        auto place = [&] (Component& b, int w)
-        {
-            if (x + w > getWidth() - 4 && x > 4) { x = 4; y += buttonHeight; }
-            b.setBounds (Rectangle<int> (x, y + captionHeight, w, buttonHeight).reduced (2));
-            x += w;
-        };
-        auto group = [&] (const String& name, std::initializer_list<std::pair<Component*, int>> items)
-        {
-            int total = 0;
-            for (auto& item : items) total += item.second;
-            if (x + total > getWidth() - 4 && x > 4) { x = 4; y += captionHeight + buttonHeight; }
-            captions.push_back ({ { x + 4, y, jmax (total, 90), captionHeight }, name });
-            for (auto& item : items) place (*item.first, item.second);
-            x += gap;
-        };
+        const int buttonHeight = 32, y1 = (headerHeight - buttonHeight) / 2, y2 = headerHeight + (controlHeight - buttonHeight) / 2;
+        const bool narrow = getWidth() < 1000;
+        int x = 10;
+        const auto put = [&] (Component& b, int y, int w, int gap = 4) { b.setBounds (x, y, w, buttonHeight); x += w + gap; };
+        const auto putRight = [&] (Component& b, int y, int w, int gap = 4) { x -= w; b.setBounds (x, y, w, buttonHeight); x -= gap; };
 
-        group ("Song", { { &open, 52 }, { &library, 65 }, { &scales, 75 } });
-        group ("Playback", { { &play, 60 }, { &restart, 70 } });
-        group ("Hand to practice", { { &left, 50 }, { &right, 55 }, { &both, 50 } });
-        group ("Practice", { { &wait, 92 }, { &mute, 97 } });
-        group ("Piano sound", { { &piano, 86 }, { &pianoWindow, 88 } });
-        group ("Setup", { { &settings, 75 }, { &themes, 65 } });
-        speedCaption = captions.size();
-        group ("Speed", { { &speed, jmax (140, getWidth() - 4 - x) } });
+        put (library, y1, narrow ? 58 : 64);
+        put (scales, y1, narrow ? 80 : 84);
+        titleArea.setBounds (x + (narrow ? 6 : 12), 0, 0, headerHeight);
+        x = getWidth() - 10;
+        putRight (settings, y1, 34);
+        putRight (progressButton, y1, narrow ? 92 : 98);
+        putRight (planButton, y1, narrow ? 78 : 84, narrow ? 6 : 18);
+        putRight (viewMenu, y1, 62);
+        putRight (soundMenu, y1, 72);
+        putRight (memoryMenu, y1, 84);
+        titleArea.setRight (jmax (titleArea.getX(), x - 8));
 
-        infoTop = y + captionHeight + buttonHeight + 3;
-        volume.setBounds (getWidth() - 220, infoTop + 1, 214, 22);
-        captions.push_back ({ { getWidth() - 275, infoTop, 55, 24 }, "Volume" });
-        progressButton.setBounds (getWidth() - 385, infoTop, 98, 24);
-        session.setBounds (getWidth() - 480, infoTop, 90, 24);
-        metronome.setBounds (getWidth() - 575, infoTop, 90, 24);
+        const int gap = narrow ? 8 : 14;
+        const bool named = getWidth() >= 1120;          // else the mute button is only its picture
+        x = 10;
+        put (restart, y2, 34);
+        put (play, y2, narrow ? 78 : 84);
+        put (listen, y2, narrow ? 62 : 72, gap);
+        put (wait, y2, narrow ? 96 : 104, gap);
+        put (left, y2, narrow ? 46 : 50, 0);
+        put (both, y2, narrow ? 46 : 50, 0);
+        put (right, y2, narrow ? 50 : 54);
+        mute.getProperties().set ("iconOnly", ! named);
+        put (mute, y2, named ? 146 : 34, gap);
+        const int afterHands = x;
+        x = getWidth() - 10;
+        putRight (session, y2, narrow ? 100 : 116);
+        putRight (metronome, y2, 34);
+        putRight (loopMenu, y2, narrow ? 64 : 70, gap);
+        speed.setTextBoxStyle (narrow ? Slider::NoTextBox : Slider::TextBoxRight, false, 50, 24);
+        speedCaption.setBounds (afterHands, y2, 62, buttonHeight);
+        speed.setBounds (afterHands + 62, y2, jlimit (40, 300, x - afterHands - 62), buttonHeight);
 
-        x = 4;
-        y = infoTop + 26;
-        group ("Loop", { { &loopSection, 105 }, { &loopBars, 95 } });
-        group ("Tests", { { &memory, 105 }, { &timed, 95 } });
-        group ("Display", { { &fingers, 115 }, { &showHands, 95 } });
-        velocityCaption = captions.size();
-        group ("", { { &velocity, 230 } });
+        stripBottom = headerHeight + controlHeight + mapHeight;
+        placeSections();
         levelButton.setVisible (progress.id.isNotEmpty());
-        hintButton.setVisible (isExercise());           // songs have it in the menu, as their sections need the room
-        if (isExercise()) group ("From memory", { { &levelButton, 100 }, { &hintButton, 75 } });
-        else if (levelButton.isVisible()) group ("From memory", { { &levelButton, 100 } });
-        if (! sectionButtons.isEmpty())
-        {
-            auto width = [] (TextButton& b) { return jlimit (50, 200, b.getButtonText().length() * 8 + 24); };
-            group (isExercise() ? "Jump to section" : "Sections (right-click to name)", { { sectionButtons[0], width (*sectionButtons[0]) } });
-            x -= gap;
-            for (int i = 1; i < sectionButtons.size(); ++i) place (*sectionButtons[i], width (*sectionButtons[i]));
-            x += gap;
-            captions.back().first.setWidth (jmax (captions.back().first.getWidth(), jmin (190, getWidth() - captions.back().first.getX())));
-        }
-        stripBottom = y + captionHeight + buttonHeight + 2 + songBarHeight;
+        hintButton.setVisible (isExercise());           // songs have it in the menu
+        for (auto* p : popovers()) if (p->isVisible()) p->layOut();
         placeDrillBanner();
         placeStartBanner();
         placeReplayBanner();
+        if (welcome) welcome->setBounds (getLocalBounds());
         if (test != nullptr) test->setBounds (getLocalBounds());
         if (panel != nullptr) panel->setBounds (getLocalBounds());
         if (planPanel) planPanel->setBounds (getLocalBounds());
@@ -312,10 +355,11 @@ public:
         }
         if (hasPanel())
         {
-            if (k == KeyPress::escapeKey) closeProgress();
+            if (k == KeyPress::escapeKey) welcome != nullptr ? skipWelcome() : closeProgress();
             else if (k == KeyPress::spaceKey && planPanel) planPanel->pressMain();
             return true;
         }
+        if (k == KeyPress::escapeKey) for (auto* p : popovers()) if (p->isVisible()) { closePopovers(); return true; }
         if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
         if (card != nullptr && k == KeyPress::escapeKey) { closeCard(); return true; }
         if (k == KeyPress::spaceKey)     { togglePlay(); return true; }
@@ -328,31 +372,9 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (theme->back);
-        auto area = getLocalBounds().toFloat().withTrimmedTop ((float) infoTop);
-        g.setColour (theme->dimText);
-        g.setFont (FontOptions (12.5f));
-        captions[speedCaption].second = speedText();
-        captions[velocityCaption].second = velocityText();
-        for (auto& c : captions) g.drawText (c.second, c.first, Justification::centredLeft);
-        g.setColour (theme->text);
-        g.setFont (FontOptions (15.0f));
-        auto info = area.removeFromTop (24).reduced (8, 0);
-        info.removeFromRight (580);     // the metronome, timer, progress button and volume slider sit here
+        auto area = getLocalBounds().toFloat();
         const auto& song = engine.song;
-        if (waiting)
-        {
-            String again;
-            for (int p : letGo()) again << (again.isEmpty() ? "Press " : " and ") << MidiMessage::getMidiNoteName (p, true, true, 4);
-            if (again.isNotEmpty()) again << " again     ";
-            again << "Wrong keys: " << wrong;
-            g.drawText (again, info, Justification::centredRight);
-            info.removeFromRight (GlyphArrangement::getStringWidth (g.getCurrentFont(), again) + 16.0f);     // the text on the left stops before it
-        }
-        g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1) + " of " + String (jmax (1, (int) song.lengthInBars()))
-                        + (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   (hands are guessed: click a note to switch it)")
-                               : "   (hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it)")
-                        + loopText() + sizeText() + levelText(),
-                    info, Justification::centredLeft);
+        drawHeader (g);
 
         drawSongBar (g);
         area.setTop ((float) stripBottom);
@@ -582,6 +604,7 @@ public:
         }
         fireworks.draw (g, glow);
         drawDrillBanner (g);
+        drawHiddenBanner (g);
         drawStartBanner (g);
         drawNotice (g);
         drawReplayBanner (g);
@@ -615,9 +638,107 @@ public:
         g.drawText ("Pedal", label, Justification::centred, false);
     }
 
-    // How far into the song you are: a thin bar above the notes, with a gap between sections. Click it to go there.
-    static constexpr int songBarHeight = 12;
-    Rectangle<float> songBar() const { return { 6, (float) stripBottom - 10, (float) getWidth() - 12, 6 }; }
+    // The bars at the top: a little lighter than the stage below. The song, and where you are in it.
+    void drawHeader (Graphics& g)
+    {
+        g.setColour (theme->back.interpolatedWith (theme->button, 0.6f));
+        g.fillRect (0, 0, getWidth(), stripBottom);
+        g.setColour (theme->dimText.withAlpha (0.14f));
+        g.fillRect (0, headerHeight, getWidth(), 1);
+
+        const auto& song = engine.song;
+        auto r = titleArea;
+        g.setColour (theme->text);
+        g.setFont (FontOptions (19.0f, Font::bold));
+        g.drawFittedText (song.name, r.removeFromTop (28).withTrimmedTop (5), Justification::centredLeft, 1, 0.8f);
+        String info = "Bar " + String ((int) (engine.position / song.beatsPerBar) + 1) + " of " + String (jmax (1, (int) song.lengthInBars())), again;
+        if (waiting)
+        {
+            for (int p : letGo()) again << (again.isEmpty() ? "Press " : " and ") << MidiMessage::getMidiNoteName (p, true, true, 4);
+            if (again.isNotEmpty()) info = again + " again";
+            info << "   Wrong keys: " << wrong;
+        }
+        info << (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   Hands are guessed: click a note to switch it")
+                    : "   Hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it")
+             << loopText() << sizeText() << levelText();
+        g.setColour (again.isNotEmpty() ? theme->bar : theme->dimText);
+        g.setFont (FontOptions (14.5f));
+        g.drawText (info, r.removeFromTop (18), Justification::centredLeft);
+
+        g.setColour (theme->text);
+        g.setFont (FontOptions (15.0f));
+        g.drawText (speedText(), speedCaption, Justification::centredLeft);
+    }
+
+    // The names of the sections, each under its part of the map.
+    void placeSections()
+    {
+        const auto bar = songBar();
+        const auto& sections = engine.song.sections;
+        for (int i = 0; i < sectionButtons.size() && i < (int) sections.size(); ++i)
+        {
+            const auto xFor = [&] (double beat) { return bar.getX() + bar.getWidth() * (float) jlimit (0.0, 1.0, beat / songBarEnd()); };
+            const float from = i == 0 ? bar.getX() : xFor (sections[(size_t) i].start), to = i + 1 < (int) sections.size() ? xFor (sections[(size_t) i + 1].start) : bar.getRight();
+            sectionButtons[i]->setBounds (Rectangle<float> (from, bar.getBottom() + 1, jmax (1.0f, to - from - 2), (float) stripBottom - bar.getBottom() - 2).toNearestInt());
+            sectionButtons[i]->setVisible (sections.size() > 1 || ! isExercise());
+        }
+    }
+
+    void dressButtons()
+    {
+        for (auto* b : { &library, &scales, &memoryMenu, &soundMenu, &viewMenu, &planButton, &progressButton, &settings, &restart, &metronome, &session, &loopMenu }) b->getProperties().set ("kind", "quiet");
+        for (auto* b : { &memoryMenu, &soundMenu, &viewMenu, &loopMenu }) b->getProperties().set ("opens", true);
+        const auto icon = [] (TextButton& b, const char* name, const char* tip) { b.getProperties().set ("icon", name); b.getProperties().set ("iconOnly", true); b.setTooltip (tip); };
+        icon (settings, "settings", "Settings");
+        icon (restart, "restart", "Back to the start");
+        icon (metronome, "metronome", "Metronome");
+        play.getProperties().set ("icon", "play");
+        play.setToggleState (true, dontSendNotification);       // the main button
+        play.setTooltip ("Space");
+        listen.setTooltip ("Hear the song from here, both hands. Nothing to play, and nothing is marked");
+        mute.getProperties().set ("icon", "sound");
+        wait.setTooltip ("The song waits until you play the right notes");
+        left.setConnectedEdges (Button::ConnectedOnRight);
+        both.setConnectedEdges (Button::ConnectedOnLeft | Button::ConnectedOnRight);
+        right.setConnectedEdges (Button::ConnectedOnLeft);
+        left.setTooltip ("Practice the left hand");
+        both.setTooltip ("Practice both hands");
+        right.setTooltip ("Practice the right hand");
+        planButton.onClick = [this] { planRun.on ? showPlanMenu() : showPlan(); };
+    }
+
+    std::array<Popover*, 4> popovers() { return { &loopPopover, &memoryPopover, &soundPopover, &viewPopover }; }
+
+    void makePopovers()
+    {
+        const auto named = [] (const char* text) { return [text] { return String (text); }; };
+        loopPopover.addRow (named ("Repeat"), { &loopSection, &loopBars });
+        memoryPopover.addRow (named ("Hide notes, to learn it by heart"), { &levelButton, &hintButton });
+        memoryPopover.addRow (named ("Test yourself, with nothing to read from"), { &memory, &timed });
+        soundPopover.addRow (named ("Volume"), { &volume });
+        soundPopover.addRow ([this] { return velocityText(); }, { &velocity });
+        soundPopover.addRow (named ("Piano"), { &piano, &pianoWindow });
+        viewPopover.addRow (named ("On the notes and keys"), { &fingers, &showHands });
+        viewPopover.addRow (named ("Colours and effects"), { &themes });
+        for (auto* p : popovers())
+        {
+            addChildComponent (p);
+            p->colours = [this] { return std::pair<Colour, Colour> { theme->back.interpolatedWith (theme->button, 0.9f), theme->dimText }; };
+        }
+        for (auto* b : { &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &piano, &pianoWindow }) b->setVisible (true);
+        for (auto [button, popover] : { std::pair<TextButton*, Popover*> { &loopMenu, &loopPopover }, { &memoryMenu, &memoryPopover }, { &soundMenu, &soundPopover }, { &viewMenu, &viewPopover } })
+            button->onClick = [this, b = button, p = popover]
+            {
+                const bool open = ! p->isVisible();
+                closePopovers();
+                if (open) p->openUnder (*b);
+            };
+    }
+
+    void closePopovers() { for (auto* p : popovers()) p->setVisible (false); }
+
+    // How far into the song you are: a bar above the notes, with a gap between sections. Click it to go there.
+    Rectangle<float> songBar() const { return { 10, (float) stripBottom - 30, (float) getWidth() - 20, 7 }; }
     double songBarEnd() const { return jmax (engine.song.beatsPerBar, engine.song.lengthInBars() * engine.song.beatsPerBar); }
 
     void drawSongBar (Graphics& g)
@@ -786,6 +907,7 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         grabKeyboardFocus();
+        closePopovers();
         if (songBar().expanded (0, 3).contains (e.position)) 
         {
             if (e.mods.isPopupMenu()) showSectionMenu (barInSongBar (e.position.x));
@@ -839,6 +961,12 @@ private:
     void timerCallback() override
     {
         followComputerKeys();
+        engine.teaching = buttonsWindow != nullptr;
+        if (test != nullptr || hasPanel()) closePopovers();
+        memoryMenu.setToggleState (! hidden.empty(), dontSendNotification);
+        placeHiddenBanner();
+        planButton.setToggleState (planRun.on, dontSendNotification);
+        speed.setTooltip ("Speed: " + String (roundToInt (speed.getValue())) + "% of the song's own " + String (roundToInt (engine.song.bpmAt (engine.position))) + " BPM");
         std::vector<Engine::Key> messages;
         std::vector<MidiButton> pressed;
         {
@@ -857,6 +985,7 @@ private:
         if (earPanel != nullptr) earPanel->tick();
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
+        if (listening && ! engine.playing) stopListening();         // the end of the song
         followRun();
         followDrill();
         followPlan();
@@ -864,7 +993,7 @@ private:
         // Wait for me has no tempo of its own, so there it clicks steadily, until you stop playing for a while
         engine.clickAlone = engine.click && waiting && test == nullptr && card == nullptr && ! hasPanel() && clock() - jmax (lastKeyTime, waitingSince) < 15;
         followSession();
-        if (play.getButtonText() != (isGoing() ? "Stop" : "Play")) refresh();
+        if (play.getButtonText() != (isGoing() && ! listening ? "Stop" : "Play")) refresh();
         updateEffects();
         repaint();
         loadWhenShown();
@@ -1306,6 +1435,7 @@ private:
     {
         const double target = nextStep (direction);
         if (target < 0) return;
+        stopListening (false);
         engine.playing = false;
         moveTo (target);
     }
@@ -1502,6 +1632,8 @@ private:
         {
             auto* b = sectionButtons.add (new SectionButton (engine.song.sections[(size_t) i].name));
             b->setWantsKeyboardFocus (false);
+            b->getProperties().set ("kind", "tab");
+            b->setTooltip (engine.song.sections[(size_t) i].name + (isExercise() ? "" : ". Right-click to name, add or remove sections"));
             b->onClick = [this, i] { chooseSection (i); };
             b->onMenu = [this, i] { showSectionButtonMenu (i); };
             addAndMakeVisible (b);
@@ -1518,11 +1650,7 @@ private:
 
     String speedText() const
     {
-        const double base = engine.song.bpmAt (engine.position);
-        const int eff = roundToInt (base * engine.speed);
-        const int orig = roundToInt (base);
-        if (eff == orig) return "Speed  (" + String (eff) + " BPM)";
-        return "Speed  (" + String (eff) + " BPM, orig " + String (orig) + ")";
+        return String (roundToInt (engine.song.bpmAt (engine.position) * engine.speed)) + " BPM";
     }
 
     String velocityText() const
@@ -1553,8 +1681,44 @@ private:
         return "bars " + String (first) + "-" + String (last);
     }
 
+    // Hear the song from here, for when you do not know it yet: both hands, whatever is muted or waiting. Nothing is marked.
+    // Afterwards you are back where you began, with Wait for me as it was.
+    void startListening()
+    {
+        if (drill.active) stopDrill (false, true);
+        stopHearBack();
+        const bool wasWaiting = waiting;
+        setWaiting (false);
+        closeCard();
+        closePopovers();
+        engine.playing = false;
+        engine.silence();
+        const double now = engine.position;
+        if (engine.isLooping() && (now < engine.getLoopStart() || now >= engine.getLoopEnd())) engine.seek (engine.getLoopStart());
+        else if (! engine.isLooping() && now >= engine.song.length) engine.seek (0);
+        listening = true;
+        listenWait = wasWaiting;
+        listenFrom = engine.position;
+        pass = {};
+        measureLatency();
+        engine.playing = true;
+        refresh();
+    }
+
+    void stopListening (bool goBack = true)
+    {
+        if (! listening) return;
+        listening = false;
+        engine.playing = false;
+        engine.silence();
+        if (goBack) moveTo (listenFrom);
+        if (listenWait) setWaiting (true);
+        refresh();
+    }
+
     void togglePlay()
     {
+        if (listening) return stopListening();
         if (replayMode && lastTake != nullptr && lastTake->valid)
         {
             if (engine.isReplaying()) engine.stopReplay();
@@ -1612,6 +1776,44 @@ private:
         if (! startNow.isVisible()) return;
         const auto box = startBannerBounds();
         startNow.setBounds (box.getRight() - 88, box.getY() + 6, 80, 24);
+    }
+
+    // Says that notes are hidden, with the way back beside it: each choice of hands has its own level, so picking a hand can hide them.
+    bool saysHidden() const { return levelHere() > 1 && ! hidden.empty() && ! replayMode && test == nullptr && card == nullptr && ! hasPanel(); }
+
+    Rectangle<int> hiddenBannerBounds() const
+    {
+        const int y = drill.active ? drillBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : stripBottom;
+        return { getWidth() - 336 - 66, y + 8, 336, 36 };         // the pedal is at the right
+    }
+
+    void placeHiddenBanner()
+    {
+        const auto box = hiddenBannerBounds();
+        const Rectangle<int> button (box.getRight() - 126, box.getY() + 5, 120, 26);
+        if (showNotes.isVisible() == saysHidden() && showNotes.getBounds() == button) return;
+        showNotes.setBounds (button);
+        showNotes.setVisible (saysHidden());
+        repaint();
+    }
+
+    void drawHiddenBanner (Graphics& g)
+    {
+        if (! showNotes.isVisible() || ! saysHidden()) return;
+        const auto box = hiddenBannerBounds();
+        g.setColour (theme->back.interpolatedWith (theme->button, 0.7f).withAlpha (0.93f));
+        g.fillRoundedRectangle (box.toFloat(), 9);
+        g.setColour (theme->text);
+        g.setFont (FontOptions (14.5f));
+        g.drawFittedText ("Notes are hidden, level " + String (levelHere()) + " of " + String (Fading::levels), box.reduced (12, 0).withTrimmedRight (118), Justification::centredLeft, 1);
+    }
+
+    // A song keeps its levels, for when you turn hiding on again.
+    void showAllNotes()
+    {
+        if (isExercise()) setLevel (1);
+        else setByHeart (false);
+        placeHiddenBanner();
     }
 
     void drawStartBanner (Graphics& g)
@@ -1771,6 +1973,12 @@ private:
     {
         run = {};
         pendingTake.clear();
+        if (listening)                  // you went somewhere else in the song
+        {
+            listenFrom = engine.position;
+            pass = {};
+            return;
+        }
         run.from = engine.position;
         run.waiting = waiting;
         run.hands = hands;
@@ -2141,7 +2349,7 @@ private:
     void beginPass()
     {
         pass = {};
-        pass.active = ! isExercise() && progress.byHeart && loopMode == LoopMode::section && engine.isLooping() && ! drill.active;
+        pass.active = ! listening && ! isExercise() && progress.byHeart && loopMode == LoopMode::section && engine.isLooping() && ! drill.active;
         lastPosition = engine.position;
         if (! pass.active) return;
         const auto want = wantedNotes (engine.getLoopStart(), engine.getLoopEnd());
@@ -2345,6 +2553,8 @@ private:
         const bool on = progress.byHeart;
         menu.addSectionHeader ("Learn this song by heart");
         menu.addItem ("Off: show all notes", true, ! on, [this] { setByHeart (false); });
+        if (! on && std::any_of (progress.sections.begin(), progress.sections.end(), [] (auto& s) { return s.fading.level > 1; }))
+            menu.addItem ("On again, with the levels you had", [this] { setByHeart (true); });
         menu.addSectionHeader (sections[(size_t) here].name + " (where you are)");
         for (int l = 1; l <= Fading::levels; ++l)
             menu.addItem ("Level " + String (l) + ": " + Fading::describeSong (l), true, on && sectionLevel (here) == l, [this, here, l] { setSectionLevel (here, l); });
@@ -2490,12 +2700,13 @@ private:
     {
         panel.reset();
         planPanel.reset();
+        welcome.reset();
         if (earPanel == nullptr) return;
         earPanel.reset();
         engine.stopReplay();
         saveEar();
     }
-    bool hasPanel() const { return panel != nullptr || planPanel != nullptr || earPanel != nullptr; }
+    bool hasPanel() const { return panel != nullptr || planPanel != nullptr || earPanel != nullptr || welcome != nullptr; }
 
     //==============================================================================
     // Ear training. Its progress is kept like that of a song, under "ear:" names.
@@ -2525,6 +2736,7 @@ private:
                 for (auto& t : EarTraining::tunesFrom (song)) tunes.push_back (std::move (t));
             }
         earProgress = store.load (EarTraining::id (kind));
+        if (const auto* s = skill(); s != nullptr && earProgress.runs.empty()) earProgress.fading[3].level = jmax (earProgress.fading[3].level, s->earLevel);
         earPanel = std::make_unique<EarPanel> (kind, earProgress, std::move (tunes), theme);
         earPanel->onPlay = [this] (const std::vector<EarNote>& notes) { playForEar (notes); };
         earPanel->onStop = [this] { engine.stopReplay(); };
@@ -2565,7 +2777,8 @@ private:
     };
 
     // What the app comes with, in the order to learn it: each key's scale with its chords, then arpeggios and the rest.
-    static Plan::Catalogue catalogue()
+    // first: how many octaves of the scales and arpeggios are suggested. The other ones come last, and only if you have played them.
+    static Plan::Catalogue catalogue (int first = 1)
     {
         Plan::Catalogue c;
         const auto& scaleList = Scale::all();
@@ -2586,17 +2799,17 @@ private:
         };
         for (size_t i = 0; i < 24; ++i)
         {
-            addScale (scaleList[i], 1, true);
+            addScale (scaleList[i], first, true);
             addChords (chordList[i]);
             addChords (chordList[24 + i]);
         }
-        for (auto& a : Arpeggio::all()) if (a.seventh == 0) addArpeggio (a, 1, true);
-        for (size_t i = 24; i < scaleList.size(); ++i) addScale (scaleList[i], 1, true);
+        for (auto& a : Arpeggio::all()) if (a.seventh == 0) addArpeggio (a, first, true);
+        for (size_t i = 24; i < scaleList.size(); ++i) addScale (scaleList[i], first, true);
         for (size_t i = 48; i < chordList.size(); ++i) if (! chordList[i].ninth) addChords (chordList[i]);        // then the ones with a 7th, and with a 9th
-        for (auto& a : Arpeggio::all()) if (a.seventh != 0) addArpeggio (a, 1, true);
+        for (auto& a : Arpeggio::all()) if (a.seventh != 0) addArpeggio (a, first, true);
         for (auto& e : chordList) if (e.ninth) addChords (e);
-        for (auto& s : scaleList) addScale (s, 2, false);
-        for (auto& a : Arpeggio::all()) addArpeggio (a, 2, false);
+        for (auto& s : scaleList) addScale (s, 3 - first, false);
+        for (auto& a : Arpeggio::all()) addArpeggio (a, 3 - first, false);
         for (auto& s : builtInSongs()) c.songs.push_back ({ String (SongLibrary::builtIn) + s.name, s.name, s.level });
         return c;
     }
@@ -2640,9 +2853,21 @@ private:
         return off;
     }
 
+    void savePlanOff (const std::set<String>& off)
+    {
+        StringArray list;
+        for (auto& t : off) list.add (t);
+        settingsFile.setValue ("planOff", list.joinIntoString ("|"));
+    }
+
+    // what you said when the app asked, or none
+    const Skill* skill() const { return Skill::find (settingsFile.getValue ("skill")); }
+
     Plan makePlan()
     {
-        auto all = catalogue();
+        const auto* s = skill();
+        auto all = catalogue (s != nullptr ? s->octaves : 1);
+        if (s != nullptr) s->fit (all);
         all.canOpen = [] (const SongProgress& s) { return ! filesOf (s.id, s.path).isEmpty(); };
         all.off = planOff();
         return Plan::make (store.loadAll(), all, jlimit (10, 30, settingsFile.getIntValue ("planMinutes", 15)), Time::getCurrentTime(), random);
@@ -2657,12 +2882,7 @@ private:
         closeProgress();
         saveProgress();
         planPanel = std::make_unique<PlanPanel> (makePlan(), planOff(), theme);
-        planPanel->onTopics = [this] (const std::set<String>& off)
-        {
-            StringArray list;
-            for (auto& t : off) list.add (t);
-            settingsFile.setValue ("planOff", list.joinIntoString ("|"));
-        };
+        planPanel->onTopics = [this] (const std::set<String>& off) { savePlanOff (off); };
         planPanel->newPlan = [this] { return makePlan(); };
         planPanel->onClose = later ([this] { closeProgress(); });
         planPanel->onStart = later ([this] { if (planPanel != nullptr) startPlan (planPanel->getPlan()); });
@@ -2881,6 +3101,7 @@ private:
         if (lastTake == nullptr || ! lastTake->valid) return;
         closeCard();
         closeProgress();
+        stopListening (false);
         if (waiting) setWaiting (false);
         if (drill.active) stopDrill (false, true);
         stopCountdown();
@@ -3320,6 +3541,7 @@ private:
 
     void setWaiting (bool on)
     {
+        listening = false;
         if (on && drill.active) stopDrill (false, true);
         if (on && replayMode) stopHearBack();
         waiting = on;
@@ -3350,14 +3572,24 @@ private:
     {
         engine.click = settingsFile.getBoolValue ("metronome", false);
         metronome.setToggleState (engine.click, dontSendNotification);
-        engine.mutedHands = muteMine || partSilent ? hands : 0;
-        play.setButtonText (isGoing() ? "Stop" : "Play");
+        engine.mutedHands = ! listening && (muteMine || partSilent) ? hands : 0;
+        const bool playing = isGoing() && ! listening;
+        play.setButtonText (playing ? "Stop" : "Play");
+        play.getProperties().set ("icon", playing ? "stop" : "play");
+        listen.setButtonText (listening ? "Stop" : "Listen");
+        listen.setToggleState (listening, dontSendNotification);
+        loopMenu.setToggleState (loopMode != LoopMode::off, dontSendNotification);
         hintButton.setButtonText (usesComputerKeys() ? "Hint (N)" : "Hint (H)");
         right.setToggleState (hands == 1, dontSendNotification);
         left.setToggleState (hands == 2, dontSendNotification);
         both.setToggleState (hands == 3, dontSendNotification);
-        wait.setToggleState (waiting, dontSendNotification);
+        wait.setToggleState (waiting || (listening && listenWait), dontSendNotification);
+        const String part = hands == 1 ? "right hand" : hands == 2 ? "left hand" : "both hands";
+        mute.setButtonText ("Mute " + part);
+        mute.getProperties().set ("icon", muteMine ? "muted" : "sound");
         mute.setToggleState (muteMine, dontSendNotification);
+        mute.setTooltip (muteMine ? "Play leaves out the " + part.replace ("both hands", "notes of both hands") + ", for you to play. Click to hear it again"
+                                  : "Play also sounds the " + part.replace ("both hands", "notes of both hands") + ". Click to mute it, so that you only hear yourself");
         loopSection.setToggleState (loopMode == LoopMode::section, dontSendNotification);
         loopBars.setToggleState (loopMode == LoopMode::twoBars, dontSendNotification);
         fingers.setToggleState (settingsFile.getBoolValue ("fingers", true), dontSendNotification);
@@ -3420,6 +3652,7 @@ private:
     void useSong (Song next, const String& id, const String& path = {})
     {
         endTest();
+        stopListening (false);
         stopHearBack();
         lastTake.reset();
         pendingTake.clear();
@@ -3456,6 +3689,7 @@ private:
         {
             auto list = std::make_unique<PickList> ("Type to filter songs", "song", "Open");
             list->onChoose = [this] (const String& id) { loadFromLibrary (id); };
+            list->addButton ("Open a file", [this] { chooseSong(); });
             list->addButton ("Add songs", [this] { addSongs(); });
             list->addButton ("Open folder", []
             {
@@ -3760,7 +3994,7 @@ private:
 
     void fail (const String& message)
     {
-        AlertWindow::showAsync (MessageBoxOptions::makeOptionsOk (MessageBoxIconType::WarningIcon, "Falling Notes", message), nullptr);
+        AlertWindow::showAsync (MessageBoxOptions::makeOptionsOk (MessageBoxIconType::WarningIcon, "TeachMePiano", message), nullptr);
     }
 
     struct PluginWindow : DocumentWindow
@@ -3801,7 +4035,12 @@ private:
             if (safe == nullptr) return;
             safe->settingsFile.setValue ("computerKeys", on);
             safe->refresh();
-        }, [safe] { if (safe != nullptr) safe->showButtons(); });
+        }, [safe] { if (safe != nullptr) safe->showButtons(); },
+        [safe, box = Component::SafePointer<Component> (panel)]
+        {
+            if (box != nullptr) if (auto* window = box->findParentComponentOfClass<DialogWindow>()) window->exitModalState (0);
+            if (safe != nullptr) safe->showWelcome();
+        });
         o.content.setOwned (panel);
         o.dialogTitle = "Settings";
         o.dialogBackgroundColour = theme->window();
@@ -3814,7 +4053,7 @@ private:
         o.applicationName = "settings";
         o.filenameSuffix = ".xml";
 #ifndef FALLING_NOTES_SETTINGS_FOLDER
-#define FALLING_NOTES_SETTINGS_FOLDER "Falling Notes"
+#define FALLING_NOTES_SETTINGS_FOLDER Folders::data()
 #endif
         o.folderName = FALLING_NOTES_SETTINGS_FOLDER;
         o.osxLibrarySubFolder = "Application Support";
@@ -3849,14 +4088,18 @@ private:
     std::unique_ptr<PickWindow> pianoList, songList, scaleList;
     TextButton* scaleOctaves = nullptr;         // in scaleList
     std::vector<TextButton*> kindButtons;       // in scaleList: scales, arpeggios, chords
-    TextButton open { "Open" }, library { "Library" }, scales { "Exercises" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
-               right { "Right" }, wait { "Wait for me" }, mute { "Mute my part" }, piano { "Load piano" },
+    TextButton open { "Open" }, library { "Songs" }, scales { "Exercises" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
+               right { "Right" }, wait { "Wait for me" }, mute { "Mute both hands" }, listen { "Listen" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
                fingers { "Finger numbers" }, showHands { "Show hands" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
+    TextButton loopMenu { "Loop" }, memoryMenu { "Memory" }, soundMenu { "Sound" }, viewMenu { "View" }, planButton { "Daily plan" };
+    Popover loopPopover, memoryPopover, soundPopover, viewPopover;
+    TooltipWindow tips { this };
     TextButton session { "Timer" }, progressButton { "My progress" }, metronome { "Metronome" };
     TextButton levelButton { "Level 1 of 5" }, hintButton { "Hint (H)" };    // only shown for exercises
+    TextButton showNotes { "Show the notes" };                                // only shown while notes are hidden
     TextButton drillSkip { "Skip" }, drillStop { "Stop" };                     // only shown while drilling trouble spots
     TextButton startNow { "Start now" };                                       // shown while waiting for first keys to start Play
     TextButton replayToggle { "Only me" }, replayClose { "Done" };             // shown while hearing a take back
@@ -3905,11 +4148,9 @@ private:
     MidiDeviceListConnection midiConnection;
     SongProgress earProgress;           // before the panel, which uses it
     std::unique_ptr<EarPanel> earPanel;
+    std::unique_ptr<WelcomePanel> welcome;
     LoopMode loopMode = LoopMode::off;
-    std::vector<std::pair<Rectangle<int>, String>> captions;    // names above the button groups
-    size_t speedCaption = 0;            // which of those shows the live BPM
-    size_t velocityCaption = 0;         // which of those shows the velocity numbers
-    int infoTop = 50;                   // the line with the song name and volume
+    Rectangle<int> titleArea, speedCaption;     // the song's name, and the tempo beside the speed slider
     int stripBottom = 100;              // where the falling notes start
     Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight }, volume { Slider::LinearHorizontal, Slider::TextBoxRight },
            velocity { Slider::TwoValueHorizontal, Slider::NoTextBox };
@@ -3937,12 +4178,14 @@ private:
     std::set<size_t> longNotes;         // Wait for me: notes you played that must stay down, by index in the song
     int hands = 3, wrong = 0;
     bool waiting = false, muteMine = false;
+    bool listening = false, listenWait = false;     // the Listen button is on, and Wait for me was before it
+    double listenFrom = 0;
 };
 
 class App : public JUCEApplication
 {
 public:
-    const String getApplicationName() override    { return "Falling Notes"; }
+    const String getApplicationName() override    { return "TeachMePiano"; }
     const String getApplicationVersion() override { return "0.1.0"; }
 
     void initialise (const String& commandLine) override
@@ -3951,6 +4194,7 @@ public:
         window->getContentComponent()->grabKeyboardFocus();
         static_cast<MainComponent*> (window->getContentComponent())->waitAtStart();
         if (! commandLine.startsWith ("--")) static_cast<MainComponent*> (window->getContentComponent())->reopenPiano();
+        if (! commandLine.startsWith ("--")) static_cast<MainComponent*> (window->getContentComponent())->welcomeAtStart();
         if (commandLine.startsWith ("--test")) static_cast<MainComponent*> (window->getContentComponent())->tryPiano();
         if (commandLine.startsWith ("--check "))
         {
@@ -3979,6 +4223,7 @@ private:
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent(), true);
             setResizable (true, false);
+            setResizeLimits (860, 560, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }

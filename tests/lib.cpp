@@ -12,4 +12,5 @@ int main() { ScopedJuceInitialiser_GUI init; auto t = File::createTempFile ("d")
  ok ("originals untouched", a.existsAsFile() && b.existsAsFile()); lib.getChildFile ("Beginner").createDirectory(); b.copyFileTo (lib.getChildFile ("Beginner/Tune.mid"));
  bool found = false; for (auto& x : SongLibrary::items (lib, one)) found = found || (x.name == "Tune" && x.note == "Beginner"); ok ("subfolder shown as label", found);
  ok ("missing file is reported", SongLibrary::add ({ src.getChildFile ("gone.mid") }, lib).size() == 1);
+ { const auto p = t.getChildFile ("home"); p.createDirectory(); ok ("a new user gets the new name", Folders::pick (p, "TeachMePiano", "Falling Notes") == "TeachMePiano"); p.getChildFile ("TeachMePiano").createDirectory(); p.getChildFile ("Falling Notes").createDirectory(); ok ("a folder from before the rename stays in use", Folders::pick (p, "TeachMePiano", "Falling Notes") == "Falling Notes"); }
  t.deleteRecursively(); std::printf ("%d failed\n", bad); return bad; }

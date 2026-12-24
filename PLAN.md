@@ -1,4 +1,4 @@
-# Falling Notes: plan for the next features
+# TeachMePiano: plan for the next features
 
 Written 2026-12-23 for a coding agent with no other context. Read `CLAUDE.md` first: it holds the owner's decisions
 and the behaviour they asked for, and it wins over this file. The order below is the suggested order. Do one feature
@@ -49,13 +49,13 @@ What the features below can build on:
 ## Rules for every feature
 
 - Test the logic alone and in the real window. Take a screenshot at 1200 x 720 and look at it.
-- Tests must not touch `%APPDATA%\Falling Notes` or listen to the owner's MIDI keyboard. The existing ones replace the
+- Tests must not touch `%APPDATA%\Falling Notes` or `%APPDATA%\TeachMePiano`, or listen to the owner's MIDI keyboard. The existing ones replace the
   settings folder name with "Falling Notes Test N" and remove the MIDI callback.
 - Old progress files must still open. Read new fields defensively: a missing one once crashed the app in testing.
 - Measure sound at full velocity too. The owner's keys send 62 to 127.
 - Keep 60 frames a second in the expert songs.
-- The first toolbar row is full at 1200 pixels. Do not let a new button push the notes down: use a menu, a panel, or
-  the line with Timer and My progress (little room is left there too).
+- The top has three rows of a fixed height, checked at 860 pixels wide by `tests/layout.cpp`, and they are full. Put a new switch in the
+  popover it belongs to (Memory, Sound, View, Loop), not in a row.
 - Never change the size of keys and notes, and never interrupt someone who is playing.
 - Update `README.md` and `CLAUDE.md`. Write user-facing text in plain, friendly words.
 
@@ -111,7 +111,8 @@ on the same day; the times add up to about the length chosen.
   check its current terms and trademark rules before the first release.
 - Without a signing certificate, Windows SmartScreen warns people. Certificates cost money: ask the owner. Until then,
   explain the warning in the README.
-- macOS is untested and needs a Mac, signing and notarization. Leave it for later.
+- macOS: `.github/workflows/mac.yml` builds an unsigned app after each push. The owner has a Mac to test it on. Signing and notarization are for later.
+- The owner plans to share the Windows and Mac versions on itch.io as zips, so an installer may not be needed.
 
 **Done when:** the installer works on a clean Windows PC or virtual machine, updates over an older version, keeps user
 data, and uninstalls cleanly.

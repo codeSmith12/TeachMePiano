@@ -69,6 +69,8 @@ public:
     std::vector<Key> input;
     std::vector<MidiButton> pressed;            // buttons of a MIDI controller, in the same way
     std::array<std::atomic<bool>, 16 * 128> taken[2] {};     // control and program messages of taught buttons: not for the piano
+    std::array<std::atomic<int>, 16 * 128> lastControl {};          // the last value of each controller
+    std::atomic<bool> teaching { false };                           // the window for teaching buttons is open: a button with the number of the volume must not silence the piano
     std::atomic<double> latency { 0 };          // seconds between making sound and hearing it
 
     Engine()
@@ -85,7 +87,12 @@ public:
                 const juce::ScopedLock sl (inputLock);
                 pressed.push_back (*b);
             }
-            if (b->kind > MidiButton::program || taken[b->kind][(size_t) ((b->channel - 1) * 128 + b->number)]) return;
+            if (b->kind > MidiButton::program) return;
+            const auto at = (size_t) ((b->channel - 1) * 128 + b->number);
+            // a slider with the same number as a button still reaches the piano, up to its very ends
+            const auto isEnd = [] (int v) { return v == 0 || v == 127; };
+            const int before = b->kind == MidiButton::control ? lastControl[at].exchange (b->value) : 0;
+            if ((teaching || taken[b->kind][at]) && isEnd (b->value) && isEnd (before)) return;
         }
         if (m.isNoteOn())
         {

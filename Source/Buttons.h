@@ -18,9 +18,10 @@ struct MidiButton
     {
         if (m.isController())
         {
-            // wheels, volume, pedals and the messages that belong to others are never buttons
+            // Pedals and the messages that belong to others are never buttons. The numbers of wheels and volume can be: a Nektar Impact GX
+            // uses low numbers for its buttons. Buttons::feed tells them apart by how they move.
             const int n = m.getControllerNumber();
-            for (int never : { 0, 1, 2, 4, 6, 7, 10, 11, 32, 38 }) if (n == never) return {};
+            for (int never : { 0, 32, 38 }) if (n == never) return {};
             if ((n >= 64 && n <= 69) || (n >= 96 && n <= 101) || n >= 120) return {};
             return MidiButton { control, m.getChannel(), n, m.getControllerValue() };
         }
@@ -92,10 +93,14 @@ struct Buttons
     {
         const auto id = b.id();
         const bool low = b.kind == MidiButton::control && b.value < 64;
-        const bool knob = b.kind == MidiButton::control && b.value != 0 && b.value != 127;
+        // A button jumps between 0 and 127. A wheel or slider passes values between them, also on its way to either end.
+        const bool between = b.kind == MidiButton::control && b.value != 0 && b.value != 127;
+        if (between) movedAt[id] = now;
+        const auto moved = movedAt.find (id);
+        const bool knob = between || (b.kind == MidiButton::control && moved != movedAt.end() && now - moved->second < 1);
         auto& high = highAt[id];
         const double since = high > 0 ? now - high : 1e9;
-        if (! low) high = now;
+        if (! low && ! knob) high = now;
         if (! knob) lastSeen = id;
         if (learning >= 0)
         {
@@ -108,6 +113,7 @@ struct Buttons
             if (onChange) onChange();
             return -1;
         }
+        if (knob) return -1;
         int action = -1;
         for (int i = 0; i < actions; ++i)
         {
@@ -154,6 +160,6 @@ struct Buttons
     }
 
 private:
-    std::map<juce::String, double> highAt;      // when each last sent a high value
+    std::map<juce::String, double> highAt, movedAt;     // when each last sent a high value, and one between 0 and 127
     juce::String justTaught;
 };

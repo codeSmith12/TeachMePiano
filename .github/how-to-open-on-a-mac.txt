@@ -1,0 +1,13 @@
+TeachMePiano for Mac (test version)
+
+It needs macOS 11 or newer, on any Mac (Apple or Intel).
+
+1. Drag TeachMePiano into your Applications folder.
+2. Double-click it. Your Mac will say it can't check the app, because it is not registered with Apple yet. Click Done (not Move to Trash).
+3. Open System Settings, then Privacy & Security, and scroll down. Next to the message about TeachMePiano, click Open Anyway, and confirm.
+   On an older macOS: hold Control, click the app, and choose Open.
+
+You only have to do this once.
+
+Plug in your piano or MIDI keyboard by USB before or after you start; both work.
+No keyboard? In the app, click the gear at the top right and turn on "Play with the computer keyboard".

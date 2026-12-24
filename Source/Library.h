@@ -2,6 +2,7 @@
 #pragma once
 #include "PickList.h"
 #include "HandFiles.h"
+#include "Folders.h"
 
 struct SongLibrary
 {
@@ -9,7 +10,7 @@ struct SongLibrary
 
     static juce::File folder()
     {
-        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Falling Notes Songs");
+        return Folders::songs();
     }
 
     // Songs in subfolders show the subfolder's name, so folders work as levels or collections.

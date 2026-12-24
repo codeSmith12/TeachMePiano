@@ -1,4 +1,4 @@
-# Falling Notes (standalone app, version 0.1)
+# TeachMePiano (standalone app, version 0.1)
 
 ## Build
 
@@ -8,17 +8,26 @@ Mac (install Xcode, then CMake):
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release -j8
-    open "build/FallingNotes_artefacts/Release/Falling Notes.app"
+    open "build/TeachMePiano_artefacts/Release/TeachMePiano.app"
 
 Windows (install Visual Studio with "Desktop development with C++", then CMake):
 
     cmake -B build
     cmake --build build --config Release
-    "build\FallingNotes_artefacts\Release\Falling Notes.exe"
+    "build\TeachMePiano_artefacts\Release\TeachMePiano.exe"
+
+GitHub also builds a Mac version after each push: Actions, Mac build, then Artifacts (you need to be signed in). Apple has not checked it, so
+the first time your Mac will refuse to open it. Go to System Settings, Privacy & Security, and click Open Anyway.
 
 If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 ## Using it
+
+- The first time, the app asks what kind of pianist you are: new, beginner, intermediate or advanced. That sets up the daily plan, how many
+  octaves scales have, ear training, Wait for me, finger numbers and the drawn hands. Change it any time with Your level in Settings.
+- The screen: where to go is at the top (Songs, Exercises, Daily plan, My progress), what you use while practicing is below it, and under that is
+  the song as a map. Memory, Sound, View and Loop open a small panel, and you can keep playing while it is open. Click elsewhere or press Escape
+  to close it. A coloured button means something in its panel is on.
 
 - No MIDI keyboard? In Settings, turn on Play with the computer keyboard. A S D F G H J K L ; ' are the white keys from middle C and W E T Y U O P
   the black ones; the piano on the screen shows the letters. Z and X change the octave. The hint key is N instead of H then. Most computer
@@ -27,20 +36,22 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   loop, and press the button you want for it. Buttons that send standard transport messages (MMC) work without teaching. If a
   button does nothing here, your keyboard may have it set up for a music program. On a Nektar Impact GX, this makes them send standard
   messages: press Setup, the key A2, the number key 3, and Enter (C5).
-- Space: play or stop. By default, Play waits at the first note(s) and starts rolling as soon as you press them (or click Start now to listen); you can switch to a 3 second countdown or Start right away in the Timer menu. Left and right arrows: one note or chord back or forward.
+- Space: play or stop. By default, Play waits at the first note(s) and starts rolling as soon as you press them (or click Start now); you can switch to a 3 second countdown or Start right away in the Timer menu. Left and right arrows: one note or chord back or forward.
 - Left / Right / Both: the hand you are practicing.
-- Song bar: the thin line above the notes shows how far into the song you are, with a gap between sections. Click it to jump there.
-- Name the sections yourself: right-click a section button to rename or remove it, or the song bar to start a new one at that bar. Saved with your
+- Listen: plays the song from where you are with both hands, for when you do not know it yet. Nothing waits for you and nothing is marked. When it
+  ends or you stop it, you are back where you started. Click the song map to hear another part, or turn on a loop to hear it over and over.
+- Song map: the bar above the notes shows how far into the song you are, with a gap between sections. Click it to jump there.
+- Name the sections yourself: right-click a section's name under the map to rename or remove it, or the map to start a new one at that bar. Saved with your
   progress; the MIDI file is not changed, and you can put the original sections back.
-- Section buttons: jump to that part of the song; Play starts from there. Songs without markers
+- Section names under the map: click to jump to that part of the song; Play starts from there. Songs without markers
   are divided every 8 bars, or more for long songs.
-- Loop section / Loop 2 bars: repeat the current section, or two bars from where you are.
+- Loop section / Loop 2 bars (under Loop): repeat the current section, or two bars from where you are.
   Works with Play, Wait for me and the arrow keys. Click again to stop looping.
-- Wait for me: holds until you press the right keys. It is on when the app starts; Play turns it off. Keep long notes down: if you let one go too soon, press it again to go on. Being slightly early or uneven is fine.
-- Memory test: hides everything while you play the chosen hand from memory, then grades the notes
+- Wait for me: holds until you press the right keys. It is on when the app starts, unless you said you are advanced; Play turns it off. Keep long notes down: if you let one go too soon, press it again to go on. Being slightly early or uneven is fine.
+- Memory test (under Memory): hides everything while you play the chosen hand from memory, then grades the notes
   and lists bars to practice. Timing is not graded. Tests the loop if one is on, otherwise the whole
   song. Space finishes, Escape leaves.
-- Timed test: counts in, then plays the song with your part silent and a metronome. Grades the notes
+- Timed test (under Memory): counts in, then plays the song with your part silent and a metronome. Grades the notes
   and how early or late they were (within 0.12 s is on time). Uses the current speed.
 - Results: when you reach the end of a song with Play or Wait for me, a card shows your accuracy, missed notes, wrong keys,
   timing, longest streak and bars to practice, a score for each hand, and how that compares with before. Only runs from start to end are saved.
@@ -50,33 +61,34 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Hear it back: automatically keeps your last finished playthrough (Play or Wait for me). Click Hear it back on the result card to listen through your loaded piano (Only me or With the song) and see your played notes outlined over the written ones (on time, early/late chevrons, wrong-key dashes/X, missed-note circles).
 - Practice trouble spots: practices the bars that have been going wrong (with one bar before as a lead-in), starting at 60% speed. Each pass waits for you to press the first key(s) (or Space) before rolling, marks the end of the spot on screen, and pauses between passes so you can see your score and get ready. Two clean passes in a row (95% or better) add 10% speed; a rough pass (under 80%) slows down by 10% (never below 40%). Reach your target speed cleanly twice to move on to the next spot, or use Skip and Stop. Available from the result card and My progress.
 - Timer: a practice session of 10 to 60 minutes. When it runs out it waits until you stop playing, then shows how it went.
-- Finger numbers: a suggested finger on each note, 1 is the thumb. An estimate, not a rule.
-- Show hands: draws see-through hands over the keyboard that glide to the next notes just before you need them. The fingers keep their natural length, so when a chord is too wide for one hand the number stays on the key and the finger falls short. Both switches are remembered.
+- Finger numbers (under View): a suggested finger on each note, 1 is the thumb. An estimate, not a rule.
+- Show hands (under View): draws see-through hands over the keyboard that glide to the next notes just before you need them. The fingers keep their natural length, so when a chord is too wide for one hand the number stays on the key and the finger falls short. Both switches are remembered.
 - Settings: sound, MIDI, and how many keys your piano has (25 to 88). The screen always shows that many keys, at the same
   size for every song and with the hands on or off. If a song goes past them, extra keys are added and a note says so.
-- Theme: five colour themes, plus switches for the glow, particles and smoke.
+- Theme (under View): five colour themes, plus switches for the glow, particles and smoke.
 - Lines on the screen: the upright ones mark each C, and the ones across mark each bar. C4 is middle C.
 - Pedal: if a MIDI file includes the sustain pedal, the song uses it and a strip at the right shows when
   it is held. The Pedal label lights up with the song's pedal and gets a bright edge with yours. You never have to use one.
 - Metronome: clicks on every beat, higher on the first beat of a bar, and follows the speed slider. The countdown becomes a
   count-in at the song's tempo. In Wait for me it clicks steadily while you play, as the song has no tempo there.
-- Mute my part: silences the hand you are practicing during playback.
+- Mute right hand (or left, or both), beside Left / Both / Right: Play then leaves out the hand you are practicing, so you hear only yourself there. In a
+  smaller window it is a loudspeaker; it is crossed out while that hand is muted. Listen always plays both hands.
 - Loud moments are turned down smoothly instead of crackling, at any volume.
-- Volume: turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
-- Key velocity: if your keyboard plays too softly, raise the left handle; lower the right one if it is
+- Volume (under Sound): turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
+- Key velocity (under Sound): if your keyboard plays too softly, raise the left handle; lower the right one if it is
   too loud. Your presses are spread between the two. Affects your keys, not the song, and is remembered.
 - Song library: 41 built-in songs, easiest first (11 beginner, 10 medium, 10 hard, 10 expert), plus your own MIDI files. Add songs copies files into
-  Documents/Falling Notes Songs. Subfolders there show up as labels, for example Beginner.
+  Documents/TeachMePiano Songs (Falling Notes Songs, if you have that from before the app was renamed). Subfolders there show up as labels, for example Beginner.
 - Built-in pianos: Bright grand, Dark grand and Soft felt, so you can start without any plugins. They are first in the
   Load piano list. Piano panel switches between them and sets the reverb, which each one remembers.
-- Load piano: pick a built-in piano, or one of the plugins installed on your computer. Type to filter, double-click
+- Load piano (under Sound): pick a built-in piano, or one of the plugins installed on your computer. Type to filter, double-click
   to load. Only the one you pick is opened, and ones you have used before come first.
 - Your piano's own settings are saved when you close its panel, switch pianos or quit,
   and come back when you load it again. The app reopens your last piano and volume.
 - Song library: by difficulty and then by name, with your own songs last. Each song has three stars, for whole playthroughs with
   both hands: 75%, 90%, and 95% with Play at full speed or in a test.
 - Practice time: My progress and the Timer menu show how long you have practiced in all, in the last 7 days and today.
-- Daily practice plan (in the Timer menu and My progress): 10 to 30 minutes chosen from what you have played: a warm-up, your
+- Daily plan (at the top): 10 to 30 minutes chosen from what you have played: a warm-up, your
   trouble spots, something from memory, ear training and a song you enjoy or a new one. Click Choose what's in it to pick what the plan may ask for. Each part says why it was picked, and can be swapped or skipped.
   It moves on only between playthroughs.
 - Exercises: scales, arpeggios and chords. They work like songs: slow them down, loop them, practice one hand, use Wait for me and
@@ -96,11 +108,12 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   other four notes. Type 9 in the list to find them.
 - Learning scales, arpeggios and chords by heart: the notes disappear in five levels, from all shown to nothing shown. Two clean runs in a row
   (95% or better, no hints) take you up a level and a rough one takes you down. The gaps differ each time. Press H for a
-  hint. Use the Level button to pick a level yourself or stop it changing. Each hand has its own level.
-- Learning songs by heart: click the From memory button (Off at first) and pick a level for the section you are in. Each section has a level of
+  hint. Under Memory you can pick a level yourself or stop it changing. Each hand has its own level.
+- Learning songs by heart: open Memory, click the button that says Off and pick a level for the section you are in. Each section has a level of
   its own, for each choice of hands. Practice one on a loop, where each time around is marked, or play the whole song, which marks them all.
   Two clean times go up a level, a rough one goes down. At the last level nothing is shown.
-- Two files, one for each hand: select both in Open and they play as one song. In the song library,
+  Notes gone when you pick a hand? That hand has a level of its own: click Show the notes, at the top right. Your levels are kept, and Memory turns them on again.
+- Two files, one for each hand: click Songs, then Open a file, select both and they play as one song. In the song library,
   Add songs joins them if their names differ only in the hand, such as "Song left" and "Song right" (or LH and RH).
 - One-track MIDI files are split into hands by estimate. Click a note to switch it.
   Your corrections are saved with the song's progress. Click a note again to undo one.
@@ -113,6 +126,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Fading.h  the levels for learning by heart (no UI, reusable)
 - Source/HandFiles.h joins a left hand file and a right hand file (no UI, reusable)
 - Source/HandOverlay.h draws the hands
+- Source/Look.h    how buttons, sliders and icons are drawn, and the small panels under the buttons
+- Source/Skill.h   what each kind of pianist starts with (no UI, reusable), and Source/WelcomePanel.h the question
 - Source/Theme.h   the colour themes; add your own to the list
 - Source/SectionNames.h the box for naming a section
 - Source/PianoSize.h the keys shown, and the Settings window
@@ -122,7 +137,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Pianos.h  the built-in pianos (no UI, reusable), and Source/PianoPanel.h their window
 - Piano/           the piano recordings, where they come from (CREDITS.md) and the program that made them
 - Source/Plugins.h finding plugins, and saving their settings
-- Source/Library.h song library folder
+- Source/Library.h song library folder, and Source/Folders.h where the app keeps things
 - Source/BuiltInSongs.h the songs that come with the app
 - Source/Scales.h  the scales and their fingers (no UI, reusable), and Source/Chords.h and Source/Arpeggios.h the chords and arpeggios
 - Songs/make_songs.ps1 the beginner arrangements as text; run it to write the MIDI files
@@ -148,7 +163,7 @@ plugin (VST3/AU) version.
 
 ## Licensing
 
-Falling Notes is free software under the GNU Affero General Public License, version 3.
+TeachMePiano is free software under the GNU Affero General Public License, version 3.
 See [LICENSE](LICENSE). If you share a changed version, or let people use one over a network,
 you must offer them its source under the same license.
 

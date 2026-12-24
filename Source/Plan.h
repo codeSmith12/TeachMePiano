@@ -30,6 +30,8 @@ struct Plan
     {
         std::vector<Piece> exercises, songs;
         std::set<juce::String> off;                             // topics you do not want in your plan
+        juce::String startLevel;                                // the level of the first new songs, if you have not played harder ones well
+        bool rightHandFirst = true;                             // someone without any history starts with one hand
         std::function<bool (const SongProgress&)> canOpen;      // for your own songs, which may have been moved
     };
 
@@ -99,7 +101,7 @@ struct Plan
 
         std::map<juce::String, const SongProgress*> played;
         for (auto& s : all) if (! s.runs.empty() && ! s.id.startsWith ("ear:")) played[s.id] = &s;
-        const bool beginner = played.empty();
+        const bool beginner = played.empty() && catalogue.rightHandFirst;
         const auto runsOf = [&] (const juce::String& id) -> const std::vector<Performance>*
         {
             const auto p = played.find (id);
@@ -212,12 +214,15 @@ struct Plan
         Item next { newSong };
         if (spots.choices.empty() && on (kindName (newSong)))
         {
-            size_t from = 0;
+            size_t from = 0, start = 0;
+            while (start < catalogue.songs.size() && catalogue.songs[start].level != catalogue.startLevel) ++start;
+            if (start == catalogue.songs.size()) start = 0;
             for (size_t i = 0; i < catalogue.songs.size(); ++i)
                 if (auto* runs = runsOf (catalogue.songs[i].id))
                     for (auto& r : *runs)
                         if (r.percent() >= 80)
                             for (from = i; from > 0 && catalogue.songs[from - 1].level == catalogue.songs[i].level;) --from;
+            from = juce::jmax (from, start);
             for (int pass = 0; pass < 2; ++pass)
                 for (size_t i = pass == 0 ? from : 0; i < (pass == 0 ? catalogue.songs.size() : from) && next.choices.size() < 5; ++i)
                 {

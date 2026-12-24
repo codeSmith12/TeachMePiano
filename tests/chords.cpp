@@ -82,7 +82,7 @@ int main()
     m.setTheme ("Aurora"); m.showScales(); loop (100); ok ("opens with scales", m.kindButtons[0]->getToggleState() && m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 48);
     m.kindButtons[2]->onClick(); loop (100); ok ("switches to chords", m.kindButtons[2]->getToggleState() && ! m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 168);
     save (m.scaleList->list.createComponentSnapshot (m.scaleList->list.getLocalBounds()), "ch_list.png");
-    ok ("toolbar still has two rows", m.scales.getY() == m.speed.getY());
+    ok ("three rows at the top, in any window", m.stripBottom == 130 && m.scales.getBottom() < m.speed.getY() && m.speed.getBottom() < m.songBar().getY());
     m.scaleList->list.onChoose ("C major chord, inversions"); loop (150); ok ("opens", m.engine.song.name == "C major chord, inversions" && ! m.scaleList->isVisible() && m.isExercise()); shot ("ch_inv.png");
     m.scaleList->list.onChoose ("Ab major chords, I-V-vi-IV"); loop (150); shot ("ch_pop.png");
 

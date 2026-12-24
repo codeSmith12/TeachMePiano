@@ -69,6 +69,7 @@ set(FALLING_NOTES_GUI_TESTS
   hands
   heart
   input
+  layout
   load
   look
   memtest
@@ -81,7 +82,8 @@ set(FALLING_NOTES_GUI_TESTS
   size
   stats
   take
-  wait)
+  wait
+  welcome)
 
 set(ALL_TEST_TARGETS)
 foreach(name IN LISTS FALLING_NOTES_LOGIC_TESTS FALLING_NOTES_GUI_TESTS)

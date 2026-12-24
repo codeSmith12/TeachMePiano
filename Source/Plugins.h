@@ -2,6 +2,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PickList.h"
+#include "Folders.h"
 #include <set>
 
 // Keeps each plugin's own settings (chosen piano, knobs and so on) between sessions.
@@ -11,7 +12,7 @@ struct PluginSettings
     {
         const auto name = juce::File::isAbsolutePath (plugin) ? juce::File (plugin).getFileNameWithoutExtension() : juce::String ("plugin");
         return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                   .getChildFile ("Falling Notes/pianos")
+                   .getChildFile (Folders::data() + "/pianos")
                    .getChildFile (juce::File::createLegalFileName (name + "-" + juce::String::toHexString (plugin.hashCode64()) + ".state"));
     }
 
@@ -84,6 +85,6 @@ struct PluginList
 private:
     static juce::File usedFile()
     {
-        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Falling Notes/used-plugins.txt");
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile (Folders::data() + "/used-plugins.txt");
     }
 };

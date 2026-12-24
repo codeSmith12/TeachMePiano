@@ -113,7 +113,7 @@ int main()
     folder.deleteRecursively();
 
     // the song bar
-    { open ("built-in:Fur Elise (Beethoven)"); const auto bar = m.songBar(); const auto strip = m.stripBottom; ok ("above the notes, below the buttons", bar.getBottom() <= strip && bar.getY() >= m.loopSection.getBottom());
+    { open ("built-in:Fur Elise (Beethoven)"); const auto bar = m.songBar(); const auto strip = m.stripBottom; ok ("above the notes, below the buttons", bar.getBottom() <= strip && bar.getY() >= m.play.getBottom());
       const double bpb = m.engine.song.beatsPerBar, bars = m.engine.song.lengthInBars(); m.jumpInSongBar (bar.getCentreX()); ok ("click the middle: the start of a bar there", std::abs (m.engine.position / bpb - bars / 2) <= 1.01 && std::abs (std::remainder (m.engine.position, bpb)) < 0.01); loop (50); shot ("bar_1.png");
       m.jumpInSongBar (-50); ok ("the left end", m.engine.position < 0.01); m.jumpInSongBar (5000); ok ("the right end: the last bar", m.engine.position >= (bars - 1) * bpb - bpb && m.engine.position < bars * bpb);
       m.jumpInSongBar (bar.getCentreX()); m.setLoop (MainComponent::LoopMode::section); m.goTo (m.engine.getLoopStart() + bpb); loop (50); shot ("bar_2.png"); m.jumpInSongBar (bar.getX() + bar.getWidth() * (float) ((m.engine.getLoopStart() + 1.5 * bpb) / (bars * bpb))); ok ("inside the loop: it stays", m.engine.isLooping()); m.jumpInSongBar (0); ok ("outside: it ends", ! m.engine.isLooping() && m.engine.position < 0.01);

@@ -1,4 +1,6 @@
-# Falling Notes: handoff from a Claude chat (Dec 22, 2026)
+# TeachMePiano: handoff from a Claude chat (Dec 22, 2026)
+
+Called Falling Notes until Dec 24, 2026. The Ableton device and names inside the code and tests still say so.
 
 ## Goal
 A piano learning app: standalone desktop app (JUCE, C++), with a built-in song library
@@ -71,23 +73,32 @@ the other hand, a lit key, sparks or the hands overlay. Ideas for later: hide of
 
 In songs it is off until turned on (SongProgress::byHeart), with a level for each section and choice of hands (SectionLevel, Fading::pickSong). Marked per section, on a section loop
 (Pass, says how it went in a short notice and never stops) and in runs to the end (markSections). moments maps each note to what the player plays then, so the other hand hides with it.
+While notes are hidden a banner says so, with Show the notes beside it (showAllNotes): the owner picked a hand with an old level 5 and could not find the way back.
 Practice trouble spots (Source/Drill.h): picks spots from weakBars (joins neighbouring bars, adds 1 lead-in bar, capped at 4 bars),
 starts each pass paused at the first note(s) and launches when the player presses them (or Space), shows an "End of spot" boundary line
 with dimmed notes past the end, and pauses between passes to show the score and reset. Starts at 60% speed (+10% after 2 clean passes >= 95%,
 -10% after < 80% down to 40%, done after 2 clean passes at target speed). Drill passes stay out of runs and save last-drilled time/speed
 in SongProgress::drills. Entry points: ResultCard ("Trouble spots") and ProgressPanel ("Practice trouble spots").
 Play also defaults to waiting for the first key(s) before rolling (configurable in the Timer menu: first keys / 3s countdown / right away),
-displays live BPM above the Speed slider, and plays song MIDI notes using their actual velocities. ProgressPanel includes a song switcher
+displays live BPM beside the Speed slider, and plays song MIDI notes using their actual velocities. ProgressPanel includes a song switcher
 (via ProgressStore::loadAll) that inspects other songs without changing the open song.
 Daily practice plan (Source/Plan.h chooses, Source/PlanPanel.h shows it, PlanRun in Main.cpp runs it): warm-up, trouble spots, from memory (exercises, and songs with hiding turned on),
 ear training, new song or favourite. What it may include is chosen in the plan (Plan::topics, kept as the ones turned off in the "planOff" setting, so new ones start on). Exercises come back after 1, 2, 4, 8, then 16 days. Only playing time on the part's own piece counts, and it moves on only from a result card or
-between drill passes, never while playing. Never opens by itself. The owner's own songs need SongProgress::path (saved from Dec 23, 2026) or a file in Falling Notes Songs.
+between drill passes, never while playing. Never opens by itself. The owner's own songs need SongProgress::path (saved from Dec 23, 2026) or a file in the songs folder.
 Ear training (Source/EarTraining.h makes the questions, Source/EarPanel.h is the screen, "ear:" names): six kinds, five levels, ten questions a round.
 Nothing about the answer may show on the keys before it is given. A whole answer in another octave is right. Sounds are a made-up Take played with startReplay, so the
 song does not move. The level is in SongProgress::fading[3], missed questions in SongProgress::misses (for intervals the distance, EarQuestion::topic, as each starts on another key). In the daily plan as a part of its own (EarPanel::InPlan gives it the Next part button).
+Layout (Dec 24, 2026): three rows of fixed height (headerHeight, controlHeight, mapHeight), 860x560 at the smallest. Used often: in the rows. Used now and then: in a Popover
+(Source/Look.h, which also has the LookAndFeel and icons), whose button lights up when something in it is on. A popover never stops playing. Section names sit under their part of the song map.
+Buttons get their kind from properties ("quiet", "tab", "icon", "opens"). The owner asked for a professional look: one main colour, no outlines, plain words.
+Listen (startListening): both hands from here, whatever is muted, waiting or set in startMode; never a run or a pass, and hidden notes stay hidden. Back to the start place and Wait for me afterwards.
+The mute button is beside the hands and names the hand, as the owner did not understand "Mute my part" in the Sound panel.
+Your level (Source/Skill.h, Source/WelcomePanel.h, "skill" setting): asked once at the first start, not with --test, and again from Settings. It sets planOff, planMinutes, scaleOctaves, fingers, hands
+and waitAtStart, and where new songs and ear training start. Without an answer ("none") all is as before. What you play well counts for more than the answer. It never opens the plan.
 Computer keys (Source/ComputerKeys.h, off by default, "computerKeys" setting): by the place of the key, sent through Engine::handleIncomingMidiMessage like MIDI. Not while a name is
 typed or another window has the keyboard. MIDI keyboard buttons (Source/Buttons.h, "midiButtons" setting): MMC and MIDI start/stop work by themselves, control and program messages are taught, notes
-cannot be. Taught messages do not reach the piano. The owner has a Nektar Impact GX61; its guide gives no factory numbers for its buttons, and Setup, A2, 3, C5 switches them to MMC. Not tried on it yet.
+cannot be. Any controller but the pedals can be a button, told from wheels and sliders by how it moves: the owner's GX61 sends 8 for play and 3 for forward, and its stop and back were
+ignored while 1, 2, 4, 6, 7, 10 and 11 were not allowed. Taught messages do not reach the piano. The owner has a Nektar Impact GX61; its guide gives no factory numbers for its buttons, and Setup, A2, 3, C5 switches them to MMC. Not tried on it yet.
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine
@@ -113,7 +124,7 @@ playing, choosing which track is which hand (not wanted in the app), and hiding 
 plugin target.
 
 ## Behaviour the owner asked for
-- Wait for me is on when the app starts (waitAtStart, called by the app and not by the tests' window).
+- Wait for me is on when the app starts, except for someone who said they are advanced (waitAtStart, called by the app and not by the tests' window).
 - Wait for me advances only when all notes are held together, freshly pressed, with no
   wrong key held. Timing need not be exact (earlyGrace, chordGrace, endGrace in Main.cpp): a note of the next step may come 0.25 s early, a chord note
   still counts 0.15 s after it is let go, and a long note may be let go with half a beat left. Notes further ahead are wrong at once.
@@ -132,10 +143,12 @@ plugin target.
   List file names and open only the one picked.
 
 ## Notes
-- User data: %APPDATA%\Falling Notes (settings.xml, used-plugins.txt, pianos\*.state, progress\*.json, practice-days.json) and
+- User data (Source/Folders.h): the owner has the folders from before the rename, and the app keeps using those when they exist. Never move or copy them.
+  New users get %APPDATA%\TeachMePiano and Documents\TeachMePiano Songs. The owner's: %APPDATA%\Falling Notes (settings.xml, used-plugins.txt, pianos\*.state, progress\*.json, practice-days.json) and
   Documents\Falling Notes Songs.
 - For automated checks start the app with --test: it opens normally but does not reopen the last
   piano, so no plugin is loaded.
+- Mac: .github/workflows/mac.yml builds a zip for Apple and Intel after each push to main, not signed by Apple, and checks that the app starts. The owner tests on their own Mac.
 - The build cannot replace the .exe while the app is open. Ask before closing it.
 - max-device/build.py regenerates the .amxd. The device has not had automated tests inside Live.
 - Note names: the app uses C4 = middle C; the Ableton device uses C3.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(FallingNotes VERSION 0.1.0 LANGUAGES C CXX)
+project(TeachMePiano VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 
 # Uses a local JUCE if you pass -DJUCE_DIR=/path/to/JUCE, otherwise downloads it.
@@ -12,7 +12,7 @@ else()
   FetchContent_MakeAvailable(juce)
 endif()
 
-juce_add_gui_app(FallingNotes PRODUCT_NAME "Falling Notes")
+juce_add_gui_app(TeachMePiano PRODUCT_NAME "TeachMePiano")
 # Beginner songs: made by Songs/make_songs.ps1, except OdeToJoy.mid. The others: Songs/convert_classics.pl
 juce_add_binary_data(Songs SOURCES
   Songs/HotCrossBuns.mid Songs/MaryHadALittleLamb.mid Songs/AuClairDeLaLune.mid Songs/LightlyRow.mid
@@ -35,14 +35,14 @@ foreach(note RANGE 21 108 3)
   list(APPEND recordings Piano/n${note}_0.ogg Piano/n${note}_1.ogg Piano/n${note}_2.ogg)
 endforeach()
 juce_add_binary_data(PianoData NAMESPACE PianoData HEADER_NAME PianoData.h SOURCES ${recordings})
-target_sources(FallingNotes PRIVATE Source/Main.cpp)
-target_compile_definitions(FallingNotes PRIVATE
+target_sources(TeachMePiano PRIVATE Source/Main.cpp)
+target_compile_definitions(TeachMePiano PRIVATE
   $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>
   JUCE_PLUGINHOST_VST3=1
   $<$<PLATFORM_ID:Darwin>:JUCE_PLUGINHOST_AU=1>
   JUCE_WEB_BROWSER=0
   JUCE_USE_CURL=0)
-target_link_libraries(FallingNotes PRIVATE
+target_link_libraries(TeachMePiano PRIVATE
   Songs
   PianoData
   juce::juce_audio_utils

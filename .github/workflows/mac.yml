@@ -1,0 +1,76 @@
+# Builds the Mac version after each push, to catch Mac problems early. The app is under "Artifacts" on the run's page.
+# It is not signed by Apple: see README.md for how to open it.
+name: Mac build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # One app for both Apple and Intel processors. The tests need Windows for now.
+      - name: Configure
+        run: >
+          cmake -B build -G Xcode
+          -DBUILD_TESTING=OFF
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+
+      # The errors are repeated as notes on the run's page.
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build build --config Release --target TeachMePiano 2>&1 | tee build.log || {
+            grep -E "error:" build.log | sort -u | head -9 | sed 's/^/::error::/'
+            exit 1
+          }
+
+      # Zipped here, as uploading the app itself would lose the permission to run it.
+      - name: Pack
+        run: |
+          app="build/TeachMePiano_artefacts/Release/TeachMePiano.app"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/TeachMePiano" -verify_arch arm64 x86_64
+          mkdir "TeachMePiano Mac"
+          ditto "$app" "TeachMePiano Mac/TeachMePiano.app"
+          cp .github/how-to-open-on-a-mac.txt "TeachMePiano Mac/How to open it.txt"
+          ditto -c -k --keepParent "TeachMePiano Mac" "TeachMePiano Mac.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeachMePiano Mac
+          path: TeachMePiano Mac.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      # Starts the zipped app, which saves a picture of its window and quits.
+      - name: Try it
+        run: |
+          mkdir try && ditto -x -k "TeachMePiano Mac.zip" try
+          "try/TeachMePiano Mac/TeachMePiano.app/Contents/MacOS/TeachMePiano" --shot "$PWD/mac-window.png" &
+          app=$!
+          for i in $(seq 60); do kill -0 $app 2>/dev/null || break; sleep 1; done
+          if kill -0 $app 2>/dev/null; then echo "::error::The app did not quit within a minute"; kill -9 $app; exit 1; fi
+          wait $app || { echo "::error::The app stopped with code $?"; exit 1; }
+          test -s mac-window.png || { echo "::error::The app saved no picture"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Picture of the Mac window
+          path: mac-window.png
+          retention-days: 30
