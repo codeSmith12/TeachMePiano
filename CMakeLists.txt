@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(TeachMePiano VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
+# Microsoft's C++ runtime goes into the .exe: many PCs do not have it.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Uses a local JUCE if you pass -DJUCE_DIR=/path/to/JUCE, otherwise downloads it.
 if(JUCE_DIR)
@@ -12,7 +14,10 @@ else()
   FetchContent_MakeAvailable(juce)
 endif()
 
-juce_add_gui_app(TeachMePiano PRODUCT_NAME "TeachMePiano")
+juce_add_gui_app(TeachMePiano
+  PRODUCT_NAME "TeachMePiano"
+  BUNDLE_ID io.github.codesmith12.teachmepiano
+  ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/itch/icon.png")
 # Beginner songs: made by Songs/make_songs.ps1, except OdeToJoy.mid. The others: Songs/convert_classics.pl
 juce_add_binary_data(Songs SOURCES
   Songs/HotCrossBuns.mid Songs/MaryHadALittleLamb.mid Songs/AuClairDeLaLune.mid Songs/LightlyRow.mid

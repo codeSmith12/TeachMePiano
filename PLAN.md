@@ -113,6 +113,7 @@ on the same day; the times add up to about the length chosen.
   explain the warning in the README.
 - macOS: `.github/workflows/mac.yml` builds an unsigned app after each push. The owner has a Mac to test it on. Signing and notarization are for later.
 - The owner plans to share the Windows and Mac versions on itch.io as zips, so an installer may not be needed.
+- A new version: raise VERSION in `CMakeLists.txt`, push, take the Mac zip from the GitHub run, run `package/make-windows-zip.ps1` for the Windows one.
 
 **Done when:** the installer works on a clean Windows PC or virtual machine, updates over an older version, keeps user
 data, and uninstalls cleanly.

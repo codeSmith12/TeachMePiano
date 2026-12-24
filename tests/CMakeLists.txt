@@ -97,3 +97,8 @@ foreach(name IN LISTS FALLING_NOTES_LOGIC_TESTS FALLING_NOTES_GUI_TESTS)
 endforeach()
 
 add_custom_target(tests DEPENDS ${ALL_TEST_TARGETS})
+
+# The icon and the pictures for itch.io. Built only when asked for.
+add_executable(itch_pictures EXCLUDE_FROM_ALL itch_pictures.cpp)
+target_compile_definitions(itch_pictures PRIVATE FALLING_NOTES_SETTINGS_FOLDER="Falling Notes Test itch")
+target_link_libraries(itch_pictures PRIVATE FallingNotesTestRuntime)

@@ -116,6 +116,11 @@ int main()
     { bool lined = true, clicks = true; for (auto& b : builtInSongs()) { m.openPiece ("built-in:" + String (b.name)); const auto& s = m.engine.song.sections; const auto bar = m.songBar(); for (int i = 0; i < m.sectionButtons.size(); ++i) { const double from = i == 0 ? 0 : s[(size_t) i].start; lined &= std::abs (m.sectionButtons[i]->getX() - (bar.getX() + bar.getWidth() * from / m.songBarEnd())) <= 1.5 && m.sectionButtons[i]->getBottom() <= m.stripBottom && m.sectionButtons[i]->getY() >= (int) bar.getBottom(); if (i > 0) lined &= m.sectionButtons[i]->getX() >= m.sectionButtons[i - 1]->getRight() - 1; }
         if (m.sectionButtons.size() > 1) { m.sectionButtons[1]->onClick(); clicks &= std::abs (m.engine.position - s[1].start) < 0.01; } } ok ("section names line up with the map, in every song", lined); ok ("and a click goes there", clicks); }
 
+    // About, and the button for it in Settings
+    { AboutPanel p; p.setVisible (true); bool fits = p.text.getTextHeight() <= p.text.getHeight(); for (auto* b : { &p.source, &p.license, &p.songs }) fits &= p.getLocalBounds().contains (b->getBounds()) && ! cut (*b); ok ("About fits its window", fits);
+      auto save = [&] (Component& c, const String& n) { auto i = c.createComponentSnapshot (c.getLocalBounds()); File f = out.getChildFile (n); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (i, o); }; save (p, "lay_about.png");
+      AudioDeviceManager none; SettingsPanel s (none, 88, [] (int) {}); bool opened = false; s.addInput (false, [] (bool) {}, [] {}, [] {}, [&] { opened = true; }); s.setVisible (true); s.about.onClick(); ok ("Settings opens it", opened && s.about.isVisible() && ! s.about.getBounds().intersects (s.size.getBounds()) && ! s.about.getBounds().intersects (s.keys.getBounds()) && ! cut (s.about)); save (s, "lay_settings.png"); }
+
     // colours
     m.openPiece ("built-in:Fur Elise (Beethoven)"); m.setWaiting (true);
     for (auto& t : Theme::all()) { m.setTheme (t.name); loop (40); shot ("lay_theme_" + String (t.name).replaceCharacter (' ', '_') + ".png"); }

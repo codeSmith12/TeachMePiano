@@ -18,6 +18,7 @@
 #include "ButtonsPanel.h"
 #include "Look.h"
 #include "WelcomePanel.h"
+#include "AboutPanel.h"
 #include "ComputerKeys.h"
 #include "HandOverlay.h"
 #include "Theme.h"
@@ -4040,6 +4041,14 @@ private:
         {
             if (box != nullptr) if (auto* window = box->findParentComponentOfClass<DialogWindow>()) window->exitModalState (0);
             if (safe != nullptr) safe->showWelcome();
+        }, [safe]
+        {
+            DialogWindow::LaunchOptions about;
+            about.content.setOwned (new AboutPanel());
+            about.dialogTitle = "About TeachMePiano";
+            if (safe != nullptr) about.dialogBackgroundColour = safe->theme->window();
+            about.resizable = false;
+            about.launchAsync();
         });
         o.content.setOwned (panel);
         o.dialogTitle = "Settings";
@@ -4186,7 +4195,7 @@ class App : public JUCEApplication
 {
 public:
     const String getApplicationName() override    { return "TeachMePiano"; }
-    const String getApplicationVersion() override { return "0.1.0"; }
+    const String getApplicationVersion() override { return AboutPanel::version; }
 
     void initialise (const String& commandLine) override
     {

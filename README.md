@@ -126,6 +126,9 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Fading.h  the levels for learning by heart (no UI, reusable)
 - Source/HandFiles.h joins a left hand file and a right hand file (no UI, reusable)
 - Source/HandOverlay.h draws the hands
+- Source/AboutPanel.h the About window, in Settings
+- package/         makes the zip for Windows, and the notes that go into both zips
+- itch/            the icon, and the text and pictures for itch.io (tests/itch_pictures.cpp draws them)
 - Source/Look.h    how buttons, sliders and icons are drawn, and the small panels under the buttons
 - Source/Skill.h   what each kind of pianist starts with (no UI, reusable), and Source/WelcomePanel.h the question
 - Source/Theme.h   the colour themes; add your own to the list

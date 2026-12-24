@@ -149,6 +149,7 @@ plugin target.
 - For automated checks start the app with --test: it opens normally but does not reopen the last
   piano, so no plugin is loaded.
 - Mac: .github/workflows/mac.yml builds a zip for Apple and Intel after each push to main, not signed by Apple, and checks that the app starts. The owner tests on their own Mac.
+- itch.io: itch/page.md has the text for the page. The .exe has Microsoft's runtime built in, as many PCs lack it; keep that. dist/ is not committed.
 - The build cannot replace the .exe while the app is open. Ask before closing it.
 - max-device/build.py regenerates the .amxd. The device has not had automated tests inside Live.
 - Note names: the app uses C4 = middle C; the Ableton device uses C3.

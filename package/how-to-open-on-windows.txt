@@ -1,0 +1,13 @@
+TeachMePiano for Windows
+
+It needs 64-bit Windows 10 or 11. There is nothing to install.
+
+1. Right-click the zip file and choose Extract All. (Don't start the app from inside the zip.)
+2. Double-click TeachMePiano.
+3. Windows may say "Windows protected your PC", because the app is new and not registered with Microsoft. Click More info, then Run anyway.
+   You only have to do this once.
+
+Plug in your piano or MIDI keyboard by USB before or after you start; both work.
+No keyboard? In the app, click the gear at the top right and turn on "Play with the computer keyboard".
+
+To remove the app, delete its folder. Your progress is kept in %APPDATA%\TeachMePiano, and your own songs in Documents\TeachMePiano Songs.
