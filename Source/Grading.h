@@ -34,6 +34,7 @@ struct MemoryResult
     int total = 0, attempted = 0, correct = 0, missed = 0, extra = 0;   // attempted: notes up to where you stopped
     int reachedBar = 0, lastBar = 0;
     std::set<int> barsToPractice;
+    std::vector<int> noteFor;                                           // for each key, the written note it matched, or -1
 
     int percent() const { return correct + extra > 0 ? juce::roundToInt (100.0 * correct / (attempted + extra)) : 0; }
 };
@@ -77,6 +78,7 @@ inline MemoryResult gradeMemory (const std::vector<Note>& want, const std::vecto
     }
 
     MemoryResult r;
+    r.noteFor = noteFor;
     r.total = n;
     r.lastBar = n > 0 ? barOf (note (n - 1).start) : 0;
     int last = -1;
@@ -110,6 +112,18 @@ inline MemoryResult gradeMemory (const std::vector<Note>& want, const std::vecto
 }
 
 struct TimedKey { int pitch; double beat; };
+
+// The written note a key was most likely meant for: the nearest of its pitch, at most gap beats away. -1 if there is none.
+inline int nearestWritten (const std::vector<Note>& want, const TimedKey& key, double gap)
+{
+    int best = -1;
+    for (size_t i = 0; i < want.size(); ++i)
+    {
+        const double d = std::abs (want[i].start - key.beat);
+        if (want[i].pitch == key.pitch && d <= gap) { best = (int) i; gap = d; }
+    }
+    return best;
+}
 
 struct TimedResult
 {

@@ -234,6 +234,10 @@ public:
         group ("Display", { { &fingers, 115 }, { &showHands, 95 } });
         velocityCaption = captions.size();
         group ("", { { &velocity, 230 } });
+        levelButton.setVisible (progress.id.isNotEmpty());
+        hintButton.setVisible (isExercise());           // songs have it in the menu, as their sections need the room
+        if (isExercise()) group ("From memory", { { &levelButton, 100 }, { &hintButton, 75 } });
+        else if (levelButton.isVisible()) group ("From memory", { { &levelButton, 100 } });
         if (! sectionButtons.isEmpty())
         {
             auto width = [] (TextButton& b) { return jlimit (50, 200, b.getButtonText().length() * 8 + 24); };
@@ -242,10 +246,7 @@ public:
             for (int i = 1; i < sectionButtons.size(); ++i) place (*sectionButtons[i], width (*sectionButtons[i]));
             x += gap;
         }
-        levelButton.setVisible (canFade());
-        hintButton.setVisible (canFade());
-        if (canFade()) group ("From memory", { { &levelButton, 100 }, { &hintButton, 75 } });
-        stripBottom = y + captionHeight + buttonHeight + 2;
+        stripBottom = y + captionHeight + buttonHeight + 2 + songBarHeight;
         placeDrillBanner();
         placeStartBanner();
         placeReplayBanner();
@@ -259,7 +260,7 @@ public:
     {
         if (test != nullptr)
         {
-            if (k == KeyPress::spaceKey && test->isRunning()) test->finish();
+            if (k == KeyPress::spaceKey) test->isRunning() ? test->finishIfStarted() : test->replayIfOffered();
             else if (k == KeyPress::escapeKey) endTest();
             return true;
         }
@@ -301,12 +302,13 @@ public:
             g.drawText (again, info, Justification::centredRight);
             info.removeFromRight (GlyphArrangement::getStringWidth (g.getCurrentFont(), again) + 16.0f);     // the text on the left stops before it
         }
-        g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1)
+        g.drawText (song.name + "   bar " + String ((int) (engine.position / song.beatsPerBar) + 1) + " of " + String (jmax (1, (int) song.lengthInBars()))
                         + (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   (hands are guessed: click a note to switch it)")
                                : "   (hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it)")
                         + loopText() + sizeText() + levelText(),
                     info, Justification::centredLeft);
 
+        drawSongBar (g);
         area.setTop ((float) stripBottom);
         // The size of the keys and notes does not depend on whether the hands are shown, or on the song.
         const float roomForHands = HandOverlay::spaceFor (area.getHeight());
@@ -374,7 +376,7 @@ public:
         g.setColour (theme->dimText.withAlpha (0.4f));
         for (double start : hidden)
         {
-            if (start < now || start > now + ahead || hinted.count (start) > 0) continue;
+            if (start < now || start > now + ahead || hinted.count (start) > 0 || replayMode) continue;
             const float dashes[] { 3, 9 }, y = yFor (start) - 2;
             g.drawDashedLine ({ keys.getX(), y, keys.getRight(), y }, dashes, 2, 1.0f);
         }
@@ -523,6 +525,7 @@ public:
         fireworks.draw (g, glow);
         drawDrillBanner (g);
         drawStartBanner (g);
+        drawNotice (g);
         drawReplayBanner (g);
     }
 
@@ -554,9 +557,60 @@ public:
         g.drawText ("Pedal", label, Justification::centred, false);
     }
 
+    // How far into the song you are: a thin bar above the notes, with a gap between sections. Click it to go there.
+    static constexpr int songBarHeight = 12;
+    Rectangle<float> songBar() const { return { 6, (float) stripBottom - 10, (float) getWidth() - 12, 6 }; }
+    double songBarEnd() const { return jmax (engine.song.beatsPerBar, engine.song.lengthInBars() * engine.song.beatsPerBar); }
+
+    void drawSongBar (Graphics& g)
+    {
+        const auto bar = songBar();
+        const double end = songBarEnd();
+        const auto xFor = [&] (double beat) { return bar.getX() + bar.getWidth() * (float) jlimit (0.0, 1.0, beat / end); };
+        const auto& sections = engine.song.sections;
+        const float here = xFor (engine.position);
+        const bool some = drill.active || engine.isLooping();       // then only that part is bright
+        const float from = some ? xFor (drill.active ? drill.spotStart : engine.getLoopStart()) : bar.getX();
+        const float to = some ? xFor (drill.active ? drill.spotEnd : engine.getLoopEnd()) : bar.getRight();
+        for (size_t i = 0; i < jmax ((size_t) 1, sections.size()); ++i)
+        {
+            const float left = i == 0 ? bar.getX() : xFor (sections[i].start) + 1.5f;
+            const float right = i + 1 < sections.size() ? xFor (sections[i + 1].start) - 1.5f : bar.getRight();
+            if (right <= left) continue;
+            const auto part = bar.withLeft (left).withRight (right);
+            const auto fill = [&] (float a, float b, Colour c)
+            {
+                a = jmax (a, left);
+                b = jmin (b, right);
+                if (b <= a) return;
+                g.saveState();
+                g.reduceClipRegion (Rectangle<float> (a, part.getY(), b - a, part.getHeight()).getSmallestIntegerContainer());
+                g.setColour (c);
+                g.fillRoundedRectangle (part, 3);
+                g.restoreState();
+            };
+            fill (left, right, theme->button.interpolatedWith (theme->dimText, some ? 0.1f : 0.25f));
+            if (some) fill (from, to, theme->button.interpolatedWith (theme->dimText, 0.45f));
+            fill (from, here, theme->accent);
+        }
+        g.setColour (theme->text);
+        g.fillEllipse (Rectangle<float> (10, 10).withCentre ({ jlimit (bar.getX() + 5, bar.getRight() - 5, here), bar.getCentreY() }));
+    }
+
+    void jumpInSongBar (float x)
+    {
+        if (test != nullptr || hasPanel() || drill.active) return;
+        const double size = engine.song.beatsPerBar, wanted = jlimit (0.0, 1.0, (double) (x - songBar().getX()) / songBar().getWidth()) * songBarEnd();
+        const double beat = jmin (std::floor (wanted / size), jmax (0.0, engine.song.lengthInBars() - 1)) * size;      // the start of that bar
+        if (replayMode && lastTake != nullptr && lastTake->valid) return engine.seekReplay (lastTake->secondsAtBeat (beat));
+        if (engine.isLooping() && (beat < engine.getLoopStart() - 0.01 || beat >= engine.getLoopEnd() - 0.01)) setLoop (LoopMode::off);
+        goTo (beat);
+    }
+
     void mouseDown (const MouseEvent& e) override
     {
         grabKeyboardFocus();
+        if (songBar().expanded (0, 3).contains (e.position)) return jumpInSongBar (e.position.x);
         if (! engine.song.guessedHands) return;
         for (auto it = shown.rbegin(); it != shown.rend(); ++it)
             if (it->first.contains (e.position))
@@ -571,6 +625,7 @@ public:
                 progress.switched (engine.song.notes[it->second]);
                 progressChanged = true;
                 saveProgress();
+                if (fades()) pickGaps();            // the moments you play have changed
                 engine.silence();
                 repaint();
                 return;
@@ -609,6 +664,7 @@ private:
         engine.drainTakeEvents (captured);
         if (run.active && ! replayMode && test == nullptr)
             pendingTake.insert (pendingTake.end(), captured.begin(), captured.end());
+        if (test != nullptr && test->isRunning()) testTake.insert (testTake.end(), captured.begin(), captured.end());
         for (auto& m : messages) key (m.pitch, m.down, m.beat);
         followEarlyKeys();
         if (test != nullptr) test->setBeat (engine.heardBeat());
@@ -870,6 +926,8 @@ private:
         keep.insert (wanted.begin(), wanted.end());
         const auto early = nextKeys;
         const double before = engine.position;
+        if (pass.active) for (auto i : wanted) pass.done.insert ({ (float) before, engine.song.notes[i].pitch });
+        const bool passDone = pass.active && nextStep (1) <= before + 0.02;
         if (countChord (wanted)) return false;
         stepNote (1);                                       // forgets the long notes and early keys, as any other jump does
         if (engine.position > before) longNotes = notesToHold (keep);
@@ -882,7 +940,8 @@ private:
                 if (e->kind == TakeEvent::noteOn && e->pitch == p) { e->beat = engine.position; break; }
             if (! engine.song.noteRoles.empty()) findNoteRole (p, true);
         }
-        return ! early.empty();
+        if (passDone) markWaitPass();
+        return ! early.empty() && card == nullptr;
     }
 
     // Is it one of your notes in the step after this one?
@@ -1050,12 +1109,16 @@ private:
         s.msPerBeat = [this, speedNow = (double) engine.speed] (double beat) { return 60000.0 / (engine.song.bpmAt (beat) * speedNow); };
 
         s.background = theme->back;
+        const auto want = s.want;
+        const auto msPerBeat = s.msPerBeat;
         test = std::make_unique<SongTest> (std::move (s));
+        test->onStart = [this] { testTake.clear(); };
         if (inTime)
         {
             const double countIn = song.beatsPerBar < 3 ? song.beatsPerBar * 2 : song.beatsPerBar;
             test->onStart = [this, from, end, countIn]
             {
+                testTake.clear();
                 measureLatency();
                 partSilent = true;
                 refresh();
@@ -1070,9 +1133,23 @@ private:
                 refresh();
             };
         }
-        test->onGraded = [this, looping, inTime, seconds = clock()]
+        test->onGraded = [this, looping, inTime, want, msPerBeat, from, end, first = looping ? loopStart : 0.0, seconds = clock()]
         {
-            if (looping || ! test->isComplete()) return String();
+            Take take;
+            if (inTime)
+            {
+                // without keys tried out during the count-in
+                const double begin = from - 400 / msPerBeat (from);
+                testTake.erase (std::remove_if (testTake.begin(), testTake.end(), [begin] (auto& e) { return e.beat < begin; }), testTake.end());
+                const double last = testTake.empty() ? from : testTake.back().beat;
+                take = Take::build (testTake, false, hands, first, jmin (end, last + 1), want, msPerBeat);
+            }
+            else take = Take::fromMemoryTest (testTake, hands, first, end, want, test->getKeys(), test->getMemoryResult().noteFor, msPerBeat);
+            test->offerReplay = take.valid;
+            if (take.valid) lastTake = std::make_shared<Take> (std::move (take));
+
+            if (looping) return String ("Not saved in your progress, as only the part on the loop was tested. Turn the loop off to test the whole song.");
+            if (! test->isComplete()) return String ("Not saved in your progress, as you did not get to the end of the song.");
             Performance p;
             p.kind = inTime ? Performance::timed : Performance::memory;
             p.hands = hands;
@@ -1095,6 +1172,10 @@ private:
         {
             // later, because this runs inside a click on the test itself
             MessageManager::callAsync ([safe]() mutable { if (safe != nullptr) safe->endTest(); });
+        };
+        test->onReplay = [safe]
+        {
+            MessageManager::callAsync ([safe]() mutable { if (safe != nullptr) { safe->endTest(); safe->startHearBack(); } });
         };
         addAndMakeVisible (*test);
         test->setBounds (getLocalBounds());
@@ -1174,6 +1255,7 @@ private:
     {
         const int now = engine.song.sectionAt (engine.position);
         for (int i = 0; i < sectionButtons.size(); ++i) sectionButtons[i]->setToggleState (i == now, dontSendNotification);
+        showLevel();
     }
 
     String speedText() const
@@ -1359,6 +1441,7 @@ private:
         else
         {
             run.keys = earlyKeys;
+            pass.keys = earlyKeys;
             const double nowSec = clock();
             for (auto& k : earlyKeys)
                 pendingTake.push_back ({ TakeEvent::noteOn, k.pitch, 0.7f, k.beat, nowSec });
@@ -1405,6 +1488,7 @@ private:
         std::vector<std::pair<double, double>> speeds;      // from which beat, how fast
         std::set<std::pair<double, int>> done;              // Wait for me: notes you got, by start and pitch
         std::set<int> bars;
+        std::vector<double> wrongAt;
         int wrong = 0, row = 0, streak = 0;
         int wrongBy[2] {};                                  // right, left hand
     };
@@ -1437,6 +1521,7 @@ private:
         run.active = ! engine.isLooping() && ! drill.active && ! rest.empty();
         run.whole = rest.size() == wantedNotes (0, 1e9).size();
         run.began = clock();
+        beginPass();
     }
 
     void countKey (int pitch, double beat)
@@ -1449,6 +1534,15 @@ private:
         }
         else if (drill.active && engine.playing) drill.keys.push_back ({ pitch, beat });
         else if (run.active && ! run.waiting && engine.playing) run.keys.push_back ({ pitch, beat });
+        if (pass.active && engine.playing)
+        {
+            // a key close to the loop's ends can belong to the time around before or after
+            const double at = pass.base + lastPosition, length = engine.getLoopEnd() - engine.getLoopStart();
+            double b = pass.base + beat;
+            while (b < at - length / 2) b += length;
+            while (b > at + length / 2) b -= length;
+            pass.keys.push_back ({ pitch, b });
+        }
         if (run.active && run.waiting && run.done.empty() && run.wrong == 0) run.began = clock();       // time starts with the first key
     }
 
@@ -1456,6 +1550,8 @@ private:
     {
         ++wrong;
         ++run.wrong;
+        ++pass.wrong;
+        run.wrongAt.push_back (engine.position);
         ++run.wrongBy[handOfWrongKey (wantedNotes (engine.position - 4, engine.position + 4), pitch, engine.position)];
         run.row = 0;
         run.bars.insert (barAt (engine.position));
@@ -1538,22 +1634,24 @@ private:
         p.whole = run.whole;
         p.seconds = clock() - run.began;
         p.level = level();
-        const int hints = (int) hinted.size(), hiddenHere = (int) hidden.size();
-        const bool starred = p.whole && ! canFade();                // songs have stars, exercises have levels
+        const int hints = (int) hinted.size(), hiddenHere = (int) hidden.size(), allMoments = countMoments();
+        const bool starred = p.whole && ! isExercise();             // songs have stars, exercises have levels
         const int starsBefore = progress.stars();
         auto headline = p.whole ? record (p) : "You started at bar " + String (barAt (run.from)) + ", so this is not saved in your progress.";
 
         ResultCard::Content c;
-        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? (isChords() ? "Chords complete!" : isArpeggio() ? "Arpeggio complete!" : canFade() ? "Scale complete!" : "Song complete!") : "You reached the end!";
+        c.title = p.percent() == 100 ? "Perfect!" : p.whole ? (isChords() ? "Chords complete!" : isArpeggio() ? "Arpeggio complete!" : isExercise() ? "Scale complete!" : "Song complete!") : "You reached the end!";
         c.subtitle = engine.song.name + "  -  " + p.kindName() + ", " + p.handsName() + (p.hasTiming() ? ", " + p.speedText() + " speed" : String());
         c.big = String (p.percent()) + "% accuracy";
-        if (canFade() && p.whole)
+        const auto sectionNews = markSections (p.kind);
+        if (isExercise() && p.whole)
         {
             auto news = followLevel (p.percent(), hints, hiddenHere);
             if (news.first) std::swap (news.second, headline);         // a new level is the main news
             if (news.second.isNotEmpty()) c.lines.add (news.second);
         }
-        if (hiddenHere > 0) c.subtitle << ", level " << p.level;
+        if (hiddenHere > 0) c.subtitle << (isExercise() ? ", level " + String (p.level) : hiddenHere == allMoments ? String (", from memory") : String (", some notes hidden"));
+        if (sectionNews.isNotEmpty()) c.lines.add (sectionNews);
         if (starred)
         {
             c.stars = progress.stars();
@@ -1628,18 +1726,79 @@ private:
 
     // Learning a scale or chords by heart. The notes to hide are picked anew for each playthrough, so that you learn
     // what is written and not the gaps. Only what is drawn changes: what you have to play stays the same.
-    bool canFade() const { return progress.id.startsWith ("scale:") || isChords() || isArpeggio(); }
-    int level() const    { return canFade() ? progress.fading[hands].level : 1; }
-    bool isHidden (const Note& n) const { return hidden.count (n.start) > 0 && hinted.count (n.start) == 0; }
+    // Songs do the same once you turn it on, with a level for each section.
+    bool isExercise() const { return progress.id.startsWith ("scale:") || isChords() || isArpeggio(); }
+    bool fades() const      { return isExercise() || progress.byHeart; }
+
+    // of a whole run: in a song, that of the section with the least hidden
+    int level() const
+    {
+        if (! fades()) return 1;
+        if (isExercise()) return progress.fading[hands].level;
+        int least = Fading::levels;
+        for (int i = 0; i < (int) engine.song.sections.size(); ++i) least = jmin (least, sectionLevel (i));
+        return least;
+    }
+
+    int sectionHere() const { return jmax (0, engine.song.sectionAt (engine.position)); }
+    int sectionLevel (int i) const
+    {
+        const auto* s = progress.byHeart ? progress.findSection (engine.song.sections[(size_t) i].start, hands) : nullptr;
+        return s != nullptr ? s->fading.level : 1;
+    }
+    bool knowsSection (int i) const
+    {
+        const auto* s = progress.findSection (engine.song.sections[(size_t) i].start, hands);
+        return s != nullptr && s->fading.known();
+    }
+    int levelHere() const { return isExercise() || engine.song.sections.empty() ? level() : sectionLevel (sectionHere()); }
+    std::vector<Note> sectionNotes (int i) const
+    {
+        const int last = (int) engine.song.sections.size() - 1;
+        return wantedNotes (i == 0 ? 0 : engine.song.sections[(size_t) i].start, i == last ? 1e9 : engine.song.sectionEnd (i));
+    }
+
+    bool isHidden (const Note& n) const
+    {
+        if (hidden.empty() || replayMode) return false;        // Hear it back shows what was written
+        const auto m = moments.find (n.start);
+        return m != moments.end() && hidden.count (m->second) > 0 && hinted.count (m->second) == 0;
+    }
+
+    int countMoments() const
+    {
+        std::set<double> all;
+        for (auto& [start, moment] : moments) all.insert (moment);
+        return (int) all.size();
+    }
 
     void pickGaps()
     {
-        std::vector<double> starts;
-        if (level() > 1)
-            for (auto& n : engine.song.notes)
-                if (starts.empty() || n.start > starts.back()) starts.push_back (n.start);
-        hidden = Fading::pick (level(), starts, random);
+        hidden.clear();
         hinted.clear();
+        moments.clear();
+        if (fades())
+        {
+            // A moment is what you play together. What the other hand plays until your next one appears and disappears
+            // with it, so that it does not give anything away.
+            std::vector<double> starts;
+            const bool exact = isExercise();
+            for (auto& n : engine.song.notes)
+                if ((exact || mine (n)) && (starts.empty() || n.start > starts.back() + (exact ? 0 : 0.05))) starts.push_back (n.start);
+            if (! starts.empty())
+                for (auto& n : engine.song.notes)
+                {
+                    const auto after = std::upper_bound (starts.begin(), starts.end(), n.start + 1e-9);
+                    moments[n.start] = after == starts.begin() ? starts.front() : *(after - 1);
+                }
+            if (exact) hidden = Fading::pick (level(), starts, random);
+            else
+            {
+                std::map<int, std::vector<double>> bySection;
+                for (double s : starts) bySection[jmax (0, engine.song.sectionAt (s))].push_back (s);
+                for (auto& [i, list] : bySection) hidden.merge (Fading::pickSong (sectionLevel (i), list, engine.song.beatsPerBar, random));
+            }
+        }
         gapsChanged();
     }
 
@@ -1649,18 +1808,31 @@ private:
         {
             visibleChords[h].clear();
             for (auto& c : engine.song.chords[h])
-                if (! isHidden (engine.song.notes[c.notes[0]])) visibleChords[h].push_back (c);
+                if (std::none_of (c.notes.begin(), c.notes.end(), [this] (auto i) { return isHidden (engine.song.notes[(size_t) i]); })) visibleChords[h].push_back (c);
         }
-        const String text = "Level " + String (level()) + " of " + String (Fading::levels);
-        if (levelButton.getButtonText() != text) levelButton.setButtonText (text);
+        showLevel();
         hintButton.setEnabled (hinted.size() < hidden.size());
         repaint();
     }
 
-    // With notes hidden, a hand is not drawn once the last note it can show has gone by.
+    // on its button: in a song, that of the section you are in
+    void showLevel()
+    {
+        const String text = ! fades() ? String ("Off") : "Level " + String (levelHere()) + " of " + String (Fading::levels);
+        if (levelButton.getButtonText() != text) levelButton.setButtonText (text);
+    }
+
+    // With notes hidden, a hand is only drawn while a note it can show is on the screen or being played.
     bool showsHand (int h, double now) const
     {
-        return hidden.empty() || (! visibleChords[h].empty() && visibleChords[h].back().end > now + 0.001);
+        if (hidden.empty()) return true;
+        const double until = jmin (now + 6, engine.isLooping() ? engine.getLoopEnd() - 0.02 : 1e9);       // the screen shows 6 beats
+        for (auto& c : visibleChords[h])
+        {
+            if (c.start > until) break;
+            if (c.end > now + 0.001) return true;
+        }
+        return false;
     }
 
     // Shows the next hidden notes until the next playthrough.
@@ -1675,12 +1847,277 @@ private:
         }
     }
 
-    // While looping, each time around has new gaps.
+    // While looping, each time around has new gaps, and those of a section of a song you learn by heart are marked.
     void followGaps()
     {
-        const double now = engine.position;
-        if (! hidden.empty() && engine.isLooping() && now < lastPosition - 1.5) pickGaps();      // more than an arrow key step
+        const double now = engine.position, start = engine.getLoopStart(), length = engine.getLoopEnd() - start;
+        if (pass.active && engine.playing && test == nullptr && ! replayMode)
+        {
+            if (now < lastPosition - length / 2)
+            {
+                pass.toMark = pass.whole;
+                pass.whole = true;
+                pass.base += length;
+                pass.hints = (int) hinted.size();
+                pass.hiddenHere = hiddenBetween (start, start + length, hidden);
+                pickGaps();
+                if (pass.toMark && atPlanPart() && planLeft() <= 0) markPass();
+            }
+            if (pass.toMark && now > start + 400 / msPerBeatAt (start)) markPass();      // once late keys are in
+        }
+        else if (! hidden.empty() && engine.isLooping() && now < lastPosition - 1.5) pickGaps();      // more than an arrow key step
         lastPosition = now;
+    }
+
+    //==============================================================================
+    // One time around a looped section of a song you are learning by heart.
+    struct Pass
+    {
+        bool active = false, whole = false, toMark = false;     // toMark: it has just ended
+        double base = 0;                                        // added to beats, so that they go on from one time around to the next
+        std::vector<TimedKey> keys;                             // playing along
+        std::set<std::pair<float, int>> done;                   // Wait for me
+        int wrong = 0, hints = 0, hiddenHere = 0;
+    };
+
+    void beginPass()
+    {
+        pass = {};
+        pass.active = ! isExercise() && progress.byHeart && loopMode == LoopMode::section && engine.isLooping() && ! drill.active;
+        lastPosition = engine.position;
+        if (! pass.active) return;
+        const auto want = wantedNotes (engine.getLoopStart(), engine.getLoopEnd());
+        pass.active = ! want.empty();
+        pass.whole = pass.active && engine.position <= want.front().start + 0.02;
+    }
+
+    double msPerBeatAt (double beat) const { return 60000.0 / (engine.song.bpmAt (beat) * engine.speed); }
+    static int hiddenBetween (double from, double to, const std::set<double>& list)
+    {
+        return (int) std::distance (list.lower_bound (from - 0.02), list.lower_bound (to - 0.02));
+    }
+
+    // playing along: the time around that ended last
+    void markPass()
+    {
+        pass.toMark = false;
+        const double start = engine.getLoopStart(), end = engine.getLoopEnd(), length = end - start;
+        const auto want = wantedNotes (start, end);
+        auto both = want;                                       // and the time around that follows
+        for (auto n : want) { n.start += length; both.push_back (n); }
+        std::vector<TimedKey> here, later;
+        for (auto k : pass.keys)
+        {
+            const TimedKey local { k.pitch, k.beat - (pass.base - length) };
+            const int note = nearestWritten (both, local, 400 / msPerBeatAt (end - 0.01));
+            const bool next = note >= 0 ? note >= (int) want.size() : local.beat >= end;
+            if (next) later.push_back (k);
+            else here.push_back (local);
+        }
+        pass.keys = later;
+        if (here.size() * 10 < want.size()) return;             // you were listening
+        Performance p;
+        p.take (gradeTimed (want, here, [this] (double b) { return msPerBeatAt (b); }, 1e9, engine.song.beatsPerBar));
+        passMarked (p.percent(), pass.hints, pass.hiddenHere);
+    }
+
+    void markWaitPass()
+    {
+        const auto want = wantedNotes (engine.getLoopStart(), engine.getLoopEnd());
+        std::set<std::pair<float, int>> all;
+        for (auto& n : engine.song.notes)
+            if (mine (n) && n.start >= engine.getLoopStart() - 0.02 && n.start < engine.getLoopEnd() - 0.02) all.insert ({ (float) n.start, n.pitch });
+        int missing = 0;                                        // passed by with the arrow keys
+        for (auto& [start, pitch] : all)
+        {
+            bool got = false;
+            for (auto d = pass.done.lower_bound ({ start - 0.05f, 0 }); d != pass.done.end() && d->first < start + 0.05f; ++d) got = got || d->second == pitch;
+            missing += ! got;
+        }
+        Performance p;
+        p.total = p.correct = (int) want.size();
+        p.wrong = pass.wrong;
+        const int hints = (int) hinted.size(), hiddenHere = hiddenBetween (engine.getLoopStart(), engine.getLoopEnd(), hidden);
+        pass.done.clear();
+        pass.wrong = 0;
+        if (missing == 0) passMarked (p.percent(), hints, hiddenHere);
+        if (card == nullptr) pickGaps();
+        lastPosition = engine.position;
+    }
+
+    void passMarked (int percent, int hints, int hiddenHere)
+    {
+        const int i = jmax (0, engine.song.sectionAt (engine.getLoopStart()));
+        const auto [change, news] = markSection (i, percent, hints, hiddenHere);
+        const auto text = String (percent) + "%" + (hints > 0 ? " with " + String (hints) + (hints == 1 ? " hint" : " hints") : String()) + ". "
+                              + (news.isNotEmpty() ? news : percent >= 95 && hints == 0 ? String ("Clean!") : String ("Keep going."));
+        if (change != Fading::same) pickGaps();
+        if (atPlanPart() && planLeft() <= 0)                    // between two times around is a good moment to go on
+        {
+            if (engine.playing) { engine.playing = false; engine.silence(); }
+            ResultCard::Content c;
+            c.title = "Time for the next part";
+            c.subtitle = engine.song.name + "  -  " + engine.song.sections[(size_t) i].name;
+            c.big = "Level " + String (sectionLevel (i)) + " of " + String (Fading::levels);
+            c.headline = text;
+            c.buttons = { { "Keep practicing", later ([this] { closeCard(); if (! waiting) startPlaying(); }) }, { "Close", later ([this] { closeCard(); }) } };
+            return showCard (std::move (c));
+        }
+        notice = text;
+        noticeUntil = clock() + 5;
+    }
+
+    // Marks one section of a song. Returns whether its level changed, and what to say about it; nothing if there is no news.
+    std::pair<Fading::Change, String> markSection (int i, int percent, int hints, int hiddenHere)
+    {
+        const auto& s = engine.song.sections[(size_t) i];
+        auto& x = progress.section (s.start, hands);
+        x.name = s.name;
+        x.when = Time::currentTimeMillis();
+        progressChanged = true;
+        std::pair<Fading::Change, String> out { Fading::same, {} };
+        if (settingsFile.getBoolValue ("autoLevel", true))
+        {
+            const bool knew = x.fading.known();
+            out.first = x.fading.finished (percent, hints, hiddenHere);
+            const auto& f = x.fading;
+            if (out.first == Fading::up)        out.second = s.name + " goes up to level " + String (f.level) + ": " + Fading::describeSong (f.level) + ".";
+            else if (out.first == Fading::down) out.second = s.name + " goes back to level " + String (f.level) + ".";
+            else if (f.known() && ! knew)       out.second = "You know " + s.name + " by heart! " + nextToLearn();
+            else if (f.known())                 out.second = "You know it by heart.";
+            else if (f.clean > 0)               out.second = f.level == Fading::levels ? String ("All from memory! Do it once more to be sure.")
+                                                                                       : "Clean! One more like this goes to level " + String (f.level + 1) + ".";
+        }
+        saveProgress();
+        return out;
+    }
+
+    String nextToLearn() const
+    {
+        for (int i = 0; i < (int) engine.song.sections.size(); ++i)
+            if (! sectionNotes (i).empty() && ! knowsSection (i)) return "Next: " + engine.song.sections[(size_t) i].name + ".";
+        return "That is the whole song!";
+    }
+
+    // After playing a song to its end: marks each section you played all of. Returns what changed.
+    String markSections (Performance::Kind kind)
+    {
+        if (isExercise() || ! progress.byHeart) return {};
+        const auto all = wantedNotes (0, 1e9);
+        std::vector<int> sectionOf;                             // for each note
+        for (auto& n : all) sectionOf.push_back (jmax (0, engine.song.sectionAt (n.start + 0.01)));
+        std::map<int, std::vector<TimedKey>> keys;
+        for (auto& k : run.keys)
+        {
+            const int note = nearestWritten (all, k, 400 / msPerBeatAt (k.beat));
+            keys[note >= 0 ? sectionOf[(size_t) note] : jmax (0, engine.song.sectionAt (k.beat))].push_back (k);
+        }
+        StringArray news;
+        const auto hiddenNow = hidden, hintedNow = hinted;
+        bool changed = false;
+        for (int i = 0; i < (int) engine.song.sections.size(); ++i)
+        {
+            const auto want = sectionNotes (i);
+            if (want.empty() || want.front().start < run.from - 0.02) continue;
+            const double from = want.front().start, to = want.back().start + 0.05;
+            Performance p;
+            if (kind == Performance::wait)
+            {
+                p.total = (int) want.size();
+                for (auto& n : want)
+                    for (auto d = run.done.lower_bound ({ n.start - 0.05, 0 }); d != run.done.end() && d->first < n.start + 0.05; ++d)
+                        if (d->second == n.pitch) { ++p.correct; break; }
+                for (double w : run.wrongAt) p.wrong += jmax (0, engine.song.sectionAt (w)) == i;
+            }
+            else
+            {
+                if (keys[i].size() * 10 < want.size()) continue;            // you were listening
+                p.take (gradeTimed (want, keys[i], [this] (double b) { return msPerBeatAt (b); }, 1e9, engine.song.beatsPerBar));
+            }
+            const auto [change, text] = markSection (i, p.percent(), hiddenBetween (from, to, hintedNow), hiddenBetween (from, to, hiddenNow));
+            changed = changed || change != Fading::same;
+            const auto& name = engine.song.sections[(size_t) i].name;
+            if (change != Fading::same) news.add (name + (change == Fading::up ? " up to level " : " back to level ") + String (sectionLevel (i)));
+        }
+        if (changed) pickGaps();
+        bool known = true;
+        for (int i = 0; i < (int) engine.song.sections.size(); ++i) known = known && (sectionNotes (i).empty() || knowsSection (i));
+        if (known) return "You know the whole song by heart!";
+        if (news.isEmpty()) return {};
+        const int more = news.size() - 3;
+        if (more > 0) news.removeRange (3, more);
+        return "From memory: " + news.joinIntoString (", ") + (more > 0 ? " and " + String (more) + " more" : String());
+    }
+
+    // i: which section, or -1 for all of them. Turns hiding on.
+    void setSectionLevel (int i, int wanted)
+    {
+        progress.byHeart = true;
+        for (int s = 0; s < (int) engine.song.sections.size(); ++s)
+        {
+            if (i >= 0 && s != i) continue;
+            auto& x = progress.section (engine.song.sections[(size_t) s].start, hands);
+            x.name = engine.song.sections[(size_t) s].name;
+            x.fading = {};
+            x.fading.level = wanted;
+        }
+        byHeartChanged();
+    }
+
+    void setByHeart (bool on)
+    {
+        progress.byHeart = on;
+        byHeartChanged();
+    }
+
+    void byHeartChanged()
+    {
+        progressChanged = true;
+        saveProgress();
+        pickGaps();
+        beginPass();
+    }
+
+    void showSongLevelMenu()
+    {
+        PopupMenu menu;
+        const auto& sections = engine.song.sections;
+        if (sections.empty()) return;
+        const int here = sectionHere(), n = (int) sections.size();
+        const bool on = progress.byHeart;
+        menu.addSectionHeader ("Learn this song by heart");
+        menu.addItem ("Off: show all notes", true, ! on, [this] { setByHeart (false); });
+        menu.addSectionHeader (sections[(size_t) here].name + " (where you are)");
+        for (int l = 1; l <= Fading::levels; ++l)
+            menu.addItem ("Level " + String (l) + ": " + Fading::describeSong (l), true, on && sectionLevel (here) == l, [this, here, l] { setSectionLevel (here, l); });
+        const bool looping = loopMode == LoopMode::section;
+        menu.addItem ("Practice it on a loop", true, looping, [this, looping] { setLoop (looping ? LoopMode::off : LoopMode::section); });
+        int known = 0;
+        for (int i = 0; i < n; ++i) known += knowsSection (i);
+        menu.addSectionHeader ("Whole song (" + String (known) + " of " + String (n) + (n == 1 ? " section" : " sections") + " known by heart)");
+        PopupMenu every;
+        for (int l = 1; l <= Fading::levels; ++l) every.addItem ("Level " + String (l) + ": " + Fading::describeSong (l), [this, l] { setSectionLevel (-1, l); });
+        menu.addSubMenu ("Set every section to", every);
+        menu.addSeparator();
+        menu.addItem ("Show a hint (H)", hinted.size() < hidden.size(), false, [this] { giveHint(); });
+        const bool automatic = settingsFile.getBoolValue ("autoLevel", true);
+        menu.addItem ("Change level as I improve", true, automatic, [this, automatic] { settingsFile.setValue ("autoLevel", ! automatic); });
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (levelButton));
+    }
+
+    // how the last time around went, for a few seconds
+    void drawNotice (Graphics& g)
+    {
+        if (notice.isEmpty() || clock() > noticeUntil || ! pass.active || readyToPlay || replayMode || card != nullptr || test != nullptr || hasPanel()) return;
+        g.setFont (FontOptions (15.0f));
+        const float w = jmin ((float) getWidth() - 20, GlyphArrangement::getStringWidth (g.getCurrentFont(), notice) + 32);
+        const auto box = Rectangle<float> (((float) getWidth() - w) / 2, (float) stripBottom + 8, w, 32);
+        g.setColour (theme->back.interpolatedWith (theme->button, 0.7f).withAlpha (0.93f));
+        g.fillRoundedRectangle (box, 9);
+        g.setColour (theme->accent);
+        g.drawRoundedRectangle (box.reduced (0.5f), 9, 1.5f);
+        g.setColour (theme->text);
+        g.drawFittedText (notice, box.toNearestInt().reduced (12, 4), Justification::centred, 1);
     }
 
     // After a whole playthrough. Returns whether the level changed, and what to say.
@@ -1717,6 +2154,7 @@ private:
 
     void showLevelMenu()
     {
+        if (! isExercise()) return showSongLevelMenu();
         PopupMenu menu;
         menu.addSectionHeader ("How much to hide");
         for (int i = 1; i <= Fading::levels; ++i)
@@ -1732,7 +2170,8 @@ private:
 
     String levelText() const
     {
-        return level() == 1 ? String() : "   " + Fading::describe (level()) + ", press H for a hint";
+        const int here = levelHere();
+        return here == 1 || replayMode ? String() : "   " + (isExercise() ? Fading::describe (here) : Fading::describeSong (here)) + ", press H for a hint";
     }
 
     void playAgain()
@@ -1905,7 +2344,12 @@ private:
         const auto& c = item.now();
         if (! openPiece (c.id)) return;                 // it has said why; the Timer button goes on to the next part
         choose (c.hands);
-        if (c.level > 0 && canFade() && level() < c.level) setLevel (c.level);
+        if (c.level > 0 && isExercise() && level() < c.level) setLevel (c.level);
+        if (c.section >= 0)                             // one section of a song, on a loop
+        {
+            goTo (c.section);
+            setLoop (LoopMode::section);
+        }
         if (item.kind == Plan::trouble) return startDrill (c.hands);
         setWaiting (planRun.wait);
         if (! waiting && startMode() == "keys") startPlaying();
@@ -2009,7 +2453,8 @@ private:
         auto textArea = box.toNearestInt().reduced (12, 4).withTrimmedRight (188);
         g.setColour (theme->text);
         g.setFont (FontOptions (14.0f));
-        g.drawFittedText ("Hearing it back   |   outline: played   ^/v: early/late   x: wrong", textArea, Justification::centredLeft, 1);
+        g.drawFittedText (lastTake != nullptr && lastTake->fromMemory ? "Hearing it back   |   outline: played   o: missed   x: wrong"
+                                                                      : "Hearing it back   |   outline: played   ^/v: early/late   x: wrong", textArea, Justification::centredLeft, 1);
     }
 
     template <typename YFor>
@@ -2090,6 +2535,7 @@ private:
         replayMode = true;
         replayWithSong = false;
         replayToggle.setButtonText ("Only me");
+        gapsChanged();
         placeReplayBanner();
         engine.startReplay (lastTake, false, 0.0);
         refresh();
@@ -2100,6 +2546,7 @@ private:
         if (! replayMode) return;
         engine.stopReplay();
         replayMode = false;
+        gapsChanged();
         placeReplayBanner();
         refresh();
     }
@@ -3043,8 +3490,13 @@ private:
     double readyBeat = 0;
     std::set<int> readyChord;
     std::vector<TakeEvent> pendingTake;
+    std::vector<TakeEvent> testTake;    // of the test that is running
     std::shared_ptr<const Take> lastTake;
     ActiveDrill drill;
+    std::map<double, double> moments;   // for each start of a note, the moment it belongs to
+    Pass pass;
+    String notice;
+    double noticeUntil = 0;
     std::set<double> hidden, hinted;    // when hidden notes start, and those you asked to see
     std::vector<Chord> visibleChords[2];
     double lastPosition = 0;

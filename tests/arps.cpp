@@ -80,7 +80,7 @@ int main()
     // in the window
     m.setTheme ("Aurora"); m.showScales(); m.kindButtons[1]->onClick(); loop (100); ok ("lists arpeggios", m.kindButtons[1]->getToggleState() && m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 24);
     save (m.scaleList->list.createComponentSnapshot (m.scaleList->list.getLocalBounds()), "arp_list.png");
-    m.scaleList->list.onChoose ("C minor arpeggio"); ok ("opens in one octave", m.engine.song.name == "C minor arpeggio, 1 octave" && m.canFade() && m.isArpeggio());
+    m.scaleList->list.onChoose ("C minor arpeggio"); ok ("opens in one octave", m.engine.song.name == "C minor arpeggio, 1 octave" && m.isExercise() && m.isArpeggio());
     m.showScales(); m.scaleOctaves->onClick(); m.loadArpeggio ("C minor arpeggio"); loop (60); ok ("and in two", m.engine.song.name == "C minor arpeggio, 2 octaves" && m.badge.isEmpty());
     auto shows = [&] (const char* name, const char* detail) { return m.chordHeld && m.chordPlayed.name == name && m.chordPlayed.detail == detail; };
     auto tap = [&] (int p) { m.key (p, true, 0); const bool lit = m.chordHeld; m.key (p, false, 0); return lit; };

@@ -72,7 +72,7 @@ int main()
     m.kindButtons[2]->onClick(); loop (100); ok ("switches to chords", m.kindButtons[2]->getToggleState() && ! m.scaleOctaves->isVisible() && m.scaleList->list.getNumRows() == 60);
     save (m.scaleList->list.createComponentSnapshot (m.scaleList->list.getLocalBounds()), "ch_list.png");
     ok ("toolbar still has two rows", m.scales.getY() == m.speed.getY());
-    m.scaleList->list.onChoose ("C major chord, inversions"); loop (150); ok ("opens", m.engine.song.name == "C major chord, inversions" && ! m.scaleList->isVisible() && m.canFade()); shot ("ch_inv.png");
+    m.scaleList->list.onChoose ("C major chord, inversions"); loop (150); ok ("opens", m.engine.song.name == "C major chord, inversions" && ! m.scaleList->isVisible() && m.isExercise()); shot ("ch_inv.png");
     m.scaleList->list.onChoose ("Ab major chords, I-V-vi-IV"); loop (150); shot ("ch_pop.png");
 
     // a whole run in Wait for me

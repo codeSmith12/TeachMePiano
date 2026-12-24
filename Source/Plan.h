@@ -11,6 +11,7 @@ struct Plan
         juce::String id, title, reason;
         int hands = 3;
         int level = 0;              // from memory: how much to hide, or 0 to leave it as it is
+        double section = -1;        // from memory, in a song: where the section to practice starts, or -1 for the whole song
     };
 
     struct Item
@@ -126,18 +127,18 @@ struct Plan
             else if (runs->back().percent() >= 95)
                 byHeart.push_back ({ ago, { e.id, e.title, "You play it well, so try it with some notes hidden", runs->back().hands, 2 } });
         }
-        std::stable_sort (byHeart.begin(), byHeart.end(), [] (auto& a, auto& b) { return a.overdue > b.overdue; });
-        for (auto& b : byHeart) if (warm.choices.empty() || b.choice.id != warm.now().id) heart.choices.push_back (b.choice);
-
         // Songs
         std::map<juce::String, juce::String> titles;
         for (auto& s : catalogue.songs) titles[s.id] = s.title;
         std::vector<const SongProgress*> songs;
+        const auto isSong = [&] (const SongProgress& s)
+        {
+            for (auto* prefix : { "scale:", "chord:", "arpeggio:" }) if (s.id.startsWith (prefix)) return false;
+            return titles.count (s.id) > 0 || (! s.id.startsWith ("built-in:") && catalogue.canOpen && catalogue.canOpen (s));
+        };
         for (auto& [id, s] : played)
         {
-            bool exercise = false;
-            for (auto* prefix : { "scale:", "chord:", "arpeggio:" }) exercise = exercise || id.startsWith (prefix);
-            if (! exercise && (titles.count (id) > 0 || (! id.startsWith ("built-in:") && catalogue.canOpen && catalogue.canOpen (*s)))) songs.push_back (s);
+            if (isSong (*s)) songs.push_back (s);
         }
         const auto titleOf = [&] (const juce::String& id) { return titles.count (id) > 0 ? titles[id] : id; };
         const auto agoOf = [&] (const SongProgress& s) { return today - dayOf (juce::Time (s.runs.back().when)); };
@@ -165,6 +166,28 @@ struct Plan
         Item spots { trouble };
         for (auto& w : work) spots.choices.push_back (w.choice);
 
+        // From memory, songs: only those you turned it on for. The first section you have started on and do not know yet.
+        for (auto& s : all)
+        {
+            if (! s.byHeart || ! isSong (s)) continue;
+            const SectionLevel* latest = nullptr;
+            for (auto& x : s.sections) if (x.fading.level > 1 && (latest == nullptr || x.when > latest->when)) latest = &x;
+            if (latest == nullptr) continue;
+            const SectionLevel* part = nullptr;
+            for (auto& x : s.sections)
+                if (x.hands == latest->hands && x.fading.level > 1 && ! x.fading.known() && (part == nullptr || x.start < part->start)) part = &x;
+            Choice c { s.id, titleOf (s.id), "You know the parts you practiced, so try the whole song", latest->hands };
+            if (part != nullptr)
+            {
+                c.reason = part->name + ", level " + juce::String (part->fading.level) + " of " + juce::String (Fading::levels) + ": " + Fading::describeSong (part->fading.level);
+                c.section = part->start;
+            }
+            byHeart.push_back ({ latest->when > 0 ? today - dayOf (juce::Time (latest->when)) : 0, c });
+        }
+        std::stable_sort (byHeart.begin(), byHeart.end(), [] (auto& a, auto& b) { return a.overdue > b.overdue; });
+        for (auto& b : byHeart)
+            if ((warm.choices.empty() || b.choice.id != warm.now().id) && (spots.choices.empty() || b.choice.id != spots.now().id)) heart.choices.push_back (b.choice);
+
         // Something new, when there is no song being worked on: the next song at the level you play well.
         Item next { newSong };
         if (spots.choices.empty())
@@ -186,7 +209,8 @@ struct Plan
         // A song you enjoy: good scores and much time spent on it. One of the best three, so that it is not always the same.
         Item fun { favourite };
         std::vector<const SongProgress*> liked;
-        for (auto* s : songs) if (spots.choices.empty() || s->id != spots.now().id) liked.push_back (s);
+        for (auto* s : songs)
+            if ((spots.choices.empty() || s->id != spots.now().id) && (heart.choices.empty() || s->id != heart.now().id)) liked.push_back (s);
         const auto best = [] (const SongProgress& s) { int b = 0; for (auto& r : s.runs) b = juce::jmax (b, r.percent()); return b; };
         std::sort (liked.begin(), liked.end(), [&] (auto* a, auto* b)
         {

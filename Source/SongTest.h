@@ -22,6 +22,12 @@ public:
     // Called when a test has been marked. What it returns is shown under the result.
     std::function<juce::String()> onGraded;
 
+    // Set this in onGraded if there is something to replay; onReplay is called by its button.
+    bool offerReplay = false;
+    std::function<void()> onReplay;
+    const std::vector<TimedKey>& getKeys() const { return got; }
+    void replayIfOffered() { if (! running && offerReplay && onReplay) onReplay(); }
+
     const TimedResult& getTimedResult() const    { return timedResult; }
     const MemoryResult& getMemoryResult() const  { return result; }
     // whether you played something and went on to the end
@@ -33,13 +39,14 @@ public:
     explicit SongTest (Setup s) : setup (std::move (s))
     {
         setOpaque (true);
-        for (auto* b : { &main, &close })
+        for (auto* b : { &main, &close, &replay })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
-        main.setColour (juce::TextButton::buttonColourId, juce::LookAndFeel::getDefaultLookAndFeel().findColour (juce::TextButton::buttonOnColourId));
-        main.onClick  = [this] { running ? finish() : start(); };
+        replay.setColour (juce::TextButton::buttonColourId, juce::LookAndFeel::getDefaultLookAndFeel().findColour (juce::TextButton::buttonOnColourId));
+        replay.onClick = [this] { replayIfOffered(); };
+        main.onClick  = [this] { running ? finishIfStarted() : start(); };
         close.onClick = [this] { if (onClose) onClose(); };
     }
 
@@ -48,6 +55,7 @@ public:
     void start()
     {
         got.clear();
+        offerReplay = false;
         beat = -1e9;
         running = true;
         update();
@@ -59,6 +67,7 @@ public:
         // keys tried out during the count-in are ignored, but a slightly early first note is not
         if (! running || (setup.timed && when < setup.from - 400 / setup.msPerBeat (setup.from))) return;
         got.push_back ({ pitch, when });
+        main.setEnabled (canFinish());
         repaint();
     }
 
@@ -70,6 +79,11 @@ public:
         if (now >= setup.to) finish();
         repaint();
     }
+
+    // The memory test begins with your first key. Until then there is nothing to finish, so that pressing the button
+    // or Space to start it does not end it with 0%.
+    bool canFinish() const { return running && (setup.timed || ! got.empty()); }
+    void finishIfStarted() { if (canFinish()) finish(); }
 
     void finish()
     {
@@ -86,6 +100,15 @@ public:
             std::vector<int> pitches;
             for (auto& k : got) pitches.push_back (k.pitch);
             result = gradeMemory (setup.want, pitches, setup.beatsPerBar);
+            octaves = 0;
+            if (result.percent() < 40)          // the right notes, but in another octave?
+                for (int o : { -1, 1, -2, 2, -3, 3 })
+                {
+                    auto moved = pitches;
+                    for (int& p : moved) p -= 12 * o;
+                    const auto r = gradeMemory (setup.want, moved, setup.beatsPerBar);
+                    if (r.correct >= 4 && r.percent() >= 60) { octaves = o; break; }
+                }
         }
         comparison = onGraded ? onGraded() : juce::String();
         if (onStop) onStop();
@@ -94,8 +117,11 @@ public:
 
     void resized() override
     {
-        main.setBounds (40, running ? 180 : 336, 150, 32);
-        close.setBounds (200, main.getY(), 150, 32);
+        const bool replays = ! running && offerReplay;
+        const int y = running ? 180 : 336;
+        replay.setBounds (40, y, 150, 32);
+        main.setBounds (replays ? 200 : 40, y, 150, 32);
+        close.setBounds (main.getRight() + 10, y, 150, 32);
     }
 
     void paint (juce::Graphics& g) override
@@ -115,6 +141,8 @@ public:
                               : "Play from memory at your own pace. Nothing is shown until you finish.", 84, 16, white);
             if (setup.timed && beat < setup.from)
                 line ("Starting in " + juce::String (juce::jlimit (1, 99, (int) std::ceil (setup.from - juce::jmax (beat, setup.from - 99)))), 116, 40, gold);
+            else if (! setup.timed && got.empty())
+                line ("Ready when you are: just start playing.", 120, 16, gold);
             else
                 line ("Keys pressed: " + juce::String (got.size()), 120, 16, gold);
             return;
@@ -139,7 +167,9 @@ public:
         line (juce::String (r.percent()) + "%", 84, 52, gold);
         line ("Correct notes: " + juce::String (r.correct) + " of " + juce::String (r.attempted) + " up to where you stopped", 154, 17, white);
         line ("Missed: " + juce::String (r.missed) + "     Extra or wrong keys: " + juce::String (r.extra), 182, 17, white);
-        line (r.correct == 0 ? "None of the keys matched the song."
+        line (octaves != 0 ? "Right notes, wrong octave: you played " + juce::String (std::abs (octaves)) + (std::abs (octaves) == 1 ? " octave" : " octaves") + (octaves < 0 ? " too low." : " too high.")
+                             + " The song starts on " + juce::MidiMessage::getMidiNoteName (setup.want.front().pitch, true, true, 4) + "."
+              : r.correct == 0 ? "None of the keys matched the song."
                              : "You got to bar " + juce::String (r.reachedBar) + " of " + juce::String (r.lastBar)
                                    + "  (" + juce::String (r.correct) + " of " + juce::String (r.total) + " notes in all)", 210, 17, white);
         line (advice (r.barsToPractice, "No mistakes in what you played."), 244, 17, gold);
@@ -157,7 +187,12 @@ private:
 
     void update()
     {
+        const bool replays = ! running && offerReplay;       // then that is the main button
+        replay.setVisible (replays);
+        auto& look = juce::LookAndFeel::getDefaultLookAndFeel();
+        main.setColour (juce::TextButton::buttonColourId, look.findColour (replays ? juce::TextButton::buttonColourId : juce::TextButton::buttonOnColourId));
         main.setButtonText (running ? "Finish and grade" : "Try again");
+        main.setEnabled (! running || canFinish());
         close.setButtonText (running ? "Cancel" : "Back to practice");
         resized();
         repaint();
@@ -177,7 +212,8 @@ private:
     double beat = -1e9;
     bool running = false;
     MemoryResult result;
+    int octaves = 0;                    // how far off you played, if that is what went wrong
     TimedResult timedResult;
     juce::String comparison;            // with earlier tests
-    juce::TextButton main, close;
+    juce::TextButton main, close, replay { "Hear it back" };
 };

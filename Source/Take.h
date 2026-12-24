@@ -31,6 +31,7 @@ struct Take
 {
     bool valid = false;
     bool fromWait = false;
+    bool fromMemory = false;                // a memory test: no beat to follow, so nothing is early or late
     int hands = 3;
     double fromBeat = 0, endBeat = 0;
     double durationSeconds = 0;
@@ -73,7 +74,8 @@ struct Take
     }
 
     static Take build (std::vector<TakeEvent> raw, bool fromWait, int hands, double fromBeat, double endBeat,
-                       const std::vector<Note>& want, const std::function<double (double)>& msPerBeat)
+                       const std::vector<Note>& want, const std::function<double (double)>& msPerBeat,
+                       const std::vector<int>* matched = nullptr)       // for each key, its note in want if already known, or -1
     {
         Take t;
         if (raw.empty()) return t;
@@ -156,8 +158,16 @@ struct Take
 
         // Match TakeNotes against written notes using the same 400ms / 120ms rule as gradeTimed.
         std::vector<bool> used (want.size(), false);
-        for (auto& tn : t.notes)
+        for (size_t k = 0; k < t.notes.size(); ++k)
         {
+            auto& tn = t.notes[k];
+            if (matched != nullptr)
+            {
+                const int note = k < matched->size() ? (*matched)[k] : -1;
+                tn.status = note >= 0 ? TakeNote::onTime : TakeNote::wrong;
+                if (note >= 0) used[(size_t) note] = true;
+                continue;
+            }
             int best = -1;
             double gap = fromWait ? 0.15 : 400.0 / std::max (1.0, msPerBeat (tn.startBeat));
             for (size_t i = 0; i < want.size(); ++i)
@@ -189,6 +199,49 @@ struct Take
         for (size_t i = 0; i < want.size(); ++i)
             if (! used[i]) t.missedIndices.insert (i);
 
+        return t;
+    }
+
+    // A memory test is played at your own pace. Each key that matched a note is put where that note is written, and
+    // everything else in between by when it happened, so that the song moves along as you played it.
+    static Take fromMemoryTest (std::vector<TakeEvent> raw, int hands, double fromBeat, double endBeat, const std::vector<Note>& want,
+                                const std::vector<TimedKey>& got, const std::vector<int>& noteFor, const std::function<double (double)>& msPerBeat)
+    {
+        std::stable_sort (raw.begin(), raw.end(), [] (const TakeEvent& a, const TakeEvent& b) { return a.seconds < b.seconds; });
+        std::vector<int> matched;
+        std::vector<BeatPoint> anchors;
+        size_t next = 0;
+        for (auto& e : raw)
+        {
+            if (e.kind != TakeEvent::noteOn) continue;
+            int note = -1;
+            if (next < got.size() && next < noteFor.size() && got[next].pitch == e.pitch) note = noteFor[next++];
+            matched.push_back (note);
+            if (note < 0) continue;
+            const double beat = want[(size_t) note].start;
+            if (anchors.empty() || beat > anchors.back().beat) anchors.push_back ({ e.seconds, beat });
+        }
+        if (anchors.empty()) return {};                         // nothing to compare with
+        const auto beatAt = [&] (double sec)
+        {
+            if (sec <= anchors.front().sec) return anchors.front().beat;
+            for (size_t i = 1; i < anchors.size(); ++i)
+                if (sec < anchors[i].sec)
+                {
+                    const auto& a = anchors[i - 1], & b = anchors[i];
+                    return a.beat + (b.beat - a.beat) * (sec - a.sec) / (b.sec - a.sec);
+                }
+            const auto& last = anchors.back();
+            return std::min (last.beat + 4, last.beat + (sec - last.sec) * 1000 / std::max (1.0, msPerBeat (last.beat)));
+        };
+        size_t key = 0;
+        for (auto& e : raw)
+        {
+            const int note = e.kind == TakeEvent::noteOn ? matched[key++] : -1;
+            e.beat = note >= 0 ? want[(size_t) note].start : beatAt (e.seconds);
+        }
+        auto t = build (std::move (raw), false, hands, fromBeat, std::min (endBeat, anchors.back().beat + 1), want, msPerBeat, &matched);
+        t.fromMemory = true;
         return t;
     }
 };

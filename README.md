@@ -22,6 +22,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 
 - Space: play or stop. By default, Play waits at the first note(s) and starts rolling as soon as you press them (or click Start now to listen); you can switch to a 3 second countdown or Start right away in the Timer menu. Left and right arrows: one note or chord back or forward.
 - Left / Right / Both: the hand you are practicing.
+- Song bar: the thin line above the notes shows how far into the song you are, with a gap between sections. Click it to jump there.
 - Section buttons: jump to that part of the song; Play starts from there. Songs without markers
   are divided every 8 bars, or more for long songs.
 - Loop section / Loop 2 bars: repeat the current section, or two bars from where you are.
@@ -36,6 +37,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   timing, longest streak and bars to practice, a score for each hand, and how that compares with before. Only runs from start to end are saved.
   Loops are not marked, and neither is just listening.
 - My progress: practice time, best and recent scores, a chart and the bars that keep going wrong, with a song switcher to check other songs without changing what is open.
+- Hear it back also works after the memory and timed tests: the notes appear, with what you played over them.
 - Hear it back: automatically keeps your last finished playthrough (Play or Wait for me). Click Hear it back on the result card to listen through your loaded piano (Only me or With the song) and see your played notes outlined over the written ones (on time, early/late chevrons, wrong-key dashes/X, missed-note circles).
 - Practice trouble spots: practices the bars that have been going wrong (with one bar before as a lead-in), starting at 60% speed. Each pass waits for you to press the first key(s) (or Space) before rolling, marks the end of the spot on screen, and pauses between passes so you can see your score and get ready. Two clean passes in a row (95% or better) add 10% speed; a rough pass (under 80%) slows down by 10% (never below 40%). Reach your target speed cleanly twice to move on to the next spot, or use Skip and Stop. Available from the result card and My progress.
 - Timer: a practice session of 10 to 60 minutes. When it runs out it waits until you stop playing, then shows how it went.
@@ -79,6 +81,9 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Learning scales, arpeggios and chords by heart: the notes disappear in five levels, from all shown to nothing shown. Two clean runs in a row
   (95% or better, no hints) take you up a level and a rough one takes you down. The gaps differ each time. Press H for a
   hint. Use the Level button to pick a level yourself or stop it changing. Each hand has its own level.
+- Learning songs by heart: click the From memory button (Off at first) and pick a level for the section you are in. Each section has a level of
+  its own, for each choice of hands. Practice one on a loop, where each time around is marked, or play the whole song, which marks them all.
+  Two clean times go up a level, a rough one goes down. At the last level nothing is shown.
 - Two files, one for each hand: select both in Open and they play as one song. In the song library,
   Add songs joins them if their names differ only in the hand, such as "Song left" and "Song right" (or LH and RH).
 - One-track MIDI files are split into hands by estimate. Click a note to switch it.

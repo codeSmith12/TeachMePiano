@@ -41,7 +41,7 @@ What the features below can build on:
 | Marking a run | `beginRun`, `countKey`, `countChord`, `followRun`, `finishRun`, `record`; runs while looping are **not** marked |
 | Marking played keys | `gradeTimed (want, got, msPerBeat, stoppedAt, beatsPerBar)` in `Grading.h` |
 | Looping | `Engine::setLoop (start, end)`, `setLoop (LoopMode)` |
-| Hiding notes | `Fading` (levels) and `pickGaps`, `isHidden`, `giveHint` in `Main.cpp`; only for scales (`canFade`) |
+| Hiding notes | `Fading` (levels) and `pickGaps`, `isHidden`, `giveHint` in `Main.cpp`; exercises (`isExercise`) always, songs once turned on (`fades`) |
 | Result card | `showCard (ResultCard::Content)`, `celebrate (percent)` |
 | Session timer | `startSession`, `followSession`, `endSession` |
 | Metronome and count-in | `Engine::click`, `Engine::startAfter (beats)` |
@@ -71,7 +71,7 @@ Implemented in `Source/Drill.h`, `Source/Progress.h` (`DrillRecord` / `SongProgr
 
 ## 2. Daily practice plan (DONE)
 
-Built in `Source/Plan.h`, `Source/PlanPanel.h`, `tests/plan.cpp` and `tests/planrun.cpp`. "From memory" picks exercises only, until songs can fade too.
+Built in `Source/Plan.h`, `Source/PlanPanel.h`, `tests/plan.cpp` and `tests/planrun.cpp`. "From memory" also picks songs that hiding is turned on for.
 
 **Goal:** press one button and get about 15 minutes of practice, chosen from what the owner has played.
 
@@ -116,13 +116,16 @@ on the same day; the times add up to about the length chosen.
 **Done when:** the installer works on a clean Windows PC or virtual machine, updates over an older version, keeps user
 data, and uninstalls cleanly.
 
-## 4. Fading notes for songs
+## 4. Fading notes for songs (DONE)
+
+Built: `Fading::pickSong`, `SectionLevel` in `Source/Progress.h`, `Pass`, `markSections` and `showSongLevelMenu` in `Main.cpp`, `tests/heart.cpp`, `tests/memtest.cpp`.
+Sections are not joined: a whole playthrough hides each at its own level, so it ends with the whole song from memory.
 
 **Goal:** learn a song by heart, one section at a time, as with scales.
 
 **Ask first** whether the owner likes the levels on scales, above all the step from half hidden to only the first note.
 
-- `canFade()` now allows only `scale:` songs. Songs need a level for each section and hand choice, so extend the saved
+- Songs need a level for each section and hand choice, so extend the saved
   `fading` field without breaking files that have the current form.
 - Practice one section as a loop. Mark each pass as in feature 1, and share that code.
 - For songs, hide moments by musical groups **(proposed)**: level 2 single moments, level 3 half-bars or whole bars,
@@ -139,7 +142,7 @@ in its list. Major and minor arpeggios are done too: `Source/Arpeggios.h`, `test
 7th chord arpeggios and melodic minor are still to do.
 
 - Follow `Source/Scales.h`: made as songs, fingers set as `printed`, progress under their own id prefix (`arpeggio:`,
-  `chord:`). Allow those prefixes in `canFade()`.
+  `chord:`). Allow those prefixes in `isExercise()`.
 - **Melodic minor:** raised 6th and 7th going up, natural minor coming down. Fingers can differ each way, so `Fingers`
   needs a separate set for going down.
 - **Arpeggios:** dominant and diminished 7ths.

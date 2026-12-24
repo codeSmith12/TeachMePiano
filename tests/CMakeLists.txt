@@ -66,8 +66,10 @@ set(FALLING_NOTES_GUI_TESTS
   fixes
   grand
   hands
+  heart
   load
   look
+  memtest
   met
   pair
   pedpic

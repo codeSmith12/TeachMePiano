@@ -88,6 +88,16 @@ struct Stars
     }
 };
 
+// How well you know one section of a song by heart, for each choice of hands.
+struct SectionLevel
+{
+    double start = 0;                   // in beats
+    int hands = 3;
+    Fading fading;
+    juce::int64 when = 0;               // last practiced, in milliseconds as juce::Time; 0 if never
+    juce::String name;
+};
+
 struct SongProgress
 {
     juce::String id;                    // what the file is named after
@@ -98,6 +108,21 @@ struct SongProgress
     std::vector<HandFix> handFixes;
     Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
     std::vector<DrillRecord> drills;
+    bool byHeart = false;               // songs only hide notes once you turn it on
+    std::vector<SectionLevel> sections;
+
+    const SectionLevel* findSection (double start, int hands) const
+    {
+        for (auto& s : sections) if (s.hands == hands && std::abs (s.start - start) < 0.02) return &s;
+        return nullptr;
+    }
+
+    SectionLevel& section (double start, int hands)
+    {
+        if (auto* s = findSection (start, hands)) return const_cast<SectionLevel&> (*s);
+        sections.push_back ({ start, hands });
+        return sections.back();
+    }
 
     int stars() const
     {
@@ -304,6 +329,17 @@ private:
                 s.fading[h].level = juce::jlimit (1, Fading::levels, (int) (*f)[0]);
                 s.fading[h].clean = juce::jmax (0, (int) (*f)[1]);
             }
+        s.byHeart = data["byHeart"];
+        if (auto* list = data["sections"].getArray())
+            for (auto& v : *list)
+                if (auto* a = v.getArray(); a != nullptr && a->size() == 6)
+                {
+                    auto& to = s.section ((double) (*a)[0], juce::jlimit (1, 3, (int) (*a)[1]));
+                    to.fading.level = juce::jlimit (1, Fading::levels, (int) (*a)[2]);
+                    to.fading.clean = juce::jmax (0, (int) (*a)[3]);
+                    to.when = (juce::int64) (*a)[4];
+                    to.name = (*a)[5].toString();
+                }
         if (auto* list = data["drills"].getArray())
             for (auto& v : *list)
                 if (v.isObject())
@@ -383,6 +419,13 @@ public:
         juce::Array<juce::var> levels;      // level and clean runs, for the right hand, the left and both
         for (int h = 1; h <= 3; ++h) levels.add (juce::Array<juce::var> { s.fading[h].level, s.fading[h].clean });
         top->setProperty ("fading", levels);
+        if (s.byHeart) top->setProperty ("byHeart", true);
+        if (! s.sections.empty())
+        {
+            juce::Array<juce::var> sectionList;     // start in beats, hands, level, clean runs, when, name
+            for (auto& x : s.sections) sectionList.add (juce::Array<juce::var> { x.start, x.hands, x.fading.level, x.fading.clean, x.when, x.name });
+            top->setProperty ("sections", sectionList);
+        }
         if (! s.drills.empty())
         {
             juce::Array<juce::var> drillList;

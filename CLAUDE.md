@@ -59,10 +59,12 @@ keep the credit in Piano/CREDITS.md, README and the piano panel) with different 
 of memory while used, freed when a plugin loads. Always measure at full velocity too: the owner plays loud (62 to 127) and heard crackling
 when only 0.7 was measured. Source/Limiter.h is last in the chain, after the volume, for plugins too. Voiced by measuring only: adjust PianoStyle::all() to the owner's ears.
 
-Learning by heart (Source/Fading.h): scales, arpeggios and chords only, as a first try before songs. Notes fade in five levels, changed automatically with
+Learning by heart (Source/Fading.h): scales, arpeggios, chords and songs. Notes fade in five levels, changed automatically with
 a manual override. Hints only when asked for, never by themselves (owner's choice). A hidden note must not be given away by
 the other hand, a lit key, sparks or the hands overlay. Ideas for later: hide often missed notes more, a daily mix, speed steps.
 
+In songs it is off until turned on (SongProgress::byHeart), with a level for each section and choice of hands (SectionLevel, Fading::pickSong). Marked per section, on a section loop
+(Pass, says how it went in a short notice and never stops) and in runs to the end (markSections). moments maps each note to what the player plays then, so the other hand hides with it.
 Practice trouble spots (Source/Drill.h): picks spots from weakBars (joins neighbouring bars, adds 1 lead-in bar, capped at 4 bars),
 starts each pass paused at the first note(s) and launches when the player presses them (or Space), shows an "End of spot" boundary line
 with dimmed notes past the end, and pauses between passes to show the score and reset. Starts at 60% speed (+10% after 2 clean passes >= 95%,
@@ -71,13 +73,13 @@ in SongProgress::drills. Entry points: ResultCard ("Trouble spots") and Progress
 Play also defaults to waiting for the first key(s) before rolling (configurable in the Timer menu: first keys / 3s countdown / right away),
 displays live BPM above the Speed slider, and plays song MIDI notes using their actual velocities. ProgressPanel includes a song switcher
 (via ProgressStore::loadAll) that inspects other songs without changing the open song.
-Daily practice plan (Source/Plan.h chooses, Source/PlanPanel.h shows it, PlanRun in Main.cpp runs it): warm-up, trouble spots, from memory (exercises only),
+Daily practice plan (Source/Plan.h chooses, Source/PlanPanel.h shows it, PlanRun in Main.cpp runs it): warm-up, trouble spots, from memory (exercises, and songs with hiding turned on),
 new song or favourite. Exercises come back after 1, 2, 4, 8, then 16 days. Only playing time on the part's own piece counts, and it moves on only from a result card or
 between drill passes, never while playing. Never opens by itself. The owner's own songs need SongProgress::path (saved from Dec 23, 2026) or a file in Falling Notes Songs.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine
 (post-slider velocity, releases, pedal, beats and real seconds; false starts keep the previous take). ResultCard offers "Hear it back"
 with Only me / With the song playback and visual outlines over written notes (on-time, early/late chevrons, wrong dashes/X, missed circles),
-with zero side effects on progress or held keys.
+with zero side effects on progress or held keys. After the tests too (testTake); a memory test has no beat, so Take::fromMemoryTest puts each key where the note it matched is.
 Automated tests are in tests/ (CTest targets, built via `cmake --build build --config Release --target tests -j` and run via `ctest --test-dir build -C Release --output-on-failure`).
 
 Fingering: 11 built-in songs carry the fingers printed in their scores (Songs/fingerings.txt, 3,849 of them, stored as
