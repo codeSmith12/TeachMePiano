@@ -7,12 +7,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:        # publish.yml builds the Mac version with this too
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-${{ github.ref }}
+  group: mac-${{ github.workflow }}-${{ github.ref }}      # a push does not stop a build that is being published
   cancel-in-progress: true
 
 jobs:

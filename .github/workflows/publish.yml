@@ -1,0 +1,118 @@
+# Builds the Windows and Mac versions and uploads both to itch.io, if both start. Only when asked: with the Run workflow button,
+# or by pushing a tag such as v0.2.0. itch/page.md says how to set it up.
+name: Publish to itch.io
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  # Stops at once if something is not set up, rather than after building.
+  ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is it set up?
+        env:
+          HAS_KEY: ${{ secrets.BUTLER_API_KEY != '' }}
+          ITCH_PAGE: ${{ vars.ITCH_PAGE }}
+        run: |
+          ok=yes
+          [ "$HAS_KEY" = true ] || { echo "::error::The secret BUTLER_API_KEY is missing. See itch/page.md"; ok=no; }
+          [[ "$ITCH_PAGE" =~ ^[a-z0-9_-]+/[a-z0-9_-]+$ ]] || { echo "::error::The variable ITCH_PAGE should look like name/teachmepiano. See itch/page.md"; ok=no; }
+          [ $ok = yes ]
+
+      # The tag without its v, or the version in CMakeLists.txt and the number of this run
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"
+          else version="$(sed -nE 's/^project\(TeachMePiano VERSION ([0-9.]+).*/\1/p' CMakeLists.txt).$GITHUB_RUN_NUMBER"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version" >> "$GITHUB_STEP_SUMMARY"
+
+  mac:
+    needs: ready
+    uses: ./.github/workflows/mac.yml
+
+  windows:
+    needs: ready
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and pack
+        shell: pwsh
+        run: ./package/make-windows-zip.ps1
+
+      # Starts the zipped app, which saves a picture of its window and quits.
+      - name: Try it
+        shell: pwsh
+        run: |
+          Expand-Archive "dist/TeachMePiano Windows.zip" try
+          $app = Start-Process "try/TeachMePiano/TeachMePiano.exe" -ArgumentList '--shot', "$PWD\windows-window.png" -PassThru      # the app does not take quotes here
+          $null = $app.Handle
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw 'The app did not quit within a minute' }
+          if ($app.ExitCode -ne 0) { throw "The app stopped with code $($app.ExitCode)" }
+          if (-not (Test-Path windows-window.png) -or (Get-Item windows-window.png).Length -eq 0) { throw 'The app saved no picture' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeachMePiano Windows
+          path: dist/TeachMePiano Windows.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Picture of the Windows window
+          path: windows-window.png
+          retention-days: 30
+
+  upload:
+    needs: [ready, mac, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: TeachMePiano *
+          merge-multiple: true
+
+      - name: Unpack
+        run: |
+          unzip -q "TeachMePiano Windows.zip" -d windows
+          unzip -q "TeachMePiano Mac.zip" -d mac
+          test -s windows/TeachMePiano/TeachMePiano.exe
+          test -x "mac/TeachMePiano Mac/TeachMePiano.app/Contents/MacOS/TeachMePiano"
+
+      # itch.io's own tool for uploading: https://itch.io/docs/butler
+      - name: Get butler
+        run: |
+          curl -fsSL --retry 3 -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler
+          chmod +x butler/butler
+          butler/butler version
+
+      - name: Upload
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_PAGE: ${{ vars.ITCH_PAGE }}
+          VERSION: ${{ needs.ready.outputs.version }}
+        run: |
+          butler/butler push windows "$ITCH_PAGE:windows" --userversion "$VERSION"
+          butler/butler push mac "$ITCH_PAGE:mac" --userversion "$VERSION"
+          butler/butler status "$ITCH_PAGE"

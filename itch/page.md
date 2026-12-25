@@ -16,6 +16,16 @@ Dashboard, Create new project.
 - **License:** GNU Affero General Public License v3, if itch asks
 - **Visibility:** Draft first. Look at the page, download both files from it, then make it public.
 
+# New versions
+
+GitHub builds both versions and uploads them (`.github/workflows/publish.yml`), only when asked: Actions, Publish to itch.io, Run workflow. Pushing a tag such as `v0.2.0` does the same.
+Run the tests on the PC first, as GitHub does not. To set up once, on GitHub under Settings, Secrets and variables, Actions:
+
+- **Secrets:** `BUTLER_API_KEY`, a key from https://itch.io/user/settings/api-keys. Never put it in a file or a message.
+- **Variables:** `ITCH_PAGE`, the page as `name/project`: `name/teachmepiano` for https://name.itch.io/teachmepiano
+
+The first time adds two new files to the page, `windows` and `mac`. Check their names and platforms, then remove the ones uploaded by hand. Later versions replace these two.
+
 # Theme (Edit theme, on the saved page)
 
 - **Banner:** `banner.jpg`. **Background:** `background.jpg`, not repeated, top centre
