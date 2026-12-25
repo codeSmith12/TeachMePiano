@@ -99,6 +99,10 @@ Computer keys (Source/ComputerKeys.h, off by default, "computerKeys" setting): b
 typed or another window has the keyboard. MIDI keyboard buttons (Source/Buttons.h, "midiButtons" setting): MMC and MIDI start/stop work by themselves, control and program messages are taught, notes
 cannot be. Any controller but the pedals can be a button, told from wheels and sliders by how it moves: the owner's GX61 sends 8 for play and 3 for forward, and its stop and back were
 ignored while 1, 2, 4, 6, 7, 10 and 11 were not allowed. Taught messages do not reach the piano. The owner has a Nektar Impact GX61; its guide gives no factory numbers for its buttons, and Setup, A2, 3, C5 switches them to MMC. Not tried on it yet.
+Scrubbing (scrubTo in Main.cpp): dragging the song map or the mouse wheel. Wait for me then stays off the note (scrubbed) until a key, arrow or Play (settleScrub), so that notes
+do not move away while their hands are corrected. Hands of many notes (Source/HandPicker.h, asked for by the owner): a dragged box or a right click picks notes, Repeats::find finds where they come back
+(0.12 beats loose, each note measured from the one before), all outlined before anything changes. Only for guessed hands, saved as ordinary HandFixes. A single click acts on mouse up.
+Renaming a song (renameSong) renames its file in the library and moves its progress, as progress goes by the file name; names in use are refused.
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine

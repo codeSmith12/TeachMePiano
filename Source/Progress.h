@@ -317,6 +317,19 @@ public:
         return parse (data, id);
     }
 
+    // For a song that got another name. keepOld: another song still has the old one. Returns false if nothing was changed.
+    bool rename (const juce::String& from, const juce::String& to, const juce::String& path, bool keepOld) const
+    {
+        const auto old = fileFor (from);
+        if (from == to || ! old.existsAsFile()) return true;
+        auto s = load (from);
+        s.id = to;
+        s.path = path;
+        if (! save (s)) return false;
+        if (! keepOld) old.deleteFile();
+        return true;
+    }
+
     // Loads every saved song progress file in the folder (oldest/damaged files skipped safely).
     std::vector<SongProgress> loadAll() const
     {

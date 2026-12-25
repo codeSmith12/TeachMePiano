@@ -56,6 +56,20 @@ struct SongLibrary
         return failed;
     }
 
+    // Gives a song in the library another name, which is that of its file. Returns why not, or nothing if it worked; then now is where it is.
+    static juce::String rename (juce::File song, const juce::String& wanted, const juce::File& dir, juce::File& now)
+    {
+        const auto name = juce::File::createLegalFileName (wanted.trim()).trimCharactersAtEnd (". ").trim();
+        if (name.isEmpty()) return "That name cannot be used, as the song is a file and its name needs letters or numbers.";
+        if (! song.existsAsFile()) return "That song is no longer in your library.";
+        for (auto& f : dir.findChildFiles (juce::File::findFiles, true, "*.mid;*.midi"))
+            if (f != song && f.getFileNameWithoutExtension().equalsIgnoreCase (name)) return "You already have a song called " + name + ".";      // progress goes by the name
+        now = song.getSiblingFile (name + song.getFileExtension());
+        if (now.getFullPathName() == song.getFullPathName()) return {};
+        if (! song.moveFileTo (now)) return "The song could not be renamed. Another program may be using it.";
+        return {};
+    }
+
 private:
     static bool addPair (const HandFiles& pair, const juce::File& dir)
     {

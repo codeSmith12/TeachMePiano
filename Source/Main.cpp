@@ -9,6 +9,7 @@
 #include "Arpeggios.h"
 #include "PlanPanel.h"
 #include "SectionNames.h"
+#include "HandPicker.h"
 #include "EarPanel.h"
 #include "SongTest.h"
 #include "ProgressView.h"
@@ -49,6 +50,11 @@ public:
             addChildComponent (b);
             b->setWantsKeyboardFocus (false);
         }
+        addChildComponent (picker);
+        picker.onScope = [this] (Repeats::Scope s) { scope = s; showPicker(); };
+        picker.onHand  = [this] (int hand) { giveTo (hand); };
+        picker.onUndo  = [this] { undoSwitch(); };
+        picker.onClose = [this] { closePicker(); };
         drillSkip.onClick = [this] { skipDrillSpot(); };
         showNotes.onClick = [this] { showAllNotes(); };
         showNotes.setTooltip ("To hide notes again, open Memory at the top");
@@ -363,6 +369,8 @@ public:
         if (k == KeyPress::escapeKey) for (auto* p : popovers()) if (p->isVisible()) { closePopovers(); return true; }
         if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
         if (card != nullptr && k == KeyPress::escapeKey) { closeCard(); return true; }
+        if (k == KeyPress::escapeKey && picker.isVisible()) { closePicker(); return true; }
+        if (letter == 'z' && k.getModifiers().isCommandDown() && ! k.getModifiers().isShiftDown()) { undoSwitch(); return true; }
         if (k == KeyPress::spaceKey)     { togglePlay(); return true; }
         if (letter == (usesComputerKeys() ? 'n' : 'h')) { giveHint(); return true; }
         if (k == KeyPress::leftKey)      { stepNote (-1); return true; }
@@ -530,6 +538,7 @@ public:
         if (replayMode && lastTake != nullptr && lastTake->valid)
             drawTakeOverlay (g, area, keys, now, ahead, lo, hi, yFor);
 
+        drawPicked (g);
         drawPedal (g, area, now, perBeat);
         sparks.draw (g, glow);
         g.restoreState();
@@ -659,8 +668,8 @@ public:
             if (again.isNotEmpty()) info = again + " again";
             info << "   Wrong keys: " << wrong;
         }
-        info << (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   Hands are guessed: click a note to switch it")
-                    : "   Hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it")
+        info << (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   Hands are guessed: click a note to switch it, drag to pick several")
+                    : "   Hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it, drag to pick several")
              << loopText() << sizeText() << levelText();
         g.setColour (again.isNotEmpty() ? theme->bar : theme->dimText);
         g.setFont (FontOptions (14.5f));
@@ -773,6 +782,8 @@ public:
             if (some) fill (from, to, theme->button.interpolatedWith (theme->dimText, 0.45f));
             fill (from, here, theme->accent);
         }
+        g.setColour (theme->bar);           // where the notes that are about to change hands are
+        for (auto i : alike) if (i < engine.song.notes.size()) g.fillRect (xFor (engine.song.notes[i].start) - 1, bar.getY() - 4, 2.0f, 3.0f);
         g.setColour (theme->text);
         g.fillEllipse (Rectangle<float> (10, 10).withCentre ({ jlimit (bar.getX() + 5, bar.getRight() - 5, here), bar.getCentreY() }));
     }
@@ -830,13 +841,14 @@ public:
         refresh();
     }
 
-    void askForName (const String& question, const String& name, std::function<void (String)> onSave)
+    void askForName (const String& question, const String& name, std::function<void (String)> onSave, Component* over = nullptr, int longest = 30)
     {
-        nameBox = std::make_unique<NameBox> (question, name, theme);
+        nameBox = std::make_unique<NameBox> (question, name, theme, longest);
         nameBox->onSave = std::move (onSave);
-        nameBox->onClose = later ([this] { nameBox.reset(); grabKeyboardFocus(); });
-        addAndMakeVisible (*nameBox);
-        nameBox->setCentrePosition (getWidth() / 2, stripBottom + 90);
+        nameBox->onClose = later ([this, over] { nameBox.reset(); if (over == nullptr) grabKeyboardFocus(); });
+        (over != nullptr ? over : this)->addAndMakeVisible (*nameBox);
+        if (over != nullptr) nameBox->setCentrePosition (over->getLocalBounds().getCentre());
+        else nameBox->setCentrePosition (getWidth() / 2, stripBottom + 90);
         nameBox->open();
     }
 
@@ -905,37 +917,225 @@ public:
         goTo (beat);
     }
 
+    //==============================================================================
+    // Moving smoothly through the song, by dragging along the map or with the mouse wheel. Wait for me then stays where you leave it,
+    // so that notes do not move away while you correct their hands. It goes to the next note once you play or press a key.
+    bool canScrub() const { return test == nullptr && ! hasPanel() && ! drill.active && card == nullptr && ! engine.song.notes.empty(); }
+
+    void scrubTo (double beat)
+    {
+        if (! canScrub()) return;
+        beat = jlimit (0.0, engine.song.length, beat);
+        if (replayMode && lastTake != nullptr && lastTake->valid) return engine.seekReplay (lastTake->secondsAtBeat (beat));
+        run.active = false;
+        pass = {};
+        stopCountdown();
+        fresh.clear();
+        justLetGo.clear();
+        nextKeys.clear();
+        longNotes.clear();
+        engine.seek (beat);
+        scrubbed = true;
+        repaint();
+    }
+
+    void settleScrub()
+    {
+        if (scrubbed) goTo (engine.position);
+    }
+
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel) override
+    {
+        if (e.originalComponent != this || e.y < stripBottom - mapHeight || mapDrag || ! canScrub() || wheel.deltaY == 0) return;
+        if (! replayMode)
+        {
+            stopListening (false);
+            if (engine.playing) { engine.playing = false; refresh(); }
+        }
+        double beat = engine.position + wheel.deltaY * (e.mods.isShiftDown() ? 9.0 : 2.2);        // up is later, as on the screen. A notch is about a beat
+        if (engine.isLooping()) beat = jlimit (engine.getLoopStart(), jmax (engine.getLoopStart(), engine.getLoopEnd() - 0.05), beat);
+        scrubTo (beat);
+    }
+
+    void dragMap (float x)
+    {
+        if (! mapDrag)
+        {
+            if (! canScrub()) return;
+            mapDrag = true;
+            playAfterDrag = engine.playing && ! replayMode;
+            if (! replayMode) engine.playing = false;
+        }
+        const double beat = jlimit (0.0, 1.0, (double) (x - songBar().getX()) / songBar().getWidth()) * songBarEnd();
+        if (! replayMode && engine.isLooping() && (beat < engine.getLoopStart() - 0.01 || beat >= engine.getLoopEnd() - 0.01)) setLoop (LoopMode::off);
+        scrubTo (beat);
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        setMouseCursor (songBar().expanded (0, 3).contains (e.position) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+    }
+
+    int noteAt (Point<float> p) const
+    {
+        for (auto it = shown.rbegin(); it != shown.rend(); ++it) if (it->first.contains (p)) return (int) it->second;
+        return -1;
+    }
+
     void mouseDown (const MouseEvent& e) override
     {
         grabKeyboardFocus();
         closePopovers();
+        pressedNote = -1;
+        pressedMap = mapDrag = false;
+        box = {};
         if (songBar().expanded (0, 3).contains (e.position)) 
         {
-            if (e.mods.isPopupMenu()) showSectionMenu (barInSongBar (e.position.x));
-            else jumpInSongBar (e.position.x);
-            return;
+            if (e.mods.isPopupMenu()) return showSectionMenu (barInSongBar (e.position.x));
+            pressedMap = true;
+            return jumpInSongBar (e.position.x);
         }
-        if (e.mods.isPopupMenu()) return;
+        pressedNote = engine.song.guessedHands ? noteAt (e.position) : -1;
+        if (! e.mods.isPopupMenu()) return;
+        if (pressedNote >= 0 && canPick()) pick (picked.count ((size_t) pressedNote) > 0 ? picked : std::set<size_t> { (size_t) pressedNote });
+        pressedNote = -1;
+    }
 
-        if (! engine.song.guessedHands) return;
-        for (auto it = shown.rbegin(); it != shown.rend(); ++it)
-            if (it->first.contains (e.position))
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() || (box.isEmpty() && ! mapDrag && e.getDistanceFromDragStart() < 5)) return;
+        if (pressedMap) return dragMap (e.position.x);
+        if (! canPick() || engine.playing || e.mouseDownPosition.y < (float) stripBottom) return;
+        if (box.isEmpty()) pickedBefore = e.mods.isShiftDown() || e.mods.isCommandDown() ? picked : std::set<size_t>();
+        box = Rectangle<float> (e.mouseDownPosition, e.position).expanded (0.5f);
+        picked = pickedBefore;
+        for (auto& [r, i] : shown) if (r.intersects (box)) picked.insert (i);
+        alike = picked;
+        repaint();
+    }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (mapDrag)
+        {
+            mapDrag = false;
+            if (std::exchange (playAfterDrag, false))
             {
-                {
-                    const ScopedLock sl (engine.lock);
-                    auto& n = engine.song.notes[it->second];
-                    n.hand = 1 - n.hand;
-                    n.printed = 0;                  // it was for the other hand
-                }
-                engine.song.updateFingering();      // the audio side never reads this
-                progress.switched (engine.song.notes[it->second]);
-                progressChanged = true;
-                saveProgress();
-                if (fades()) pickGaps();            // the moments you play have changed
-                engine.silence();
-                repaint();
-                return;
+                engine.playing = true;
+                scrubbed = false;
+                goTo (engine.position);
             }
+            return refresh();
+        }
+        if (pressedMap || e.mods.isPopupMenu()) return;
+        if (! box.isEmpty())
+        {
+            box = {};
+            return pick (picked);
+        }
+        const int note = std::exchange (pressedNote, -1);
+        if (note < 0 || note >= (int) engine.song.notes.size()) return closePicker();
+        if ((e.mods.isShiftDown() || e.mods.isCommandDown()) && canPick())
+        {
+            auto now = picked;
+            if (now.erase ((size_t) note) == 0) now.insert ((size_t) note);
+            return pick (now);
+        }
+        closePicker();
+        switchHands ({ (size_t) note });
+    }
+
+    //==============================================================================
+    // Correcting guessed hands: a click switches one note. Drag a box around notes, or right-click one, to change it wherever it comes back.
+    bool canPick() const { return engine.song.guessedHands && canScrub() && ! replayMode; }
+
+    void pick (std::set<size_t> notes)
+    {
+        if (notes.empty()) return closePicker();
+        if (notes != picked || ! picker.isVisible()) scope = Repeats::these;
+        picked = std::move (notes);
+        showPicker();
+    }
+
+    void showPicker()
+    {
+        const auto& song = engine.song;
+        alike = Repeats::find (song.notes, picked, scope, song.beatsPerBar);
+        picker.show (song.notes, picked, scope, song.beatsPerBar, ! switches.empty(), theme);
+        placePicker();
+        repaint();
+    }
+
+    void placePicker()
+    {
+        if (! picker.isVisible()) return;
+        if (! canPick()) return closePicker();
+        const int y = (showNotes.isVisible() ? hiddenBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : stripBottom) + 8;
+        picker.setTopLeftPosition ((getWidth() - picker.getWidth()) / 2, y);
+    }
+
+    void closePicker()
+    {
+        picked.clear();
+        alike.clear();
+        box = {};
+        picker.setVisible (false);
+        repaint();
+    }
+
+    // Gives these notes to the other hand.
+    void switchHands (const std::vector<size_t>& which, bool canUndo = true)
+    {
+        if (which.empty()) return;
+        {
+            const ScopedLock sl (engine.lock);
+            for (auto i : which)
+            {
+                auto& n = engine.song.notes[i];
+                n.hand = 1 - n.hand;
+                n.printed = 0;                  // it was for the other hand
+            }
+        }
+        engine.song.updateFingering();          // the audio side never reads this
+        for (auto i : which) progress.switched (engine.song.notes[i]);
+        if (canUndo) switches.push_back (which);
+        progressChanged = true;
+        saveProgress();
+        if (fades()) pickGaps();                // the moments you play have changed
+        engine.silence();
+        repaint();
+    }
+
+    void giveTo (int hand)
+    {
+        std::vector<size_t> which;
+        for (auto i : alike) if (engine.song.notes[i].hand != hand) which.push_back (i);
+        switchHands (which);
+        showPicker();
+    }
+
+    void undoSwitch()
+    {
+        if (switches.empty() || ! engine.song.guessedHands) return;
+        const auto last = switches.back();
+        switches.pop_back();
+        switchHands (last, false);
+        if (picker.isVisible()) showPicker();
+    }
+
+    void drawPicked (Graphics& g)
+    {
+        for (auto& [r, i] : shown)
+        {
+            if (alike.count (i) == 0) continue;
+            g.setColour (picked.count (i) > 0 ? theme->text : theme->bar);
+            g.drawRoundedRectangle (r.expanded (1.5f), 5, 2.5f);
+        }
+        if (box.isEmpty()) return;
+        g.setColour (theme->text.withAlpha (0.12f));
+        g.fillRect (box);
+        g.setColour (theme->text.withAlpha (0.8f));
+        g.drawRect (box, 1.0f);
     }
 
 private:
@@ -966,6 +1166,7 @@ private:
         if (test != nullptr || hasPanel()) closePopovers();
         memoryMenu.setToggleState (! hidden.empty(), dontSendNotification);
         placeHiddenBanner();
+        placePicker();
         planButton.setToggleState (planRun.on, dontSendNotification);
         speed.setTooltip ("Speed: " + String (roundToInt (speed.getValue())) + "% of the song's own " + String (roundToInt (engine.song.bpmAt (engine.position))) + " BPM");
         std::vector<Engine::Key> messages;
@@ -986,7 +1187,7 @@ private:
         if (earPanel != nullptr) earPanel->tick();
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
-        if (listening && ! engine.playing) stopListening();         // the end of the song
+        if (listening && ! engine.playing && ! mapDrag) stopListening();         // the end of the song
         followRun();
         followDrill();
         followPlan();
@@ -1247,6 +1448,7 @@ private:
             if (down) test->press (pitch, beat);
             return;
         }
+        if (down) settleScrub();
         followEarlyKeys();
         if (! down) held.erase (pitch);
         else
@@ -1436,9 +1638,11 @@ private:
     {
         const double target = nextStep (direction);
         if (target < 0) return;
+        const bool again = scrubbed;            // that ended the playthrough
         stopListening (false);
         engine.playing = false;
         moveTo (target);
+        if (again && waiting) beginRun();
     }
 
     // jumping to a place starts a new playthrough there; stepping by a note does not
@@ -1458,6 +1662,7 @@ private:
         justLetGo.clear();
         nextKeys.clear();
         longNotes.clear();
+        scrubbed = false;
         engine.seek (beat);
         if (waiting && chord().empty())
             for (auto& n : engine.song.notes)
@@ -1689,6 +1894,7 @@ private:
         if (drill.active) stopDrill (false, true);
         stopHearBack();
         const bool wasWaiting = waiting;
+        scrubbed = false;
         setWaiting (false);
         closeCard();
         closePopovers();
@@ -1726,6 +1932,7 @@ private:
             else engine.startReplay (lastTake, replayWithSong, engine.getReplaySeconds() >= lastTake->durationSeconds ? 0.0 : engine.getReplaySeconds());
             return refresh();
         }
+        scrubbed = false;
         if (waiting) setWaiting (false);
         closeCard();
         if (isGoing())
@@ -3671,6 +3878,10 @@ private:
             progress.path = path;
         }
         nameBox.reset();
+        closePicker();
+        switches.clear();
+        pressedNote = -1;
+        scrubbed = false;
         progress.applyHandFixes (next);
         fileSections = next.sections;
         progress.applySections (next);
@@ -3689,6 +3900,7 @@ private:
         if (songList == nullptr)
         {
             auto list = std::make_unique<PickList> ("Type to filter songs", "song", "Open");
+            list->setSize (640, 520);
             list->onChoose = [this] (const String& id) { loadFromLibrary (id); };
             list->addButton ("Open a file", [this] { chooseSong(); });
             list->addButton ("Add songs", [this] { addSongs(); });
@@ -3697,10 +3909,46 @@ private:
                 SongLibrary::folder().createDirectory();
                 SongLibrary::folder().startAsProcess();
             });
+            list->allowRename ([] (const String& id) { return ! id.startsWith (SongLibrary::builtIn); }, [this] (const String& id, const String& name)
+            {
+                askForName ("New name for " + name + ":", name, [this, id] (String now) { renameSong (File (id), now); }, &songList->list, 80);
+            });
             songList = std::make_unique<PickWindow> ("Song library", std::move (list));
+            songList->onHidden = [this] { if (nameBox != nullptr && nameBox->getParentComponent() == &songList->list) nameBox.reset(); };
         }
         listSongs();
         songList->open();
+    }
+
+    // Renames the file in your library, and takes what is saved for the song along.
+    void renameSong (const File& file, const String& name)
+    {
+        const auto old = file.getFileNameWithoutExtension();
+        const bool isOpen = progress.id == old;
+        if (isOpen) saveProgress();
+        const auto wanted = File::createLegalFileName (name.trim()).trimCharactersAtEnd (". ").trim();
+        if (wanted != old && store.fileFor (wanted).existsAsFile()) return fail ("Progress is already kept for a song called " + wanted + ". Please choose another name.");
+        File now;
+        if (const auto problem = SongLibrary::rename (file, name, SongLibrary::folder(), now); problem.isNotEmpty()) return fail (problem);
+        const auto id = now.getFileNameWithoutExtension();
+        bool shared = false;            // another song of that name, in a folder of its own
+        for (auto& f : SongLibrary::folder().findChildFiles (File::findFiles, true, "*.mid;*.midi")) shared = shared || f.getFileNameWithoutExtension() == old;
+        if (! store.rename (old, id, now.getFullPathName(), shared))
+        {
+            now.moveFileTo (file);
+            return fail ("The song was not renamed, as its progress could not be saved under the new name.");
+        }
+        if (isOpen && (! shared || progress.path == file.getFullPathName()))
+        {
+            progress.id = id;
+            progress.path = now.getFullPathName();
+            engine.song.name = id;          // the audio side never reads this
+            repaint();
+        }
+        for (auto& i : planRun.plan.items) for (auto& c : i.choices) if (c.id == old) c.id = c.title = id;
+        if (songList == nullptr) return;
+        listSongs();
+        songList->list.select (now.getFullPathName());
     }
 
     void listSongs()
@@ -4164,6 +4412,14 @@ private:
     Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight }, volume { Slider::LinearHorizontal, Slider::TextBoxRight },
            velocity { Slider::TwoValueHorizontal, Slider::NoTextBox };
     std::vector<std::pair<Rectangle<float>, size_t>> shown;
+    bool scrubbed = false;              // moved by hand, and Wait for me has not gone to a note yet
+    bool pressedMap = false, mapDrag = false, playAfterDrag = false;
+    int pressedNote = -1;               // the mouse went down on it
+    HandPicker picker;
+    Repeats::Scope scope = Repeats::these;
+    std::set<size_t> picked, alike, pickedBefore;     // by index in the song: those you picked, with the ones that would change too, and those before this box
+    Rectangle<float> box;               // being dragged around notes
+    std::vector<std::vector<size_t>> switches;      // for Undo
     const Theme* theme = &Theme::all().front();
     struct Sounding { int pitch; Colour colour; float age; };
     std::map<int, Sounding> sounding;   // by note number in the song, or below 0 for your own keys

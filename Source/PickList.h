@@ -53,6 +53,27 @@ public:
 
     void setItems (std::vector<PickItem> items) { all = std::move (items); update(); }
 
+    // Adds a Rename button, also in the menu of a right click and as F2, for the items that can be renamed.
+    void allowRename (std::function<bool (const juce::String& id)> can, std::function<void (const juce::String& id, const juce::String& name)> action)
+    {
+        canRename = std::move (can);
+        onRename = std::move (action);
+        rename = &addButton ("Rename", [this] { renameRow (list.getSelectedRow()); });
+        rename->setEnabled (false);
+    }
+
+    void select (const juce::String& id)
+    {
+        for (int i = 0; i < (int) shown.size(); ++i) if (isItem (i) && shown[(size_t) i].id == id) return list.selectRow (i);
+    }
+
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (k != juce::KeyPress::F2Key || rename == nullptr) return false;
+        renameRow (list.getSelectedRow());
+        return true;
+    }
+
     void resized() override
     {
         auto area = getLocalBounds().reduced (10);
@@ -118,12 +139,30 @@ private:
         return juce::isPositiveAndBelow (row, (int) shown.size()) ? shown[(size_t) row].name : juce::String();
     }
 
+    bool renames (int row) const { return rename != nullptr && isItem (row) && canRename (shown[(size_t) row].id); }
+
+    void renameRow (int row)
+    {
+        if (! renames (row)) return;
+        const auto item = shown[(size_t) row];      // a copy, as above
+        onRename (item.id, item.name);
+    }
+
+    void listBoxItemClicked (int row, const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu() || ! renames (row)) return;
+        juce::PopupMenu menu;
+        menu.addItem ("Rename", [safe = juce::Component::SafePointer<PickList> (this), row] { if (safe != nullptr) safe->renameRow (row); });
+        menu.showMenuAsync (juce::PopupMenu::Options());
+    }
+
     void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override { choose (row); }
     void returnKeyPressed (int row) override { choose (row); }
     void selectedRowsChanged (int) override
     {
         const int row = list.getSelectedRow(), from = std::exchange (lastRow, row);
         load.setEnabled (isItem (row));
+        if (rename != nullptr) rename->setEnabled (renames (row));
         if (row < 0 || isItem (row)) return;
         // the arrow keys skip headings
         const int next = row < from && row > 0 ? row - 1 : row + 1;
@@ -164,12 +203,16 @@ private:
         list.deselectAllRows();
         list.repaint();
         load.setEnabled (false);
+        if (rename != nullptr) rename->setEnabled (false);
         status.setText (juce::String (count) + " " + countNoun + (count == 1 ? "" : "s"), juce::dontSendNotification);
     }
 
     juce::String countNoun;
     std::vector<PickItem> all, shown;       // shown has the headings too, which have no id
     int lastRow = -1;
+    std::function<bool (const juce::String&)> canRename;
+    std::function<void (const juce::String&, const juce::String&)> onRename;
+    juce::TextButton* rename = nullptr;     // in extra
     juce::TextEditor filter;
     juce::ListBox list;
     juce::Label status;
@@ -189,6 +232,8 @@ struct PickWindow : juce::DocumentWindow
         centreWithSize (getWidth(), getHeight());
     }
     void open() { setVisible (true); toFront (true); }
+    std::function<void()> onHidden;
+    void visibilityChanged() override { DocumentWindow::visibilityChanged(); if (! isVisible() && onHidden) onHidden(); }
     void closeButtonPressed() override { setVisible (false); }
     bool keyPressed (const juce::KeyPress& k) override
     {

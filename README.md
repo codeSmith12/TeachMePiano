@@ -40,7 +40,12 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Left / Right / Both: the hand you are practicing.
 - Listen: plays the song from where you are with both hands, for when you do not know it yet. Nothing waits for you and nothing is marked. When it
   ends or you stop it, you are back where you started. Click the song map to hear another part, or turn on a loop to hear it over and over.
-- Song map: the bar above the notes shows how far into the song you are, with a gap between sections. Click it to jump there.
+- Song map: the bar above the notes shows how far into the song you are, with a gap between sections. Click it to jump there, or drag along it to move smoothly.
+  The mouse wheel over the notes also moves through the song, about a beat at a time (faster with Shift). Wait for me stays where you leave it until you press a key.
+- Hands that were guessed wrong: click a note to switch its hand. For more at once, drag a box around notes (Shift adds more), or right-click one. A small panel
+  then finds where they come back in the song and outlines them before anything changes: the same notes in a row, or for one note the same place in every bar,
+  or that key everywhere. Pick Left hand or Right hand. Undo, or Ctrl+Z, takes it back.
+- Rename your own songs: in Songs, select one and click Rename (or right-click it, or press F2). Your stars and progress move along. The file in your songs folder is renamed too.
 - Name the sections yourself: right-click a section's name under the map to rename or remove it, or the map to start a new one at that bar. Saved with your
   progress; the MIDI file is not changed, and you can put the original sections back.
 - Section names under the map: click to jump to that part of the song; Play starts from there. Songs without markers

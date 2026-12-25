@@ -25,11 +25,11 @@ public:
     std::function<void (juce::String)> onSave;
     std::function<void()> onClose;
 
-    NameBox (const juce::String& question, const juce::String& name, const Theme* t) : heading (question), theme (t)
+    NameBox (const juce::String& question, const juce::String& name, const Theme* t, int longest = 30) : heading (question), theme (t)
     {
         for (auto* c : std::initializer_list<Component*> { &editor, &save, &cancel }) addAndMakeVisible (c);
         editor.setFont (juce::FontOptions (16.0f));
-        editor.setInputRestrictions (30);
+        editor.setInputRestrictions (longest);
         editor.setText (name, false);
         editor.setSelectAllWhenFocused (true);
         editor.onReturnKey = save.onClick = [this] { finish (true); };
