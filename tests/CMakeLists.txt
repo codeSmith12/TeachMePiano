@@ -84,6 +84,7 @@ set(FALLING_NOTES_GUI_TESTS
   size
   resume
   skip
+  smooth
   stats
   take
   wait

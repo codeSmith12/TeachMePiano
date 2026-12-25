@@ -41,7 +41,10 @@ Velocity range slider for the player's own keys (softest and hardest, spread eve
 The song's sustain pedal (controller 64) lengthens the song's own notes (Note::ring), so that it does not
 affect the player's keys. It is shown at the right, and is never required.
 Five colour themes (Source/Theme.h, which also colours the settings and list windows), glow, sparks and smoke (Source/Effects.h), each effect with a switch.
-Drawing measured at 60 frames a second with 1,480 sparks on the owner's PC.
+Drawing follows the screen (screenRefreshed in Main.cpp), every second refresh or fewer if drawing costs too much, never below 58 a second. The sound moves the song once per block, so
+paint uses shownBeat(), which goes on evenly in between; everything that judges playing uses engine.position. Pictures drawn often must go through forScreen (Source/Effects.h), as software images are
+sent to the graphics card at every draw. On screens over 110 Hz the two hands take turns getting a new picture (View::mayWait). Measured on the owner's PC (165 Hz) with about 1,000 sparks: 84 to 110 a second
+at 2560x1392, 136 to 165 at 1200x720. PROFILE=1 with test_smooth prints more timings (it turns the hands off for part of that).
 
 41 built-in songs. The 30 medium, hard and expert ones are public domain Mutopia Project files, adapted by
 Songs/convert_classics.pl (credits in Songs/CREDITS.md). Check the license in each source file before adding more.

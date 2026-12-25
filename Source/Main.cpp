@@ -430,6 +430,8 @@ public:
 
     void paint (Graphics& g) override
     {
+        const double began = clock();
+        const ScopeGuard measure { [&] { paintTime += (jmin (0.05, clock() - began) - paintTime) * 0.1; } };
         g.fillAll (theme->back);
         auto area = getLocalBounds().toFloat();
         const auto& song = engine.song;
@@ -461,7 +463,7 @@ public:
             else           { key[p] = { x, keys.getY(), w, keys.getHeight() }; x += w; }
         }
 
-        const double now = engine.position, ahead = area.getHeight() / perBeat;        // in beats
+        const double now = shownBeat(), ahead = area.getHeight() / perBeat;        // in beats
         auto yFor = [&] (double beat) { return keys.getY() - (float) (beat - now) * perBeat; };
 
         // a line at each C with its name at the top, and one at each bar with its number at the left
@@ -657,7 +659,7 @@ public:
         if (showHands.getToggleState())
         {
             for (int h = 0; h < 2; ++h)
-                if ((hands & (1 << h)) && showsHand (h, now)) handView[h].draw (g, song, hidden.empty() ? song.chords[h] : visibleChords[h], h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow }, theme->hand[h][1]);
+                if ((hands & (1 << h)) && showsHand (h, now)) handView[h].draw (g, song, hidden.empty() ? song.chords[h] : visibleChords[h], h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow, refreshTime * everyRefresh < 0.009 && (frameCount + h) % 2 == 1 }, theme->hand[h][1]);
             g.setColour (theme->dimText);
             g.setFont (FontOptions (12.0f));
             g.drawText ("Hands and fingers are estimates. What works best varies from person to person.",
@@ -815,7 +817,7 @@ public:
         const double end = songBarEnd();
         const auto xFor = [&] (double beat) { return bar.getX() + bar.getWidth() * (float) jlimit (0.0, 1.0, beat / end); };
         const auto& sections = engine.song.sections;
-        const float here = xFor (engine.position);
+        const float here = xFor (shownBeat());
         const bool some = drill.active || engine.isLooping();       // then only that part is bright
         const float from = some ? xFor (drill.active ? drill.spotStart : engine.getLoopStart()) : bar.getX();
         const float to = some ? xFor (drill.active ? drill.spotEnd : engine.getLoopEnd()) : bar.getRight();
@@ -1294,10 +1296,65 @@ private:
         engine.clickAlone = engine.click && waiting && test == nullptr && card == nullptr && ! hasPanel() && clock() - jmax (lastKeyTime, waitingSince) < 15;
         followSession();
         if (play.getButtonText() != (isGoing() && ! listening ? "Stop" : "Play")) refresh();
-        updateEffects();
-        repaint();
+        if (clock() - lastFrame > 0.1) nextFrame (clock());       // no screen to follow
         loadWhenShown();
         followPianoLoader();
+    }
+
+    //==============================================================================
+    // Drawing follows the screen, and not the timer, which is uneven and slower than many screens.
+    // Called for each refresh of the screen, with the time of it. Draws at a rate that the computer can keep up: each refresh, or every
+    // second or third. Frames that are evenly apart look smoother than more of them with gaps, and keys are never kept waiting.
+    void screenRefreshed (double at)
+    {
+        const double between = at - lastRefresh;
+        lastRefresh = at;
+        // the shortest time between two, as some are missed when the computer is busy
+        if (between > 0.002 && between < 0.05) refreshTime += (between - refreshTime) * (between < refreshTime ? 0.2 : 0.0005);
+        const double since = at - lastDrawn;
+        if (since < refreshTime * (everyRefresh - 0.5)) return;
+        lastDrawn = at;
+
+        // Drawing must leave time for the rest, such as the keys. Never below 58 a second, and not back and forth all the time.
+        if (paintTime * 1.5 > refreshTime * everyRefresh && (everyRefresh + 1) * refreshTime < 0.0172)
+        {
+            ++everyRefresh;
+            lastSlower = at;
+        }
+        else if (everyRefresh > 1 && at - lastSlower > 2 && paintTime * 1.9 < refreshTime * (everyRefresh - 1)) --everyRefresh;
+        // its clock need not start where ours does
+        if (std::abs (at + refreshOffset - clock()) > 0.05) refreshOffset = clock() - at;
+        nextFrame (at + refreshOffset);
+    }
+
+    void nextFrame (double time)
+    {
+        followSong (time);
+        lastFrame = time;
+        ++frameCount;
+        updateEffects();
+        repaint();
+    }
+
+    // The song moves once for each block of sound, which looks jumpy. For drawing it goes on evenly in between: at the
+    // speed of the song, and pulled gently to where the sound is.
+    void followSong (double time)
+    {
+        const double passed = time - lastFrame;
+        const auto m = engine.lastMoved();
+        const bool was = std::exchange (gliding, (engine.playing || engine.isReplaying()) && m.rate > 0 && time - m.time < 0.25);
+        if (! gliding) return;
+        const double target = m.from + jlimit (0.0, m.seconds * 1.5 + 0.01, time - m.time) * m.rate;
+        const double next = glideBeat + passed * m.rate;
+        if (! was || passed > 0.1 || std::abs (target - next) > 0.1 * m.rate) glideBeat = target;
+        else glideBeat = next + (target - next) * (1 - std::exp (-passed / 0.3));
+    }
+
+    // where to draw the song. Anywhere else than close to its place means that it was just moved
+    double shownBeat() const
+    {
+        const double at = engine.position;
+        return gliding && (engine.playing || engine.isReplaying()) && std::abs (glideBeat - at) < 0.3 * jmax (0.5, engine.lastMoved().rate) ? glideBeat : at;
     }
 
     //==============================================================================
@@ -4545,6 +4602,11 @@ private:
     double lastSave = 0, lastKeyTime = -1e9, lastTick = 0;
     Run run;
     bool keepsPlace = false;            // see rememberPlace
+    double lastRefresh = 0, refreshTime = 1.0 / 60, refreshOffset = 0, paintTime = 0;       // in seconds; how long a refresh and drawing take are averages
+    double lastDrawn = 0, lastSlower = 0;
+    int everyRefresh = 1, frameCount = 0;
+    double lastFrame = 0, glideBeat = 0;        // when the last frame was, and the place of the song in it if gliding
+    bool gliding = false;
     double passDue = 0;                 // when to mark the time around that ended as the loop paused, or 0
     std::map<int, double> pressedAt;    // when each key was last pressed
     std::vector<TimedKey> earlyKeys;    // played at the end of the countdown
@@ -4612,6 +4674,7 @@ private:
     bool waiting = false, muteMine = false;
     bool listening = false, listenWait = false;     // the Listen button is on, and Wait for me was before it
     double listenFrom = 0;
+    VBlankAttachment screen { this, [this] (double at) { screenRefreshed (at); } };     // last, so that it stops first
 };
 
 class App : public JUCEApplication

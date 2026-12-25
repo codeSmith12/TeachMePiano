@@ -6,6 +6,9 @@
 #include <map>
 #include <vector>
 
+// Pictures that are drawn many times are kept the way the graphics card wants them. Otherwise each time they are drawn, they are converted again.
+inline juce::Image forScreen (const juce::Image& image) { return juce::NativeImageType().convert (image); }
+
 // Soft light around a note, fading smoothly to nothing, and a highlight on top of it. Working these
 // out is slow, so it is done once for each colour and width and kept as pictures: a top and a bottom
 // that are drawn as they are, and a middle that is stretched to the note's length.
@@ -38,10 +41,13 @@ public:
         if (image.isNull())
         {
             const int w = juce::jmax (1, width), h = 28 * scale;
-            image = juce::Image (juce::Image::ARGB, w, h, true);
-            juce::Graphics paint (image);
-            paint.setGradientFill (juce::ColourGradient::vertical (juce::Colours::white.withAlpha (0.3f), 0, juce::Colours::white.withAlpha (0.0f), (float) h));
-            paint.fillRoundedRectangle (0, 0, (float) w, (float) h * 2, corner * scale);
+            juce::Image made (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+            {
+                juce::Graphics paint (made);
+                paint.setGradientFill (juce::ColourGradient::vertical (juce::Colours::white.withAlpha (0.3f), 0, juce::Colours::white.withAlpha (0.0f), (float) h));
+                paint.fillRoundedRectangle (0, 0, (float) w, (float) h * 2, corner * scale);
+            }
+            image = forScreen (made);
         }
         g.setOpacity (1.0f);
         fit (g, image, note.getX(), note.getY(), note.getRight(), note.getY() + juce::jmin (28.0f, note.getHeight()));
@@ -81,12 +87,12 @@ private:
                     const float strength = (0.42f * std::exp (-away / 3.5f) + 0.26f * std::exp (-away / 10.0f)) * left * left * (3 - 2 * left);
                     data.setPixelColour (x, y, colour.withAlpha (strength));
                 }
-            return image;
+            return image;       // converted below, once nothing writes to it
         };
         const float edge = (float) spread + corner;
-        return lights[key] = { make (cell * scale, [edge] (float y) { return juce::jmax (0.0f, edge - y); }),
-                               make (4, [] (float) { return 0.0f; }),
-                               make (cell * scale, [edge] (float y) { return juce::jmax (0.0f, edge - ((float) cell - y)); }) };
+        return lights[key] = { forScreen (make (cell * scale, [edge] (float y) { return juce::jmax (0.0f, edge - y); })),
+                               forScreen (make (4, [] (float) { return 0.0f; })),
+                               forScreen (make (cell * scale, [edge] (float y) { return juce::jmax (0.0f, edge - ((float) cell - y)); })) };
     }
 
     std::map<std::pair<juce::uint32, int>, Pieces> lights;
@@ -176,26 +182,50 @@ public:
         sparks.erase (std::remove_if (sparks.begin(), sparks.end(), [] (const Spark& s) { return s.age >= s.life; }), sparks.end());
     }
 
-    void draw (juce::Graphics& g, bool glow) const
+    void draw (juce::Graphics& g, bool glow)
     {
         for (auto& s : sparks)
         {
             const float left = 1.0f - s.age / s.life;
             const float light = juce::jmin (1.0f, left * 1.6f) * (0.7f + 0.3f * std::sin (s.age * 17 + s.phase));
-            const auto dot = [&] (float r) { g.fillEllipse (s.x - r, s.y - r, r * 2, r * 2); };
-            if (glow && s.size > 1.0f)
-            {
-                g.setColour (s.colour.withAlpha (light * 0.08f));
-                dot (s.size * 3.6f);
-                g.setColour (s.colour.withAlpha (light * 0.2f));
-                dot (s.size * 1.9f);
-            }
-            g.setColour (s.colour.interpolatedWith (juce::Colours::white, 0.55f * left).withAlpha (light));
-            dot (s.size);
+            const bool wide = glow && s.size > 1.0f;
+            const auto& image = picture (s.colour, juce::roundToInt (left * whites), wide);
+            const float reach = s.size * (wide ? halo : 1.0f) * (float) image.getWidth() / (float) (image.getWidth() - 2);       // one empty dot at each side
+            g.setOpacity (juce::jlimit (0.0f, 1.0f, light));
+            g.drawImageTransformed (image, juce::AffineTransform::scale (reach * 2 / (float) image.getWidth()).translated (s.x - reach, s.y - reach));
         }
+        g.setOpacity (1.0f);
     }
 
 private:
+    static constexpr int whites = 8;            // steps from its own colour to nearly white
+    static constexpr float halo = 3.6f;         // how far the light around it reaches
+
+    // One picture of a spark with the light around it is much quicker to draw than three circles.
+    const juce::Image& picture (juce::Colour colour, int white, bool wide)
+    {
+        auto& image = pictures[{ colour.getARGB(), white * 2 + (wide ? 1 : 0) }];
+        if (image.isValid()) return image;
+        const int dots = wide ? 26 : 8;
+        juce::Image made (juce::Image::ARGB, dots, dots, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g (made);
+            const float middle = (float) dots / 2, full = middle - 1, core = wide ? full / halo : full;
+            const auto dot = [&] (float r) { g.fillEllipse (middle - r, middle - r, r * 2, r * 2); };
+            if (wide)
+            {
+                g.setColour (colour.withAlpha (0.08f));
+                dot (full);
+                g.setColour (colour.withAlpha (0.2f));
+                dot (core * 1.9f);
+            }
+            g.setColour (colour.interpolatedWith (juce::Colours::white, 0.55f * (float) white / whites));
+            dot (core);
+        }
+        return image = forScreen (made);
+    }
+    std::map<std::pair<juce::uint32, int>, juce::Image> pictures;
+
     struct Spark { float x = 0, y = 0, vx = 0, vy = 0, age = 0, life = 1, size = 1, phase = 0; bool falls = false; juce::Colour colour; };
     std::vector<Spark> sparks;
     juce::Random random;
@@ -287,6 +317,7 @@ private:
                 }
             made[(size_t) s] = image;
         }
+        for (auto& image : made) image = forScreen (image);
         return pictures[colour.getARGB()] = made;
     }
 

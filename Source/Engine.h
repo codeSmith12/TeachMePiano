@@ -259,6 +259,14 @@ public:
         flush = true;
     }
 
+    // How the song moved in the latest block, for drawing it smoothly: position only changes once for each block.
+    struct Moved { double time = -1, from = 0, rate = 0, seconds = 0; };       // rate: beats a second
+    Moved lastMoved() const
+    {
+        const juce::ScopedLock sl (inputLock);
+        return moved;
+    }
+
     // where the song is right now, as you hear it
     double heardBeat() const { return position - latency * song.bpmAt (position) * speed / 60.0; }
 
@@ -474,9 +482,19 @@ public:
         lastGain = gain;
         playClicks (info, juce::jmin (1.0f, gain));
         limiter.process (*info.buffer, info.startSample, info.numSamples);
+        noteMove ((double) info.numSamples / rate);
     }
 
 private:
+    void noteMove (double seconds)
+    {
+        const juce::ScopedLock sl (inputLock);
+        const double went = (position - clockBeat) / juce::jmax (0.0001, seconds);
+        // back to the start of a loop, or moved to somewhere else: as fast as before
+        const double beats = went >= 0 && went < 60 ? went : moved.rate;
+        moved = { clockTime, position - beats * seconds, beats, seconds };
+    }
+
     // the song's notes that start or end between two beats
     template <typename Stop>
     void playNotes (juce::MidiBuffer& midi, double from, double to, double perSample, double at, int numSamples, Stop& stopSongNote)
@@ -552,6 +570,7 @@ private:
     std::atomic<double> countIn { 0 };          // beats until the song starts, or 0; changed with lock held
     double alone = 0;                           // beats since the last click of clickAlone. Audio thread only
     double clockTime = 0, clockBeat = 0, clockRate = 0;     // the block now being made; guarded by inputLock
+    Moved moved;                                            // guarded by inputLock
 
     juce::Synthesiser synth;
     BuiltInPiano piano;

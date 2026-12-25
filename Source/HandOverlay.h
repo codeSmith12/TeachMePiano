@@ -19,6 +19,7 @@ public:
         float white, space;                     // width of a white key, room below the keys
         double now, beatsPerSecond;
         bool playing, glow;
+        bool mayWait = false;                   // on a fast screen, each hand gets a new picture every second frame
     };
 
     // chords: the ones to show the hand at, normally song.chords[hand]
@@ -69,8 +70,10 @@ public:
         for (int f = 1; f <= 5; ++f)
             same = same && std::abs (pose.tip[f].x - drawn.tip[f].x) < 0.05f && std::abs (pose.tip[f].y - drawn.tip[f].y) < 0.05f
                         && std::abs (pose.tip[f].press - drawn.tip[f].press) < 0.01f;
-        if (! same)
+        if (! same && ! jump && v.mayWait && ! waited && image.isValid()) waited = true;     // never twice in a row
+        else if (! same)
         {
+            waited = false;
             shape (hand, v, colour);        // skipped while the hand is still
             drawn = pose;
             lastColour = colour;
@@ -513,7 +516,7 @@ private:
     juce::uint64 solvedKeys = 0;                // that chord: a pitch for each finger
     Pose pose, drawn;                           // now, and in the picture
     juce::Colour lastColour;
-    bool lastGlow = false;
+    bool lastGlow = false, waited = false;
     juce::Image image;
     juce::Rectangle<float> area, lastKeyboard;
     float lastWhite = 0;
