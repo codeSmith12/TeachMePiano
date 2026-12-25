@@ -50,21 +50,9 @@ int main()
         g.setColour (Colour (0xffa8fff0)); g.fillRect (72.0f, 650.0f, 880.0f, 12.0f); }
         write (i, out.getChildFile ("icon.png"));
     }
-    {
-        Image i (Image::RGB, 1260, 1000, true); { Graphics g (i); g.fillAll (Colour (0xff040908));
-        g.setGradientFill (ColourGradient (Colour (0xff12302b), 0, 0, Colour (0x0012302b), 0, 620, false)); g.fillRect (0, 0, 1260, 620);
-        const float w = 1260.0f / 14; auto at = [&] (int key, float y, float h, bool right) { note (g, { (float) key * w + 10, y, w - 20, h }, right ? green : indigo, right ? mint : sky); };
-        at (1, 470, 290, false); at (3, 400, 160, false); at (5, 560, 130, false); at (8, 600, 160, true); at (9, 440, 120, true); at (10, 520, 170, true); at (12, 420, 200, true);
-        piano (g, { 0, 770, 1260, 230 }, 14, { { 1, sky }, { 8, mint } });
-        g.setColour (Colour (0xffa8fff0)); g.fillRect (0, 762, 1260, 8);
-        g.setColour (Colours::white); g.setFont (FontOptions (150.0f, Font::bold)); g.drawText ("TeachMePiano", 0, 90, 1260, 170, Justification::centred);
-        g.setColour (Colour (0xffc4ddd6)); g.setFont (FontOptions (62.0f)); g.drawText ("Learn piano with falling notes", 0, 265, 1260, 80, Justification::centred); }
-        write (i.rescaled (630, 500, Graphics::highResamplingQuality), out.getChildFile ("cover.png"));
-    }
-
     m.addToDesktop (ComponentPeer::windowIsTemporary); m.setTopLeftPosition (20, 20); m.setVisible (true);
     auto loop = [] (int ms) { const auto end = GetTickCount64() + ms; MSG g; while (GetTickCount64() < end) { while (GetTickCount64() < end && PeekMessageW (&g, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage (&g); DispatchMessageW (&g); } MsgWaitForMultipleObjects (0, nullptr, FALSE, 1, QS_ALLINPUT); } };
-    auto shot = [&] (const String& n) { write (m.createComponentSnapshot (m.getLocalBounds(), true, 1.5f), out.getChildFile (n)); };
+    auto shot = [&] (const String& n) { write (m.createComponentSnapshot (m.getLocalBounds(), true, 2.0f), out.getChildFile (n)); };
     const File folder = m.settingsFile.getFile().getSiblingFile ("progress"); if (! folder.getFullPathName().contains ("Falling Notes Test")) return 9;
     folder.deleteRecursively(); m.settingsFile.clear(); m.settingsFile.setValue ("startMode", "now"); m.setSize (1280, 720); m.midiList = { MidiDeviceInfo ("a", "a") };
     auto play = [&] (const char* theme, const char* id, double beat) { m.setTheme (theme); m.openPiece (id); m.setWaiting (false); m.goTo (beat); m.togglePlay(); loop (2500); };
