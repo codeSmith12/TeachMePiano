@@ -53,6 +53,7 @@ public:
         addChildComponent (picker);
         picker.onScope = [this] (Repeats::Scope s) { scope = s; showPicker(); };
         picker.onHand  = [this] (int hand) { giveTo (hand); };
+        picker.onSkip  = [this] (bool skip) { skipPicked (skip); };
         picker.onUndo  = [this] { undoSwitch(); };
         picker.onClose = [this] { closePicker(); };
         drillSkip.onClick = [this] { skipDrillSpot(); };
@@ -99,7 +100,7 @@ public:
         speed.setRange (25, 150, 5);
         speed.setValue (100);
         speed.setTextValueSuffix ("%");
-        speed.setTextBoxStyle (Slider::TextBoxRight, false, 50, 20);
+        speed.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);     // the caption above it says it
         speed.setWantsKeyboardFocus (false);
         speed.onValueChange = [this]
         {
@@ -107,19 +108,21 @@ public:
             if (run.active) run.speeds.push_back ({ engine.position, engine.speed });
         };
 
-        volume.setVisible (true);
+        addAndMakeVisible (volume);
         volume.setRange (0, 400, 5);
         volume.setSkewFactorFromMidPoint (100);
         volume.setValue (settingsFile.getDoubleValue ("volume", 100), dontSendNotification);
         engine.volume = (float) volume.getValue() / 100.0f;
         volume.setDoubleClickReturnValue (true, 100);
         volume.setTextValueSuffix ("%");
-        volume.setTextBoxStyle (Slider::TextBoxRight, false, 50, 24);
+        volume.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
+        volume.setTooltip ("Volume of everything. Go above 100% for a quiet piano plugin; double-click for 100%");
         volume.setWantsKeyboardFocus (false);
         volume.onValueChange = [this]
         {
             engine.volume = (float) volume.getValue() / 100.0f;
             settingsFile.setValue ("volume", volume.getValue());
+            repaint();                  // its caption
         };
 
         velocity.setVisible (true);
@@ -286,9 +289,9 @@ public:
         const bool named = getWidth() >= 1120;          // else the mute button is only its picture
         x = 10;
         put (restart, y2, 34);
-        put (play, y2, narrow ? 78 : 84);
-        put (listen, y2, narrow ? 62 : 72, gap);
-        put (wait, y2, narrow ? 96 : 104, gap);
+        put (play, y2, narrow ? 74 : 84);
+        put (listen, y2, narrow ? 60 : 72, gap);
+        put (wait, y2, narrow ? 92 : 104, gap);
         put (left, y2, narrow ? 46 : 50, 0);
         put (both, y2, narrow ? 46 : 50, 0);
         put (right, y2, narrow ? 50 : 54);
@@ -299,9 +302,12 @@ public:
         putRight (session, y2, narrow ? 100 : 116);
         putRight (metronome, y2, 34);
         putRight (loopMenu, y2, narrow ? 64 : 70, gap);
-        speed.setTextBoxStyle (narrow ? Slider::NoTextBox : Slider::TextBoxRight, false, 50, 24);
-        speedCaption.setBounds (afterHands, y2, 62, buttonHeight);
-        speed.setBounds (afterHands + 62, y2, jlimit (40, 300, x - afterHands - 62), buttonHeight);
+        // speed and volume share what is left, each with its caption above it
+        const int between = narrow ? 10 : 18, each = jlimit (40, 240, (x - afterHands - between) / 2);
+        speedCaption.setBounds (afterHands, y2, each, 15);
+        speed.setBounds (afterHands, y2 + 14, each, buttonHeight - 14);
+        volumeCaption = speedCaption.translated (each + between, 0);
+        volume.setBounds (speed.getBounds().translated (each + between, 0));
 
         stripBottom = headerHeight + controlHeight + mapHeight;
         placeSections();
@@ -476,7 +482,7 @@ public:
             for (auto& [r, i] : falling)
             {
                 const auto& n = song.notes[i];
-                if (hasBoundary && n.start >= boundaryEnd - 0.02) continue;
+                if (n.skip || (hasBoundary && n.start >= boundaryEnd - 0.02)) continue;
                 const float down = jlimit (0.0f, 1.0f, (r.getCentreY() - area.getY()) / jmax (1.0f, area.getHeight()));
                 noteGlow.drawLight (g, r, noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0].getColourAtPosition (std::round (down * 16) / 16.0));
             }
@@ -486,6 +492,13 @@ public:
             const auto& n = song.notes[i];
             const bool pastEnd = hasBoundary && n.start >= boundaryEnd - 0.02;
             const float corner = jmin (6.0f, r.getWidth() * 0.25f, r.getHeight() * 0.5f);
+            if (n.skip)                 // only a faint outline, to find it again
+            {
+                shown.push_back ({ r.getIntersection (area), i });
+                g.setColour (theme->dimText.withAlpha (0.5f));
+                g.drawRoundedRectangle (r.reduced (0.75f), corner, 1.2f);
+                continue;
+            }
             if (pastEnd)
                 g.setColour (theme->hand[n.hand][1].withMultipliedBrightness (isBlackKey (n.pitch) ? 0.78f : 1.0f).withAlpha (0.22f));
             else
@@ -668,6 +681,7 @@ public:
             if (again.isNotEmpty()) info = again + " again";
             info << "   Wrong keys: " << wrong;
         }
+        if (! progress.skipped.empty()) info << "   " << (int) progress.skipped.size() << (progress.skipped.size() == 1 ? " note skipped" : " notes skipped");
         info << (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   Hands are guessed: click a note to switch it, drag to pick several")
                     : "   Hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it, drag to pick several")
              << loopText() << sizeText() << levelText();
@@ -676,8 +690,9 @@ public:
         g.drawText (info, r.removeFromTop (18), Justification::centredLeft);
 
         g.setColour (theme->text);
-        g.setFont (FontOptions (15.0f));
-        g.drawText (speedText(), speedCaption, Justification::centredLeft);
+        g.setFont (FontOptions (13.0f));
+        g.drawText (speedText() + (speedCaption.getWidth() >= 105 ? "  (" + String (roundToInt (speed.getValue())) + "%)" : String()), speedCaption.withTrimmedLeft (2), Justification::centredLeft);
+        g.drawFittedText ("Volume " + String (roundToInt (volume.getValue())) + "%", volumeCaption.withTrimmedLeft (2), Justification::centredLeft, 1, 0.8f);
     }
 
     // The names of the sections, each under its part of the map.
@@ -725,9 +740,8 @@ public:
         loopPopover.addRow (named ("Repeat"), { &loopSection, &loopBars });
         memoryPopover.addRow (named ("Hide notes, to learn it by heart"), { &levelButton, &hintButton });
         memoryPopover.addRow (named ("Test yourself, with nothing to read from"), { &memory, &timed });
-        soundPopover.addRow (named ("Volume"), { &volume });
+        soundPopover.addRow (named ("The piano you hear"), { &piano, &pianoWindow });
         soundPopover.addRow ([this] { return velocityText(); }, { &velocity });
-        soundPopover.addRow (named ("Piano"), { &piano, &pianoWindow });
         viewPopover.addRow (named ("On the notes and keys"), { &fingers, &showHands });
         viewPopover.addRow (named ("Colours and effects"), { &themes });
         for (auto* p : popovers())
@@ -995,7 +1009,7 @@ public:
             pressedMap = true;
             return jumpInSongBar (e.position.x);
         }
-        pressedNote = engine.song.guessedHands ? noteAt (e.position) : -1;
+        pressedNote = isExercise() ? -1 : noteAt (e.position);
         if (! e.mods.isPopupMenu()) return;
         if (pressedNote >= 0 && canPick()) pick (picked.count ((size_t) pressedNote) > 0 ? picked : std::set<size_t> { (size_t) pressedNote });
         pressedNote = -1;
@@ -1042,12 +1056,14 @@ public:
             return pick (now);
         }
         closePicker();
-        switchHands ({ (size_t) note });
+        if (engine.song.notes[(size_t) note].skip) skipNotes ({ (size_t) note });      // a click brings it back
+        else if (engine.song.guessedHands) switchHands ({ (size_t) note });
     }
 
     //==============================================================================
     // Correcting guessed hands: a click switches one note. Drag a box around notes, or right-click one, to change it wherever it comes back.
-    bool canPick() const { return engine.song.guessedHands && canScrub() && ! replayMode; }
+    // Notes can be skipped the same way, in any song: they are silent, and not asked for or marked.
+    bool canPick() const { return ! isExercise() && canScrub() && ! replayMode; }
 
     void pick (std::set<size_t> notes)
     {
@@ -1061,7 +1077,7 @@ public:
     {
         const auto& song = engine.song;
         alike = Repeats::find (song.notes, picked, scope, song.beatsPerBar);
-        picker.show (song.notes, picked, scope, song.beatsPerBar, ! switches.empty(), theme);
+        picker.show (song.notes, picked, scope, song.beatsPerBar, ! switches.empty(), theme, song.guessedHands);
         placePicker();
         repaint();
     }
@@ -1096,9 +1112,37 @@ public:
                 n.printed = 0;                  // it was for the other hand
             }
         }
-        engine.song.updateFingering();          // the audio side never reads this
         for (auto i : which) progress.switched (engine.song.notes[i]);
-        if (canUndo) switches.push_back (which);
+        if (canUndo) switches.push_back ({ which, false });
+        notesChanged();
+    }
+
+    // Leaves these notes out, or brings back those that were.
+    void skipNotes (const std::vector<size_t>& which, bool canUndo = true)
+    {
+        if (which.empty()) return;
+        {
+            const ScopedLock sl (engine.lock);
+            for (auto i : which) engine.song.notes[i].skip = ! engine.song.notes[i].skip;
+        }
+        for (auto i : which)
+        {
+            progress.skipChanged (engine.song.notes[i]);
+            longNotes.erase (i);
+        }
+        if (canUndo) switches.push_back ({ which, true });
+        notesChanged();
+    }
+
+    void notesChanged()
+    {
+        engine.song.updateFingering();          // the audio side never reads this
+        if (waiting && chord().empty()) scrubbed = true;        // the next key goes on to a note that is yours, so that nothing moves away now
+        if (readyToPlay)                        // it may wait for other keys now
+        {
+            stopCountdown();
+            startPlaying();
+        }
         progressChanged = true;
         saveProgress();
         if (fades()) pickGaps();                // the moments you play have changed
@@ -1114,12 +1158,21 @@ public:
         showPicker();
     }
 
+    void skipPicked (bool skip)
+    {
+        std::vector<size_t> which;
+        for (auto i : alike) if (engine.song.notes[i].skip != skip) which.push_back (i);
+        skipNotes (which);
+        showPicker();
+    }
+
     void undoSwitch()
     {
-        if (switches.empty() || ! engine.song.guessedHands) return;
-        const auto last = switches.back();
+        if (switches.empty()) return;
+        const auto [last, skips] = switches.back();
         switches.pop_back();
-        switchHands (last, false);
+        if (skips) skipNotes (last, false);
+        else switchHands (last, false);
         if (picker.isVisible()) showPicker();
     }
 
@@ -1188,6 +1241,7 @@ private:
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
         if (listening && ! engine.playing && ! mapDrag) stopListening();         // the end of the song
+        followLoop();
         followRun();
         followDrill();
         followPlan();
@@ -1281,7 +1335,7 @@ private:
         for (auto& n : engine.song.notes)
         {
             if (n.start > now + 0.5) break;
-            if (n.pitch == pitch && n.start + n.length > now - 0.5 && (nearest == nullptr || mine (n) || ! mine (*nearest))) nearest = &n;
+            if (! n.skip && n.pitch == pitch && n.start + n.length > now - 0.5 && (nearest == nullptr || mine (n) || ! mine (*nearest))) nearest = &n;
         }
         return nearest != nullptr ? nearest->hand : hands == 3 ? (pitch < 60 ? 1 : 0) : hands == 2 ? 1 : 0;
     }
@@ -1307,7 +1361,7 @@ private:
             for (int i = 0; i < (int) notes.size() && notes[(size_t) i].start <= now; ++i)
             {
                 const auto& n = notes[(size_t) i];
-                if (n.start + n.length - 0.02 > now && ! isHidden (n)) add (i, n.pitch, theme->hand[n.hand][1]);
+                if (! n.skip && n.start + n.length - 0.02 > now && ! isHidden (n)) add (i, n.pitch, theme->hand[n.hand][1]);
             }
         for (auto& [pitch, h] : held)
             if (! waiting || h.good) add (-1 - pitch, pitch, theme->hand[h.hand][1]);
@@ -1425,7 +1479,18 @@ private:
         if (chordHeld) chordPlayedAt = clock();
     }
 
-    bool mine (const Note& n) const { return (hands & (1 << n.hand)) != 0; }
+    bool mine (const Note& n) const { return ! n.skip && (hands & (1 << n.hand)) != 0; }
+
+    // Wait for me: playing a note you skipped, where it is written, is not a mistake.
+    bool isSkippedHere (int pitch) const
+    {
+        for (auto& n : engine.song.notes)
+        {
+            if (n.start > engine.position + 0.02) break;
+            if (n.skip && n.pitch == pitch && n.start + jmax (0.1, n.length) > engine.position) return true;
+        }
+        return false;
+    }
 
     // Wait for me does not ask for exact timing. In seconds, except the last, which is in beats.
     static constexpr double earlyGrace = 0.25;      // a note of the next step may come this long before this step is done
@@ -1436,7 +1501,7 @@ private:
     void key (int pitch, bool down, double beat)
     {
         if (replayMode) return;         // live keys still sound through the engine, without recording or marking
-        if (down) lastKeyTime = clock();
+        if (down) lastKeyTime = pressedAt[pitch] = clock();
         if (earPanel != nullptr)
         {
             if (! down) { held.erase (pitch); earPanel->release (pitch); }
@@ -1455,7 +1520,7 @@ private:
         {
             bool good = false;
             for (auto i : chord()) good = good || engine.song.notes[i].pitch == pitch;
-            const bool again = ! good && stillSounding (pitch);        // let go too soon and pressed again
+            const bool again = ! good && (stillSounding (pitch) || isSkippedHere (pitch));      // let go too soon and pressed again
             const bool soon = waiting && ! good && card == nullptr && ! hasPanel() && letGo().count (pitch) == 0 && isNext (pitch);
             held[pitch] = { good || again || soon, handFor (pitch) };
             if (soon) nextKeys[pitch] = { clock(), again };
@@ -1478,19 +1543,7 @@ private:
         }
         if (readyToPlay && card == nullptr && ! hasPanel())
         {
-            if (down && ! readyChord.empty())
-            {
-                bool allDown = true;
-                for (int p : readyChord) allDown = allDown && fresh.count (p) > 0;
-                if (allDown)
-                {
-                    readyToPlay = false;
-                    placeStartBanner();
-                    earlyKeys.clear();
-                    for (int p : readyChord) earlyKeys.push_back ({ p, readyBeat });
-                    playNow();
-                }
-            }
+            if (down) startIfPressed();
             return;
         }
         if (! waiting || card != nullptr || hasPanel()) return;
@@ -1960,6 +2013,13 @@ private:
             engine.startReplay (lastTake, replayWithSong, 0.0);
             return refresh();
         }
+        if (drill.active && drill.index < drill.spots.size()) return prepareDrillPass();       // the start of the spot
+        if (listening)                                                                          // goes on from there
+        {
+            listenFrom = engine.isLooping() ? engine.getLoopStart() : 0;
+            engine.seek (listenFrom);
+            return refresh();
+        }
         const bool again = isGoing();
         engine.playing = false;
         goTo (engine.isLooping() ? engine.getLoopStart() : 0);
@@ -2076,6 +2136,62 @@ private:
         refresh();
     }
 
+    // Starts if the first keys are down.
+    void startIfPressed()
+    {
+        if (! readyToPlay || readyChord.empty()) return;
+        for (int p : readyChord) if (fresh.count (p) == 0) return;
+        readyToPlay = false;
+        placeStartBanner();
+        earlyKeys.clear();
+        for (int p : readyChord) earlyKeys.push_back ({ p, readyBeat });
+        playNow();
+    }
+
+    // Playing on a loop: each time around waits for your first keys, as Play does. Not with the other two ways to start, and not for Listen.
+    void followLoop()
+    {
+        const bool waits = engine.isLooping() && ! listening && ! drill.active && test == nullptr && ! replayMode && startMode() == "keys";
+        engine.pauseAtLoop = waits && ! wantedNotes (engine.getLoopStart(), engine.getLoopEnd()).empty();
+        if (passDue > 0 && clock() >= passDue) markPausedPass();
+        if (! engine.loopPaused.exchange (false) || ! waits || engine.playing || readyToPlay) return;
+
+        const double start = engine.getLoopStart(), end = engine.getLoopEnd();
+        if (pass.active)
+        {
+            pass.toMark = pass.whole;
+            pass.base += end - start;
+            pass.hints = (int) hinted.size();
+            pass.hiddenHere = hiddenBetween (start, end, hidden);
+            passDue = clock() + 0.4;                            // once late keys are in
+        }
+        if (! hidden.empty() || pass.active) pickGaps();
+        if (pass.toMark && atPlanPart() && planLeft() <= 0) markPausedPass();
+        if (card != nullptr) return refresh();
+        startPlaying();
+        lastPosition = engine.position;
+
+        // First keys pressed a little before the end count, unless they were for a last note that is the same.
+        const double lately = end - 2000 * earlyGrace / msPerBeatAt (end - 0.01);
+        for (int p : readyChord)
+        {
+            const auto h = held.find (p);
+            if (h == held.end() || clock() - pressedAt[p] > earlyGrace) continue;
+            bool last = false;
+            for (auto& n : engine.song.notes) last = last || (mine (n) && n.pitch == p && n.start > lately && n.start < end - 0.02);
+            if (last) continue;
+            h->second.good = true;
+            fresh.insert (p);
+        }
+        startIfPressed();
+    }
+
+    void markPausedPass()
+    {
+        passDue = 0;
+        if (pass.active && pass.toMark) markPass();
+    }
+
     void stopCountdown()
     {
         countdownEnd = 0;
@@ -2099,6 +2215,8 @@ private:
     {
         countdownEnd = 0;
         countInBeats = 0;
+        if (passDue > 0) markPausedPass();
+        if (card != nullptr) return refresh();
         measureLatency();
         beginRun();
         if (drill.active)
@@ -2208,7 +2326,7 @@ private:
         }
         else if (drill.active && engine.playing) drill.keys.push_back ({ pitch, beat });
         else if (run.active && ! run.waiting && engine.playing) run.keys.push_back ({ pitch, beat });
-        if (pass.active && engine.playing)
+        if (pass.active && (engine.playing || passDue > 0))
         {
             // a key close to the loop's ends can belong to the time around before or after
             const double at = pass.base + lastPosition, length = engine.getLoopEnd() - engine.getLoopStart();
@@ -2784,10 +2902,10 @@ private:
     // how the last time around went, for a few seconds
     void drawNotice (Graphics& g)
     {
-        if (notice.isEmpty() || clock() > noticeUntil || ! pass.active || readyToPlay || replayMode || card != nullptr || test != nullptr || hasPanel()) return;
+        if (notice.isEmpty() || clock() > noticeUntil || ! pass.active || replayMode || card != nullptr || test != nullptr || hasPanel()) return;
         g.setFont (FontOptions (15.0f));
         const float w = jmin ((float) getWidth() - 20, GlyphArrangement::getStringWidth (g.getCurrentFont(), notice) + 32);
-        const auto box = Rectangle<float> (((float) getWidth() - w) / 2, (float) stripBottom + 8, w, 32);
+        const auto box = Rectangle<float> (((float) getWidth() - w) / 2, (float) (readyToPlay ? startBannerBounds().getBottom() : stripBottom) + 8, w, 32);
         g.setColour (theme->back.interpolatedWith (theme->button, 0.7f).withAlpha (0.93f));
         g.fillRoundedRectangle (box, 9);
         g.setColour (theme->accent);
@@ -3883,6 +4001,7 @@ private:
         pressedNote = -1;
         scrubbed = false;
         progress.applyHandFixes (next);
+        progress.applySkips (next);
         fileSections = next.sections;
         progress.applySections (next);
         engine.playing = false;
@@ -4351,7 +4470,7 @@ private:
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
                fingers { "Finger numbers" }, showHands { "Show hands" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
-    TextButton loopMenu { "Loop" }, memoryMenu { "Memory" }, soundMenu { "Sound" }, viewMenu { "View" }, planButton { "Daily plan" };
+    TextButton loopMenu { "Loop" }, memoryMenu { "Memory" }, soundMenu { "Piano" }, viewMenu { "View" }, planButton { "Daily plan" };
     Popover loopPopover, memoryPopover, soundPopover, viewPopover;
     TooltipWindow tips { this };
     TextButton session { "Timer" }, progressButton { "My progress" }, metronome { "Metronome" };
@@ -4380,6 +4499,8 @@ private:
     bool progressChanged = false;       // and not saved yet
     double lastSave = 0, lastKeyTime = -1e9, lastTick = 0;
     Run run;
+    double passDue = 0;                 // when to mark the time around that ended as the loop paused, or 0
+    std::map<int, double> pressedAt;    // when each key was last pressed
     std::vector<TimedKey> earlyKeys;    // played at the end of the countdown
     double countdownEnd = 0;            // when playing starts, or 0
     int countInBeats = 0;               // if the metronome counts in: how many beats; then the audio side starts the song
@@ -4407,7 +4528,7 @@ private:
     std::unique_ptr<EarPanel> earPanel;
     std::unique_ptr<WelcomePanel> welcome;
     LoopMode loopMode = LoopMode::off;
-    Rectangle<int> titleArea, speedCaption;     // the song's name, and the tempo beside the speed slider
+    Rectangle<int> titleArea, speedCaption, volumeCaption;     // the song's name, and the captions above the two sliders
     int stripBottom = 100;              // where the falling notes start
     Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight }, volume { Slider::LinearHorizontal, Slider::TextBoxRight },
            velocity { Slider::TwoValueHorizontal, Slider::NoTextBox };
@@ -4419,7 +4540,7 @@ private:
     Repeats::Scope scope = Repeats::these;
     std::set<size_t> picked, alike, pickedBefore;     // by index in the song: those you picked, with the ones that would change too, and those before this box
     Rectangle<float> box;               // being dragged around notes
-    std::vector<std::vector<size_t>> switches;      // for Undo
+    std::vector<std::pair<std::vector<size_t>, bool>> switches;     // for Undo: the notes, and whether they were skipped or brought back instead of switched
     const Theme* theme = &Theme::all().front();
     struct Sounding { int pitch; Colour colour; float age; };
     std::map<int, Sounding> sounding;   // by note number in the song, or below 0 for your own keys

@@ -1,4 +1,4 @@
-// Correcting guessed hands for several notes at once: finds where the notes you picked come back, and the panel to change them with.
+// Changing several notes at once, to correct guessed hands or to skip notes: finds where the notes you picked come back, and the panel to change them with.
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <set>
@@ -60,19 +60,20 @@ private:
     }
 };
 
-// Says which notes are picked. First choose how many of them to change, then the hand.
+// Says which notes are picked. First choose how many of them to change, then the hand, or to skip them.
 class HandPicker : public juce::Component
 {
 public:
     std::function<void (Repeats::Scope)> onScope;
     std::function<void (int hand)> onHand;          // 0 right, 1 left, as in Note
+    std::function<void (bool)> onSkip;              // false brings them back
     std::function<void()> onUndo, onClose;
 
     static constexpr int width = 640, height = 78;
 
     HandPicker()
     {
-        for (auto* b : { &only, &beat, &all, &left, &right, &undo, &done })
+        for (auto* b : { &only, &beat, &all, &left, &right, &skip, &undo, &done })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -83,16 +84,17 @@ public:
         all.onClick  = [this] { onScope (Repeats::everywhere); };
         left.onClick  = [this] { onHand (1); };
         right.onClick = [this] { onHand (0); };
+        skip.onClick = [this] { onSkip (! allSkipped); };
         undo.onClick = [this] { onUndo(); };
         done.onClick = [this] { onClose(); };
         beat.setTooltip ("The same key at the same place in the bar, in the whole song");
         left.setTooltip ("Make the outlined notes left hand");
         right.setTooltip ("Make the outlined notes right hand");
-        undo.setTooltip ("Take back the last change of hands (Ctrl+Z)");
+        undo.setTooltip ("Take back the last change (Ctrl+Z)");
         setSize (width, height);
     }
 
-    void show (const std::vector<Note>& notes, const std::set<size_t>& picked, Repeats::Scope scope, double beatsPerBar, bool canUndo, const Theme* t)
+    void show (const std::vector<Note>& notes, const std::set<size_t>& picked, Repeats::Scope scope, double beatsPerBar, bool canUndo, const Theme* t, bool canSwitch = true)
     {
         theme = t;
         const auto count = [&] (Repeats::Scope s) { return (int) Repeats::find (notes, picked, s, beatsPerBar).size(); };
@@ -112,6 +114,12 @@ public:
         beat.setToggleState (scope == Repeats::sameBeat, juce::dontSendNotification);
         all.setToggleState (scope == Repeats::everywhere, juce::dontSendNotification);
         undo.setEnabled (canUndo);
+        left.setVisible (canSwitch);            // not where the file says which hand plays what
+        right.setVisible (canSwitch);
+        const auto changed = Repeats::find (notes, picked, scope, beatsPerBar);
+        allSkipped = std::all_of (changed.begin(), changed.end(), [&] (size_t i) { return notes[i].skip; });
+        skip.setButtonText ((allSkipped ? "Bring back " : "Skip ") + (changed.size() == 1 ? juce::String ("this note") : juce::String (changed.size()) + " notes"));
+        skip.setTooltip (allSkipped ? "Play the outlined notes again" : "Leave the outlined notes out: they make no sound and you do not have to play them");
         left.setColour (juce::TextButton::buttonColourId, theme->hand[1][1].withMultipliedBrightness (0.62f));
         right.setColour (juce::TextButton::buttonColourId, theme->hand[0][1].withMultipliedBrightness (0.62f));
         for (auto* b : { &left, &right }) b->setColour (juce::TextButton::textColourOffId, juce::Colours::white);
@@ -123,11 +131,17 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced (10, 7);
-        done.setBounds (area.removeFromTop (28).removeFromRight (62));
+        auto top = area.removeFromTop (28);
+        done.setBounds (top.removeFromRight (62));
+        skip.setBounds (top.removeFromRight (156).withTrimmedRight (6));
+        textRight = skip.getX() - 6;
         auto row = area.removeFromBottom (30);
         undo.setBounds (row.removeFromRight (56));
-        right.setBounds (row.removeFromRight (92).withTrimmedRight (4));
-        left.setBounds (row.removeFromRight (92).withTrimmedRight (4));
+        if (right.isVisible())
+        {
+            right.setBounds (row.removeFromRight (92).withTrimmedRight (4));
+            left.setBounds (row.removeFromRight (92).withTrimmedRight (4));
+        }
         row.removeFromRight (8);
         only.setBounds (row.removeFromLeft (98));
         if (beat.isVisible()) beat.setBounds (row.removeFromLeft (168).withTrimmedLeft (4));
@@ -141,12 +155,14 @@ public:
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 9);
         g.setColour (theme->text);
         g.setFont (juce::FontOptions (15.0f));
-        g.drawText (text, 18, 8, getWidth() - 100, 24, juce::Justification::centredLeft);
+        g.drawText (text, 18, 8, textRight - 18, 24, juce::Justification::centredLeft);
     }
 
-    juce::TextButton only, beat, all, left { "Left hand" }, right { "Right hand" }, undo { "Undo" }, done { "Done" };
+    juce::TextButton only, beat, all, left { "Left hand" }, right { "Right hand" }, skip { "Skip" }, undo { "Undo" }, done { "Done" };
 
 private:
     juce::String text;
+    bool allSkipped = false;
+    int textRight = 540;
     const Theme* theme = nullptr;
 };

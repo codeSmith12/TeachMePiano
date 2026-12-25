@@ -58,6 +58,9 @@ inline juce::String durationText (double seconds)
 // A note whose guessed hand you switched.
 struct HandFix { double start; int pitch, hand; };
 
+// A note you left out, as the file is wrong or you cannot reach it.
+struct SkippedNote { double start; int pitch; };
+
 // When a trouble spot was last drilled and the highest speed reached on it.
 struct DrillRecord
 {
@@ -106,6 +109,7 @@ struct SongProgress
     std::vector<Performance> runs;      // whole playthroughs, oldest first
 
     std::vector<HandFix> handFixes;
+    std::vector<SkippedNote> skipped;
     Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
     std::vector<DrillRecord> drills;
     std::map<juce::String, int> misses;  // ear training: questions to bring back more often
@@ -203,6 +207,22 @@ struct SongProgress
                 }
         if (used > 0) song.updateFingering();
         return used;
+    }
+
+    // Remembers that a note is now left out, or no longer.
+    void skipChanged (const Note& n)
+    {
+        if (n.skip) return skipped.push_back ({ n.start, n.pitch });
+        for (auto s = skipped.begin(); s != skipped.end(); ++s)
+            if (s->pitch == n.pitch && std::abs (s->start - n.start) < 0.01) { skipped.erase (s); return; }
+    }
+
+    void applySkips (Song& song) const
+    {
+        for (auto& s : skipped)
+            for (auto& n : song.notes)
+                if (! n.skip && n.pitch == s.pitch && std::abs (n.start - s.start) < 0.01) { n.skip = true; break; }
+        if (! skipped.empty()) song.updateFingering();
     }
 
     // Runs that this one can fairly be compared with: the same kind and hands, at least as fast and with at least as much hidden.
@@ -365,6 +385,9 @@ private:
             for (auto& v : *list)
                 if (auto* f = v.getArray(); f != nullptr && f->size() == 3)
                     s.handFixes.push_back ({ (double) (*f)[0], (int) (*f)[1], juce::jlimit (0, 1, (int) (*f)[2]) });
+        if (auto* list = data["skipped"].getArray())
+            for (auto& v : *list)
+                if (auto* f = v.getArray(); f != nullptr && f->size() == 2) s.skipped.push_back ({ (double) (*f)[0], (int) (*f)[1] });
         if (auto* list = data["fading"].getArray())
             for (int h = 1; h <= juce::jmin (3, list->size()); ++h)
             {
@@ -466,6 +489,12 @@ public:
         juce::Array<juce::var> fixes;       // start in beats, pitch, hand
         for (auto& f : s.handFixes) fixes.add (juce::Array<juce::var> { f.start, f.pitch, f.hand });
         top->setProperty ("handFixes", fixes);
+        if (! s.skipped.empty())
+        {
+            juce::Array<juce::var> out;     // start in beats, pitch
+            for (auto& n : s.skipped) out.add (juce::Array<juce::var> { n.start, n.pitch });
+            top->setProperty ("skipped", out);
+        }
         juce::Array<juce::var> levels;      // level and clean runs, for the right hand, the left and both
         for (int h = 1; h <= 3; ++h) levels.add (juce::Array<juce::var> { s.fading[h].level, s.fading[h].clean });
         top->setProperty ("fading", levels);

@@ -16,6 +16,7 @@ struct Note         // times in beats
     double ring = 0;            // how long it sounds if the pedal holds it longer than the key, otherwise 0
     int printed = 0;            // the finger given in the score, or 0 if there is none
     float velocity = 0.7f;      // 0..1 loudness from the MIDI file
+    bool skip = false;          // left out by you: silent, and never asked for
 };
 
 struct Chord { double start, end; std::vector<size_t> notes; };      // notes one hand plays together
@@ -107,7 +108,7 @@ std::vector<Chord> fingerHand (std::vector<Note>& notes, int hand, Tempo&& secon
     for (size_t i = 0; i < notes.size(); ++i)
     {
         auto& n = notes[i];
-        if (n.hand != hand) continue;
+        if (n.hand != hand || n.skip) continue;
         n.finger = 0;
         if (chords.empty() || n.start - chords.back().start > 0.05) chords.push_back ({ n.start, 0, {} });
         chords.back().notes.push_back (i);

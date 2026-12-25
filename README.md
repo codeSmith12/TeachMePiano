@@ -26,7 +26,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - The first time, the app asks what kind of pianist you are: new, beginner, intermediate or advanced. That sets up the daily plan, how many
   octaves scales have, ear training, Wait for me, finger numbers and the drawn hands. Change it any time with Your level in Settings.
 - The screen: where to go is at the top (Songs, Exercises, Daily plan, My progress), what you use while practicing is below it, and under that is
-  the song as a map. Memory, Sound, View and Loop open a small panel, and you can keep playing while it is open. Click elsewhere or press Escape
+  the song as a map. Memory, Piano, View and Loop open a small panel, and you can keep playing while it is open. Click elsewhere or press Escape
   to close it. A coloured button means something in its panel is on.
 
 - No MIDI keyboard? In Settings, turn on Play with the computer keyboard. A S D F G H J K L ; ' are the white keys from middle C and W E T Y U O P
@@ -45,6 +45,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Hands that were guessed wrong: click a note to switch its hand. For more at once, drag a box around notes (Shift adds more), or right-click one. A small panel
   then finds where they come back in the song and outlines them before anything changes: the same notes in a row, or for one note the same place in every bar,
   or that key everywhere. Pick Left hand or Right hand. Undo, or Ctrl+Z, takes it back.
+- Skip notes, when the file is wrong or your hand cannot reach them: right-click a note (or drag a box around several) and click Skip. They make no sound and
+  you do not have to play them. A faint outline stays: click it to bring the note back. Works in every song and is saved with your progress.
 - Rename your own songs: in Songs, select one and click Rename (or right-click it, or press F2). Your stars and progress move along. The file in your songs folder is renamed too.
 - Name the sections yourself: right-click a section's name under the map to rename or remove it, or the map to start a new one at that bar. Saved with your
   progress; the MIDI file is not changed, and you can put the original sections back.
@@ -52,6 +54,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   are divided every 8 bars, or more for long songs.
 - Loop section / Loop 2 bars (under Loop): repeat the current section, or two bars from where you are.
   Works with Play, Wait for me and the arrow keys. Click again to stop looping.
+  With Play, each time around waits for you to press the first keys. To go round without a break, pick another way to start under Timer.
 - Wait for me: holds until you press the right keys. It is on when the app starts, unless you said you are advanced; Play turns it off. Keep long notes down: if you let one go too soon, press it again to go on. Being slightly early or uneven is fine.
 - Memory test (under Memory): hides everything while you play the chosen hand from memory, then grades the notes
   and lists bars to practice. Timing is not graded. Tests the loop if one is on, otherwise the whole
@@ -79,14 +82,14 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Mute right hand (or left, or both), beside Left / Both / Right: Play then leaves out the hand you are practicing, so you hear only yourself there. In a
   smaller window it is a loudspeaker; it is crossed out while that hand is muted. Listen always plays both hands.
 - Loud moments are turned down smoothly instead of crackling, at any volume.
-- Volume (under Sound): turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
-- Key velocity (under Sound): if your keyboard plays too softly, raise the left handle; lower the right one if it is
+- Volume (beside the speed): turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
+- Key velocity (under Piano): if your keyboard plays too softly, raise the left handle; lower the right one if it is
   too loud. Your presses are spread between the two. Affects your keys, not the song, and is remembered.
 - Song library: 41 built-in songs, easiest first (11 beginner, 10 medium, 10 hard, 10 expert), plus your own MIDI files. Add songs copies files into
   Documents/TeachMePiano Songs (Falling Notes Songs, if you have that from before the app was renamed). Subfolders there show up as labels, for example Beginner.
 - Built-in pianos: Bright grand, Dark grand and Soft felt, so you can start without any plugins. They are first in the
   Load piano list. Piano panel switches between them and sets the reverb, which each one remembers.
-- Load piano (under Sound): pick a built-in piano, or one of the plugins installed on your computer. Type to filter, double-click
+- Load piano (under Piano): pick a built-in piano, or one of the plugins installed on your computer. Type to filter, double-click
   to load. Only the one you pick is opened, and ones you have used before come first.
 - Your piano's own settings are saved when you close its panel, switch pianos or quit,
   and come back when you load it again. The app reopens your last piano and volume.

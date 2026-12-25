@@ -68,6 +68,7 @@ set(FALLING_NOTES_GUI_TESTS
   grand
   hands
   heart
+  looping
   input
   layout
   load
@@ -81,6 +82,7 @@ set(FALLING_NOTES_GUI_TESTS
   scrub
   secnames
   size
+  skip
   stats
   take
   wait

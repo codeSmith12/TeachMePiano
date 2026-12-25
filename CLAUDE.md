@@ -92,7 +92,8 @@ Layout (Dec 24, 2026): three rows of fixed height (headerHeight, controlHeight, 
 (Source/Look.h, which also has the LookAndFeel and icons), whose button lights up when something in it is on. A popover never stops playing. Section names sit under their part of the song map.
 Buttons get their kind from properties ("quiet", "tab", "icon", "opens"). The owner asked for a professional look: one main colour, no outlines, plain words.
 Listen (startListening): both hands from here, whatever is muted, waiting or set in startMode; never a run or a pass, and hidden notes stay hidden. Back to the start place and Wait for me afterwards.
-The mute button is beside the hands and names the hand, as the owner did not understand "Mute my part" in the Sound panel.
+The mute button is beside the hands and names the hand, as the owner did not understand "Mute my part" in the Sound panel. That panel is now called Piano, and
+the volume is beside the speed (Dec 25, 2026, asked for by the owner).
 Your level (Source/Skill.h, Source/WelcomePanel.h, "skill" setting): asked once at the first start, not with --test, and again from Settings. It sets planOff, planMinutes, scaleOctaves, fingers, hands
 and waitAtStart, and where new songs and ear training start. Without an answer ("none") all is as before. What you play well counts for more than the answer. It never opens the plan.
 Computer keys (Source/ComputerKeys.h, off by default, "computerKeys" setting): by the place of the key, sent through Engine::handleIncomingMidiMessage like MIDI. Not while a name is
@@ -102,6 +103,8 @@ ignored while 1, 2, 4, 6, 7, 10 and 11 were not allowed. Taught messages do not 
 Scrubbing (scrubTo in Main.cpp): dragging the song map or the mouse wheel. Wait for me then stays off the note (scrubbed) until a key, arrow or Play (settleScrub), so that notes
 do not move away while their hands are corrected. Hands of many notes (Source/HandPicker.h, asked for by the owner): a dragged box or a right click picks notes, Repeats::find finds where they come back
 (0.12 beats loose, each note measured from the one before), all outlined before anything changes. Only for guessed hands, saved as ordinary HandFixes. A single click acts on mouse up.
+Skipped notes (Note::skip, SongProgress::skipped, asked for by the owner): in the same panel, for every song but not exercises. Silent everywhere, Listen too, and left out of mine(), so
+of waiting, tests and marks. Playing one anyway is no mistake in Wait for me. Back to the start keeps Listen going, and in trouble spots goes to the start of the spot.
 Renaming a song (renameSong) renames its file in the library and moves its progress, as progress goes by the file name; names in use are refused.
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
@@ -137,6 +140,7 @@ plugin target.
 - Left/right arrows move one note or chord, not a bar or section.
 - Picking a section then Play starts from that section. (App: if a section is looping, the loop
   moves to the one picked. The device turns looping off.)
+- On a loop with Play, each time around waits for the first keys (followLoop, Engine::pauseAtLoop), when Play itself starts that way. Not for Listen.
 - Hiding a hand should also silence it (device behaviour).
 - The view stays the same: always the whole piano (size chosen in Settings, 88 by default), never zoomed to fit the song,
   and turning the hands off must not change the size of keys or notes (Source/PianoSize.h).

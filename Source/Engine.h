@@ -202,6 +202,7 @@ public:
     {
         const juce::ScopedLock sl (lock);
         position = juce::jmax (0.0, beat);
+        loopPaused = false;
         flush = true;
     }
 
@@ -226,6 +227,9 @@ public:
         countIn = 0;
     }
     double getCountIn() const    { return countIn; }        // beats left
+
+    // The end of a loop stops the song at the start of the loop, for you to begin the next time around.
+    std::atomic<bool> pauseAtLoop { false }, loopPaused { false };      // loopPaused: it has just done so
 
     bool isLooping() const       { return loopEnd > loopStart; }
     double getLoopStart() const  { return loopStart; }
@@ -436,6 +440,12 @@ public:
                 if (! wraps) break;
                 for (int p = 0; p < 128; ++p) stopSongNote (p, juce::jlimit (0, info.numSamples - 1, (int) at));
                 pos = loopStart;
+                if (pauseAtLoop)
+                {
+                    playing = false;
+                    loopPaused = true;
+                    break;
+                }
             }
             position = pos;
             if (pos > song.length + 1 && ! (isLooping() && pos < loopEnd)) playing = false;
@@ -475,7 +485,7 @@ private:
         if (metronome || click) addClicks (from, juce::jmin (to, playTo, metronome ? 1e9 : song.length), perSample, at, numSamples);
         for (auto& n : song.notes)
         {
-            if (mutedHands & (1 << n.hand)) continue;
+            if (n.skip || (mutedHands & (1 << n.hand)) != 0) continue;
             const double end = n.start + juce::jmax (n.length, n.ring) - 0.02;
             if (end >= from && end < to) stopSongNote (n.pitch, offset (end));
             if (n.start >= from && n.start < to && n.start >= playFrom && n.start < playTo)
