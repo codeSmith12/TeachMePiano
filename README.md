@@ -45,6 +45,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Hands that were guessed wrong: click a note to switch its hand. For more at once, drag a box around notes (Shift adds more), or right-click one. A small panel
   then finds where they come back in the song and outlines them before anything changes: the same notes in a row, or for one note the same place in every bar,
   or that key everywhere. Pick Left hand or Right hand. Undo, or Ctrl+Z, takes it back.
+- The app opens where you left off: the same song or exercise, place, hands, speed and loop. If you had finished it, it is back at the start.
 - Skip notes, when the file is wrong or your hand cannot reach them: right-click a note (or drag a box around several) and click Skip. They make no sound and
   you do not have to play them. A faint outline stays: click it to bring the note back. Works in every song and is saved with your progress.
 - Rename your own songs: in Songs, select one and click Rename (or right-click it, or press F2). Your stars and progress move along. The file in your songs folder is renamed too.

@@ -178,6 +178,7 @@ public:
         midiConnection.reset();
         delete buttonsWindow.getComponent();
         LookAndFeel::setDefaultLookAndFeel (nullptr);
+        rememberPlace();
         saveProgress();
         savePiano();
         rememberPiano();
@@ -210,6 +211,49 @@ public:
     }
 
     // the app starts with Wait for me on
+    // The app opens with what you had open last: the song or exercise, the place in it, the hands, speed and loop.
+    // Only after reopenPlace, so that an automated check leaves it alone.
+    void rememberPlace()
+    {
+        if (! keepsPlace || progress.id.isEmpty()) return;
+        double at = listening ? listenFrom : drill.active ? drill.spotStart : engine.position.load();
+        const auto mode = drill.active ? drill.savedLoopMode : loopMode;
+        const double from = drill.active ? drill.savedLoopStart : engine.isLooping() ? engine.getLoopStart() : at;
+        if (mode == LoopMode::off && wantedNotes (at + 0.05, 1e9).empty()) at = 0;       // you had finished it
+        settingsFile.setValue ("lastPiece", progress.id);
+        settingsFile.setValue ("lastFiles", progress.path);
+        settingsFile.setValue ("lastPlace", String (at) + "|" + String (hands) + "|" + String (drill.active ? drill.savedSpeed : speed.getValue())
+                                                + "|" + String ((int) mode) + "|" + String (from));
+    }
+
+    void reopenPlace()
+    {
+        const auto id = settingsFile.getValue ("lastPiece"), paths = settingsFile.getValue ("lastFiles");
+        const auto place = StringArray::fromTokens (settingsFile.getValue ("lastPlace"), "|", "");
+        keepsPlace = true;
+        if (id.isEmpty()) return;
+        if (paths.isNotEmpty())                                 // your own song. If it is gone, start as if new, without a message
+        {
+            const auto files = StringArray::fromLines (paths);
+            for (auto& f : files) if (! File::isAbsolutePath (f) || ! File (f).existsAsFile()) return;
+            if (! (files.size() == 2 ? loadHands (HandFiles (File (files[0]), File (files[1]))) : loadSong (File (files[0])))) return;
+        }
+        else if (! id.startsWith (SongLibrary::builtIn) && ! isExerciseId (id)) return;
+        else if (! openPiece (id)) return;
+        if (place.size() != 5) return;
+        const auto inSong = [this] (const String& s) { const double b = s.getDoubleValue(); return b >= 0 && b < engine.song.length ? b : 0.0; };
+        choose (jlimit (0, 3, place[1].getIntValue()));
+        speed.setValue (place[2].getDoubleValue(), sendNotificationSync);
+        if (const int mode = place[3].getIntValue(); mode == (int) LoopMode::section || mode == (int) LoopMode::twoBars)
+        {
+            goTo (inSong (place[4]));
+            setLoop ((LoopMode) mode);
+        }
+        goTo (inSong (place[0]));
+    }
+
+    static bool isExerciseId (const String& id) { return id.startsWith ("scale:") || id.startsWith ("chord:") || id.startsWith ("arpeggio:"); }
+
     void waitAtStart() { setWaiting (settingsFile.getBoolValue ("waitAtStart", true)); }
 
     // Asked once, at the first start. Settings can ask again.
@@ -4012,6 +4056,7 @@ private:
         makeSectionButtons();
         setLoop (LoopMode::off);
         goTo (0);
+        rememberPlace();
     }
 
     void showLibrary()
@@ -4499,6 +4544,7 @@ private:
     bool progressChanged = false;       // and not saved yet
     double lastSave = 0, lastKeyTime = -1e9, lastTick = 0;
     Run run;
+    bool keepsPlace = false;            // see rememberPlace
     double passDue = 0;                 // when to mark the time around that ended as the loop paused, or 0
     std::map<int, double> pressedAt;    // when each key was last pressed
     std::vector<TimedKey> earlyKeys;    // played at the end of the countdown
@@ -4578,6 +4624,7 @@ public:
     {
         window = std::make_unique<Window> (getApplicationName());
         window->getContentComponent()->grabKeyboardFocus();
+        if (! commandLine.startsWith ("--")) static_cast<MainComponent*> (window->getContentComponent())->reopenPlace();
         static_cast<MainComponent*> (window->getContentComponent())->waitAtStart();
         if (! commandLine.startsWith ("--")) static_cast<MainComponent*> (window->getContentComponent())->reopenPiano();
         if (! commandLine.startsWith ("--")) static_cast<MainComponent*> (window->getContentComponent())->welcomeAtStart();

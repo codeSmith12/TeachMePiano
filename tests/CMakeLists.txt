@@ -82,6 +82,7 @@ set(FALLING_NOTES_GUI_TESTS
   scrub
   secnames
   size
+  resume
   skip
   stats
   take

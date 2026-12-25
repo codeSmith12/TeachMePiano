@@ -105,6 +105,7 @@ do not move away while their hands are corrected. Hands of many notes (Source/Ha
 (0.12 beats loose, each note measured from the one before), all outlined before anything changes. Only for guessed hands, saved as ordinary HandFixes. A single click acts on mouse up.
 Skipped notes (Note::skip, SongProgress::skipped, asked for by the owner): in the same panel, for every song but not exercises. Silent everywhere, Listen too, and left out of mine(), so
 of waiting, tests and marks. Playing one anyway is no mistake in Wait for me. Back to the start keeps Listen going, and in trouble spots goes to the start of the spot.
+The app opens where it was closed (rememberPlace and reopenPlace in Main.cpp, asked for by the owner): piece, place, hands, speed and loop. Not with --test or --shot. Ode to Joy only the first time, or if a file is gone.
 Renaming a song (renameSong) renames its file in the library and moves its progress, as progress goes by the file name; names in use are refused.
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
