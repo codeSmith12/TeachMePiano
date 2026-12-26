@@ -5,14 +5,27 @@
 class AboutPanel : public juce::Component
 {
 public:
-   #ifdef JUCE_APPLICATION_VERSION_STRING
+   #ifdef TEACHMEPIANO_VERSION                  // of a published version, from publish.yml
+    static constexpr const char* version = TEACHMEPIANO_VERSION;
+   #elif defined (JUCE_APPLICATION_VERSION_STRING)
     static constexpr const char* version = JUCE_APPLICATION_VERSION_STRING;
    #else
     static constexpr const char* version = "test";
    #endif
 
-    AboutPanel()
+    // The page on itch.io, as name/project. Only published versions know it.
+   #ifdef TEACHMEPIANO_ITCH_PAGE
+    static constexpr const char* itchPage = TEACHMEPIANO_ITCH_PAGE;
+   #else
+    static constexpr const char* itchPage = "";
+   #endif
+
+    static juce::String address (const juce::String& page) { return "https://" + page.upToFirstOccurrenceOf ("/", false, false) + ".itch.io/" + page.fromFirstOccurrenceOf ("/", false, false); }
+
+    explicit AboutPanel (const juce::String& page = itchPage)
     {
+        // The app itself never goes online: this opens the page in the browser, to compare the version there with this one.
+        if (page.isNotEmpty()) add (newest, address (page));
         add (source, "https://github.com/codeSmith12/TeachMePiano");
         add (license, "https://www.gnu.org/licenses/agpl-3.0.html");
         add (songs, "https://github.com/codeSmith12/TeachMePiano/blob/main/Songs/CREDITS.md");
@@ -37,6 +50,7 @@ public:
     {
         text.setBounds (20, 76, getWidth() - 40, getHeight() - 76 - 60);
         int x = 24;
+        newest.setBounds (getWidth() - 24 - 176, 20, 176, 30);
         for (auto [b, w] : { std::pair<juce::TextButton*, int> { &source, 120 }, { &license, 100 }, { &songs, 130 } })
         {
             b->setBounds (x, getHeight() - 48, w, 30);
@@ -55,13 +69,13 @@ public:
     }
 
 private:
-    void add (juce::TextButton& b, const char* address)
+    void add (juce::TextButton& b, const juce::String& address)
     {
         addAndMakeVisible (b);
         b.setTooltip (address);
         b.onClick = [address] { juce::URL (address).launchInDefaultBrowser(); };
     }
 
-    juce::TextButton source { "Source code" }, license { "License" }, songs { "Song credits" };
+    juce::TextButton source { "Source code" }, license { "License" }, songs { "Song credits" }, newest { "Check for new version" };
     juce::TextEditor text;
 };

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(TeachMePiano VERSION 0.1.0 LANGUAGES C CXX)
+project(TeachMePiano VERSION 0.1.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 # Microsoft's C++ runtime goes into the .exe: many PCs do not have it.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -47,6 +47,14 @@ target_compile_definitions(TeachMePiano PRIVATE
   $<$<PLATFORM_ID:Darwin>:JUCE_PLUGINHOST_AU=1>
   JUCE_WEB_BROWSER=0
   JUCE_USE_CURL=0)
+# Given by .github/workflows/publish.yml, for the version and the Check for new version button in About
+set(TEACHMEPIANO_ITCH_PAGE "" CACHE STRING "The page on itch.io, as name/project")
+set(TEACHMEPIANO_VERSION "" CACHE STRING "The version that is published, such as 0.1.0.3")
+if(TEACHMEPIANO_ITCH_PAGE AND TEACHMEPIANO_VERSION)
+  target_compile_definitions(TeachMePiano PRIVATE
+    TEACHMEPIANO_ITCH_PAGE="${TEACHMEPIANO_ITCH_PAGE}"
+    TEACHMEPIANO_VERSION="${TEACHMEPIANO_VERSION}")
+endif()
 target_link_libraries(TeachMePiano PRIVATE
   Songs
   PianoData

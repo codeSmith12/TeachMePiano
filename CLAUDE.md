@@ -161,6 +161,8 @@ plugin target.
 - For automated checks start the app with --test: it opens normally but does not reopen the last
   piano, so no plugin is loaded.
 - Mac: .github/workflows/mac.yml builds a zip for Apple and Intel after each push to main, not signed by Apple, and checks that the app starts. The owner tests on their own Mac.
+- The app must never go online by itself (owner's decision, Dec 25, 2026: people do not like it). Check for new version in About only opens the itch.io page in the browser; it is there
+  only in builds from publish.yml, which know their page and version.
 - itch.io: itch/page.md has the text for the page. .github/workflows/publish.yml uploads both versions with butler, only by hand or for a v* tag: publishing is the owner's decision, ask first. The .exe has Microsoft's runtime built in, as many PCs lack it; keep that. dist/ is not committed.
 - The build cannot replace the .exe while the app is open. Ask before closing it.
 - max-device/build.py regenerates the .amxd. The device has not had automated tests inside Live.

@@ -5,7 +5,8 @@ $dist = Join-Path $root 'dist'
 $folder = Join-Path $dist 'TeachMePiano'
 $zip = Join-Path $dist 'TeachMePiano Windows.zip'
 
-cmake -B "$root\build" -S $root | Out-Null
+# both are only set by publish.yml
+cmake -B "$root\build" -S $root "-DTEACHMEPIANO_ITCH_PAGE=$env:ITCH_PAGE" "-DTEACHMEPIANO_VERSION=$env:VERSION" | Out-Null
 cmake --build "$root\build" --config Release --target TeachMePiano | Select-String 'error|TeachMePiano.exe'
 if ($LASTEXITCODE -ne 0) { throw 'The build failed. Is the app still open?' }
 

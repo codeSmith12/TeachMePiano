@@ -46,6 +46,8 @@ jobs:
   mac:
     needs: ready
     uses: ./.github/workflows/mac.yml
+    with:
+      version: ${{ needs.ready.outputs.version }}
 
   windows:
     needs: ready
@@ -56,6 +58,9 @@ jobs:
 
       - name: Build and pack
         shell: pwsh
+        env:
+          ITCH_PAGE: ${{ vars.ITCH_PAGE }}
+          VERSION: ${{ needs.ready.outputs.version }}
         run: ./package/make-windows-zip.ps1
 
       # Starts the zipped app, which saves a picture of its window and quits.

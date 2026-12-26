@@ -101,6 +101,9 @@ foreach(name IN LISTS FALLING_NOTES_LOGIC_TESTS FALLING_NOTES_GUI_TESTS)
   list(APPEND ALL_TEST_TARGETS ${tgt})
 endforeach()
 
+# About as in a published version
+target_compile_definitions(test_layout PRIVATE TEACHMEPIANO_ITCH_PAGE="name/teachmepiano" TEACHMEPIANO_VERSION="0.1.0.3")
+
 add_custom_target(tests DEPENDS ${ALL_TEST_TARGETS})
 
 # The icon and the pictures for itch.io. Built only when asked for.
