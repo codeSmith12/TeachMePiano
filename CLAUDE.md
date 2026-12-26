@@ -99,6 +99,8 @@ The mute button is beside the hands and names the hand, as the owner did not und
 the volume is beside the speed (Dec 25, 2026, asked for by the owner).
 Your level (Source/Skill.h, Source/WelcomePanel.h, "skill" setting): asked once at the first start, not with --test, and again from Settings. It sets planOff, planMinutes, scaleOctaves, fingers, hands
 and waitAtStart, and where new songs and ear training start. Without an answer ("none") all is as before. What you play well counts for more than the answer. It never opens the plan.
+Tour (Source/Tour.h, steps in startTour, asked for by the owner): after the first question about your level, and from Settings. It points at the real buttons, changes nothing and never moves on by itself;
+one line while you play, and away while anything covers the screen.
 Computer keys (Source/ComputerKeys.h, off by default, "computerKeys" setting): by the place of the key, sent through Engine::handleIncomingMidiMessage like MIDI. Not while a name is
 typed or another window has the keyboard. MIDI keyboard buttons (Source/Buttons.h, "midiButtons" setting): MMC and MIDI start/stop work by themselves, control and program messages are taught, notes
 cannot be. Any controller but the pedals can be a button, told from wheels and sliders by how it moves: the owner's GX61 sends 8 for play and 3 for forward, and its stop and back were
@@ -108,7 +110,7 @@ do not move away while their hands are corrected. Hands of many notes (Source/Ha
 (0.12 beats loose, each note measured from the one before), all outlined before anything changes. Only for guessed hands, saved as ordinary HandFixes. A single click acts on mouse up.
 Skipped notes (Note::skip, SongProgress::skipped, asked for by the owner): in the same panel, for every song but not exercises. Silent everywhere, Listen too, and left out of mine(), so
 of waiting, tests and marks. Playing one anyway is no mistake in Wait for me. Back to the start keeps Listen going, and in trouble spots goes to the start of the spot.
-The app opens where it was closed (rememberPlace and reopenPlace in Main.cpp, asked for by the owner): piece, place, hands, speed and loop. Not with --test or --shot. Ode to Joy only the first time, or if a file is gone.
+The app opens where it was closed (rememberPlace and reopenPlace in Main.cpp, asked for by the owner): piece, place, hands, speed and loop. Not with --test or --shot, which start with Ode to Joy. Clair de Lune the first time, or if a file is gone (asked for by the owner).
 Renaming a song (renameSong) renames its file in the library and moves its progress, as progress goes by the file name; names in use are refused.
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.

@@ -52,11 +52,14 @@ public:
     }
 
     // playing with the computer's keyboard, and the buttons of a MIDI keyboard
-    void addInput (bool computerKeys, std::function<void (bool)> onKeys, std::function<void()> onButtons, std::function<void()> onLevel = {}, std::function<void()> onAbout = {})
+    void addInput (bool computerKeys, std::function<void (bool)> onKeys, std::function<void()> onButtons, std::function<void()> onLevel = {}, std::function<void()> onAbout = {}, std::function<void()> onTour = {})
     {
         for (auto* c : std::initializer_list<juce::Component*> { &keys, &buttons }) addAndMakeVisible (c);
         addChildComponent (level);
         addChildComponent (about);
+        addChildComponent (tour);
+        tour.setVisible (onTour != nullptr);
+        tour.onClick = std::move (onTour);
         about.setVisible (onAbout != nullptr);
         about.onClick = std::move (onAbout);
         level.setVisible (onLevel != nullptr);
@@ -74,7 +77,8 @@ public:
         label.setBounds (0, 14, split, 24);
         size.setBounds (split, 14, 160, 24);
         about.setBounds (split + 192, 13, 110, 26);
-        keys.setBounds (split - 4, 44, 290, 26);
+        keys.setBounds (split - 4, 44, 194, 26);
+        tour.setBounds (split + 192, 43, 110, 26);
         buttons.setBounds (split, 74, 186, 26);
         level.setBounds (split + 192, 74, 110, 26);
         audio.setBounds (getLocalBounds().withTrimmedTop (keys.isVisible() ? 108 : 46));
@@ -86,6 +90,6 @@ private:
     juce::Label label { {}, "Keys on your piano:" };
     juce::ComboBox size;
     juce::ToggleButton keys { "Play with the computer keyboard" };
-    juce::TextButton buttons { "MIDI keyboard buttons..." }, level { "Your level..." }, about { "About..." };
+    juce::TextButton buttons { "MIDI keyboard buttons..." }, level { "Your level..." }, about { "About..." }, tour { "Show the tour" };
     juce::AudioDeviceSelectorComponent audio;
 };

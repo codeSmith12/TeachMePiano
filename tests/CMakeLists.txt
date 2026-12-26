@@ -87,6 +87,7 @@ set(FALLING_NOTES_GUI_TESTS
   smooth
   stats
   take
+  tour
   wait
   welcome)
 

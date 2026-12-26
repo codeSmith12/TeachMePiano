@@ -32,7 +32,7 @@ int main()
     const String fur = "built-in:Fur Elise (Beethoven)"; File folder;
 
     open ([&] (MainComponent& m) { m.settingsFile.clear(); folder = m.settingsFile.getFile().getSiblingFile ("progress"); folder.deleteRecursively(); }, false);
-    open ([&] (MainComponent& m) { ok ("Ode to Joy the first time", m.progress.id == "built-in:Ode to Joy" && m.engine.position < 0.01 && m.waiting); m.openPiece (fur); m.choose (1); m.speed.setValue (70); m.goTo (30); });
+    open ([&] (MainComponent& m) { ok ("Clair de Lune the first time", m.progress.id == "built-in:Clair de Lune (Debussy)" && std::abs (m.engine.position - m.wantedNotes (0, 1e9).front().start) < 0.01 && m.waiting); m.openPiece (fur); m.choose (1); m.speed.setValue (70); m.goTo (30); });
     double at = 0;
     open ([&] (MainComponent& m) { at = m.engine.position; ok ("the same song, place, hand and speed", m.progress.id == fur && m.hands == 1 && at >= 30 && at < 33 && m.speed.getValue() == 70 && std::abs (m.engine.speed - 0.7) < 0.001 && m.waiting && ! m.engine.playing); m.setLoop (Loop::section); m.stepNote (1); at = m.engine.position; });
     open ([&] (MainComponent& m) { ok ("a section on a loop, and the place in it", m.loopMode == Loop::section && m.engine.isLooping() && std::abs (m.engine.position - at) < 0.03 && m.engine.getLoopStart() <= at && m.engine.getLoopEnd() > at); m.setWaiting (false); m.setLoop (Loop::twoBars); at = m.engine.getLoopStart(); m.goTo (at + 2); });
@@ -45,7 +45,7 @@ int main()
     open ([&] (MainComponent& m) { m.openPiece (fur); }, false);
     open ([&] (MainComponent& m) { ok ("an automated check leaves it alone", m.progress.id == "My song"); });
     mine.deleteFile();
-    open ([&] (MainComponent& m) { ok ("a song that is gone: as if new, without a message", m.progress.id == "built-in:Ode to Joy" && m.engine.position < 0.01 && ModalComponentManager::getInstance()->getNumModalComponents() == 0); m.settingsFile.setValue ("lastPiece", "scale:C major scale, 1 octave"); m.settingsFile.setValue ("lastFiles", ""); m.settingsFile.setValue ("lastPlace", "x|99|-5|7|-3"); m.keepsPlace = false; });
+    open ([&] (MainComponent& m) { ok ("a song that is gone: as if new, without a message", m.progress.id == "built-in:Clair de Lune (Debussy)" && std::abs (m.engine.position - m.wantedNotes (0, 1e9).front().start) < 0.01 && ModalComponentManager::getInstance()->getNumModalComponents() == 0); m.settingsFile.setValue ("lastPiece", "scale:C major scale, 1 octave"); m.settingsFile.setValue ("lastFiles", ""); m.settingsFile.setValue ("lastPlace", "x|99|-5|7|-3"); m.keepsPlace = false; });
     open ([&] (MainComponent& m) { ok ("odd settings do no harm", m.hands >= 0 && m.hands <= 3 && m.speed.getValue() >= 25 && m.loopMode == Loop::off && m.engine.position < 1); m.settingsFile.clear(); m.keepsPlace = false; });
     dir.deleteRecursively(); folder.deleteRecursively(); std::printf ("%d failed\n", bad); std::fflush (stdout); TerminateProcess (GetCurrentProcess(), (UINT) bad);
 }

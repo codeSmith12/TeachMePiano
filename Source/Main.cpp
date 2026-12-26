@@ -20,6 +20,7 @@
 #include "Look.h"
 #include "WelcomePanel.h"
 #include "AboutPanel.h"
+#include "Tour.h"
 #include "ComputerKeys.h"
 #include "HandOverlay.h"
 #include "Theme.h"
@@ -50,6 +51,10 @@ public:
             addChildComponent (b);
             b->setWantsKeyboardFocus (false);
         }
+        addChildComponent (tourRing);
+        addChildComponent (tour);
+        tour.theme = tourRing.theme = &theme;
+        tour.onEnd = later ([this] { endTour(); });
         addChildComponent (picker);
         picker.onScope = [this] (Repeats::Scope s) { scope = s; showPicker(); };
         picker.onHand  = [this] (int hand) { giveTo (hand); };
@@ -231,15 +236,16 @@ public:
         const auto id = settingsFile.getValue ("lastPiece"), paths = settingsFile.getValue ("lastFiles");
         const auto place = StringArray::fromTokens (settingsFile.getValue ("lastPlace"), "|", "");
         keepsPlace = true;
-        if (id.isEmpty()) return;
+        const auto asNew = [this] { openPiece (String (SongLibrary::builtIn) + "Clair de Lune (Debussy)"); };       // the first thing people see
+        if (id.isEmpty()) return asNew();
         if (paths.isNotEmpty())                                 // your own song. If it is gone, start as if new, without a message
         {
             const auto files = StringArray::fromLines (paths);
-            for (auto& f : files) if (! File::isAbsolutePath (f) || ! File (f).existsAsFile()) return;
-            if (! (files.size() == 2 ? loadHands (HandFiles (File (files[0]), File (files[1]))) : loadSong (File (files[0])))) return;
+            for (auto& f : files) if (! File::isAbsolutePath (f) || ! File (f).existsAsFile()) return asNew();
+            if (! (files.size() == 2 ? loadHands (HandFiles (File (files[0]), File (files[1]))) : loadSong (File (files[0])))) return asNew();
         }
-        else if (! id.startsWith (SongLibrary::builtIn) && ! isExerciseId (id)) return;
-        else if (! openPiece (id)) return;
+        else if (! id.startsWith (SongLibrary::builtIn) && ! isExerciseId (id)) return asNew();
+        else if (! openPiece (id)) return asNew();
         if (place.size() != 5) return;
         const auto inSong = [this] (const String& s) { const double b = s.getDoubleValue(); return b >= 0 && b < engine.song.length ? b : 0.0; };
         choose (jlimit (0, 3, place[1].getIntValue()));
@@ -277,12 +283,66 @@ public:
 
     void skipWelcome()
     {
-        if (! settingsFile.containsKey ("skill")) settingsFile.setValue ("skill", "none");
+        const bool first = ! settingsFile.containsKey ("skill");
+        if (first) settingsFile.setValue ("skill", "none");
         closeProgress();
+        if (first) startTour();
+    }
+
+    //==============================================================================
+    // The tour. Learning a song in the order that works best, then what else there is.
+    void startTour()
+    {
+        if (isGoing()) togglePlay();
+        if (drill.active) stopDrill (false, true);
+        endTest();
+        stopHearBack();
+        closeCard();
+        closeProgress();
+        closePopovers();
+        closePicker();
+        const auto song = progress.id;
+        tour.start ({
+            { nullptr, "Welcome to TeachMePiano", "Notes fall towards the keys and show you what to play. This short tour shows how to learn a song with it. Try the buttons as we go, and take your time.", {} },
+            { &library, "Choose a song", "Songs has 41 pieces, from beginner to expert, and opens your own MIDI files. If you are new to the piano, pick one of the beginner songs.", [this, song] { return progress.id != song; } },
+            { &listen, "Listen first", "Click Listen to hear how the song should sound. There is nothing to play yet. Click it again to stop.", [this] { return listening; } },
+            { &right, "Start with one hand", "Click Right to learn only the right hand, and play each note when it reaches the keys. If it is too fast, move the speed slider to the left.", [this] { return hands == 1; } },
+            { &left, "Then swap", "When the right hand feels easy, click Left and do the same with the left hand.", [this] { return hands == 2; } },
+            { &both, "Put them together", "Click Both to play with two hands. Play to the end of the song to see a score for each hand, and to earn stars.", [this] { return hands == 3; } },
+            { &wait, "Wait for me", "While this is on, the song waits until you press the right keys. Turn it off when you are ready to keep up with the music.", [this, was = waiting]() mutable { const bool changed = ! listening && was != waiting; return changed; } },
+            { &memoryMenu, "Play it from memory", "Under Memory you can hide the notes little by little, or take the memory test and play with nothing to read from.", [this] { return memoryPopover.isVisible() || test != nullptr; } },
+            { &scales, "Exercises", "Scales, chords and arpeggios to train your fingers, and ear training to recognize what you hear.", [this] { return isExercise() || earPanel != nullptr || (scaleList != nullptr && scaleList->isVisible()); } },
+            { &planButton, "Daily plan", "Not sure what to practice today? The daily plan picks exercises and songs for you, based on what you have played.\n\nThat is all. Have fun! You can see this tour again from Settings.", [this] { return planPanel != nullptr; } } });
+        placeTour();
+        grabKeyboardFocus();
+    }
+
+    void endTour()
+    {
+        tour.stop();
+        tourRing.setVisible (false);
+    }
+
+    // Under the buttons, below whatever else is there. Away while something covers the screen, and one line while you play.
+    void placeTour()
+    {
+        if (! tour.isOn()) return;
+        tour.follow (isGoing() || clock() - lastKeyTime < 4);
+        const bool show = ! hasPanel() && test == nullptr && card == nullptr && ! picker.isVisible() && ! replayMode;
+        auto* target = tour.step().target;
+        tourRing.setVisible (show && target != nullptr);
+        tour.setVisible (show);
+        if (! show) return;
+        int y = (showNotes.isVisible() ? hiddenBannerBounds().getBottom() : drill.active ? drillBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : stripBottom) + 8;
+        for (auto* p : popovers()) if (p->isVisible()) y = jmax (y, p->getBottom() + 8);
+        const int middle = target != nullptr ? target->getBounds().getCentreX() : getWidth() / 2;
+        tour.setTopLeftPosition (jlimit (10, jmax (10, getWidth() - tour.getWidth() - 10), middle - tour.getWidth() / 2), y);
+        if (target != nullptr) tourRing.setBounds (target->getBounds().expanded (4));
     }
 
     void useSkill (const Skill& s)
     {
+        const bool first = ! settingsFile.containsKey ("skill");
         settingsFile.setValue ("skill", s.id);
         settingsFile.setValue ("fingers", s.fingers);
         settingsFile.setValue ("hands", s.hands);
@@ -293,6 +353,7 @@ public:
         closeProgress();
         setWaiting (s.wait);
         refresh();
+        if (first) startTour();
     }
 
     // a built-in piano that is not remembered, for --test
@@ -420,6 +481,7 @@ public:
         if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
         if (card != nullptr && k == KeyPress::escapeKey) { closeCard(); return true; }
         if (k == KeyPress::escapeKey && picker.isVisible()) { closePicker(); return true; }
+        if (k == KeyPress::escapeKey && tour.isOn()) { endTour(); return true; }
         if (letter == 'z' && k.getModifiers().isCommandDown() && ! k.getModifiers().isShiftDown()) { undoSwitch(); return true; }
         if (k == KeyPress::spaceKey)     { togglePlay(); return true; }
         if (letter == (usesComputerKeys() ? 'n' : 'h')) { giveHint(); return true; }
@@ -1266,6 +1328,7 @@ private:
         memoryMenu.setToggleState (! hidden.empty(), dontSendNotification);
         placeHiddenBanner();
         placePicker();
+        placeTour();
         planButton.setToggleState (planRun.on, dontSendNotification);
         speed.setTooltip ("Speed: " + String (roundToInt (speed.getValue())) + "% of the song's own " + String (roundToInt (engine.song.bpmAt (engine.position))) + " BPM");
         std::vector<Engine::Key> messages;
@@ -4518,6 +4581,10 @@ private:
             if (safe != nullptr) about.dialogBackgroundColour = safe->theme->window();
             about.resizable = false;
             about.launchAsync();
+        }, [safe, box = Component::SafePointer<Component> (panel)]
+        {
+            if (box != nullptr) if (auto* window = box->findParentComponentOfClass<DialogWindow>()) window->exitModalState (0);
+            if (safe != nullptr) safe->startTour();
         });
         o.content.setOwned (panel);
         o.dialogTitle = "Settings";
@@ -4590,6 +4657,8 @@ private:
     ActiveDrill drill;
     std::map<double, double> moments;   // for each start of a note, the moment it belongs to
     Pass pass;
+    TourRing tourRing;
+    TourCard tour;
     String notice;
     double noticeUntil = 0;
     std::set<double> hidden, hinted;    // when hidden notes start, and those you asked to see

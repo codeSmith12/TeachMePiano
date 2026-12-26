@@ -166,6 +166,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/ProgressView.h the result card and the progress screen
 - Source/Drill.h trouble-spot selection, speed progression and loop-wrap key handling (no UI, reusable)
 - Source/Take.h last-playthrough capture and grading overlay for Hear it back (no UI, reusable)
+- Source/Tour.h the tour shown at the first start
 - Source/PickList.h the filterable list both windows use
 - Source/Main.cpp  window, falling notes, practice logic
 
