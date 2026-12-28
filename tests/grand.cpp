@@ -29,7 +29,7 @@ int main()
  ok ("plain tone before a piano is chosen", ! m.engine.hasPiano() && ! m.pianoWindow.isEnabled());
  m.tryPiano(); ok ("--test does not remember it", m.pianoFile.isEmpty() && ! m.settingsFile.containsKey ("piano"));
  const auto t0 = GetTickCount64(); while (! m.engine.hasPiano() && GetTickCount64() - t0 < 8000) loop (5); std::printf ("ready after %d ms\n", (int) (GetTickCount64() - t0)); ok ("recordings load", m.engine.hasPiano());
- m.reopenPiano(); ok ("first start uses the bright grand", String (m.builtInPiano->id) == "built-in:bright" && m.settingsFile.getValue ("piano") == "built-in:bright" && m.pianoWindow.isEnabled());
+ m.reopenPiano(); ok ("first start uses the dark grand", String (m.builtInPiano->id) == "built-in:dark" && m.settingsFile.getValue ("piano") == "built-in:dark" && m.pianoWindow.isEnabled());
  m.choosePlugin(); loop (200); { auto& l = m.pianoList->list; ok ("listed first", l.all.size() >= 3 && l.all[0].name == "Bright grand" && l.all[1].name == "Dark grand" && l.all[2].name == "Soft felt"); l.onChoose ("built-in:dark"); } loop (200);
  ok ("choosing one opens its panel", m.pianoPanel != nullptr && m.pianoPanel->isVisible() && ! m.pianoList->isVisible() && String (m.builtInPiano->id) == "built-in:dark" && std::abs (m.pianoPanel->panel.reverb.getValue() - 35) < 0.1);
  { auto& p = m.pianoPanel->panel; auto i = p.createComponentSnapshot (p.getLocalBounds()); File f = out.getChildFile ("grand.png"); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (i, o);

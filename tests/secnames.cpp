@@ -29,16 +29,17 @@ int main()
     auto menuTexts = [&] (int i) { PopupMenu p; m.addSectionItems (p, i); StringArray a; for (PopupMenu::MenuItemIterator it (p); it.next();) a.add (it.getItem().text); return a.joinIntoString ("|"); };
 
     m.openPiece ("built-in:Amazing Grace"); const auto original = names(); std::printf ("      %s\n", original.toRawUTF8());
-    m.openPiece ("built-in:Ode to Joy"); is ("to begin with", "Bars 1-8@0 | Bars 9-16@32");
+    const String own ("Part A@0 | Part A again@16 | Part B@32 | Part A, last time@48"); auto two = [&] { m.changeSections ([] (Song& s) { s.sections.clear(); s.prepareSections(); }); };
+    m.openPiece ("built-in:Ode to Joy"); is ("to begin with", own); two(); is ("two, named after their bars", "Bars 1-8@0 | Bars 9-16@32");
     set (0, "Verse"); is ("rename", "Verse@0 | Bars 9-16@32"); ok ("on its button", m.sectionButtons[0]->getButtonText() == "Verse");
     set (16, "Chorus"); is ("a new one", "Verse@0 | Chorus@16 | Bars 9-16@32"); set (40, "Outro"); is ("the bars in the others' names follow", "Verse@0 | Chorus@16 | Bars 9-10@32 | Outro@40"); ok ("four buttons", m.sectionButtons.size() == 4); loop (40); shot ("sec_1.png");
     ok ("menu", menuTexts (2) == "Rename Bars 9-10|Remove Bars 9-10 (joins the one before)|Keep only the sections with names||Put back the original sections");
     m.openPiece ("built-in:Hot Cross Buns"); ok ("other songs keep theirs", ! names().contains ("Verse")); m.openPiece ("built-in:Ode to Joy"); is ("saved", "Verse@0 | Chorus@16 | Bars 9-10@32 | Outro@40"); ok ("and still not named by you", m.engine.song.sections[2].automatic && ! m.engine.song.sections[1].automatic);
     m.changeSections ([] (Song& s) { s.removeAutomaticSections(); }); is ("only those with names", "Verse@0 | Chorus@16 | Outro@40"); m.changeSections ([] (Song& s) { s.removeSection (1); }); is ("remove one", "Verse@0 | Outro@40"); m.changeSections ([] (Song& s) { s.removeSection (0); }); is ("remove the first", "Outro@0"); m.changeSections ([] (Song& s) { s.removeSection (0); }); is ("one is always left", "Outro@0");
-    m.restoreSections(); is ("put back", "Bars 1-8@0 | Bars 9-16@32"); m.openPiece ("built-in:Hot Cross Buns"); m.openPiece ("built-in:Ode to Joy"); is ("also after opening it again", "Bars 1-8@0 | Bars 9-16@32"); ok ("nothing left behind", m.progress.ownSections.empty());
+    m.restoreSections(); is ("put back", own); m.openPiece ("built-in:Hot Cross Buns"); m.openPiece ("built-in:Ode to Joy"); is ("also after opening it again", own); ok ("nothing left behind", m.progress.ownSections.empty());
 
     // levels for learning by heart
-    m.choose (3); m.setSectionLevel (0, 5); m.setSectionLevel (1, 3); m.progress.section (0, 3).fading.clean = 2; m.progress.section (32, 3).fading.clean = 1; set (32, "Chorus"); ok ("renaming keeps levels", m.knowsSection (0) && m.sectionLevel (1) == 3 && m.progress.findSection (32, 3)->name == "Chorus" && m.progress.findSection (32, 3)->fading.clean == 1);
+    two(); m.choose (3); m.setSectionLevel (0, 5); m.setSectionLevel (1, 3); m.progress.section (0, 3).fading.clean = 2; m.progress.section (32, 3).fading.clean = 1; set (32, "Chorus"); ok ("renaming keeps levels", m.knowsSection (0) && m.sectionLevel (1) == 3 && m.progress.findSection (32, 3)->name == "Chorus" && m.progress.findSection (32, 3)->fading.clean == 1);
     set (16, "Bridge"); ok ("splitting: same level, but not known any more", m.sectionLevel (0) == 5 && ! m.knowsSection (0) && m.sectionLevel (1) == 1 && m.sectionLevel (2) == 3); m.changeSections ([] (Song& s) { s.removeSection (2); }); ok ("a level goes with its section", m.progress.findSection (32, 3) == nullptr && m.progress.sections.size() <= 2);
     m.restoreSections(); m.setByHeart (false);
 
@@ -55,6 +56,21 @@ int main()
     m.askForName ("x", "y", [] (String) {}); m.openPiece ("built-in:Hot Cross Buns"); ok ("another song closes it", m.nameBox == nullptr); m.openPiece ("built-in:Ode to Joy");
 
     m.openPiece ("scale:C major scale, 1 octave"); { const auto was = names(); set (4, "No"); ok ("not for exercises", names() == was); } m.openPiece ("built-in:Ode to Joy"); m.startTest (false); { const auto was = names(); set (8, "No"); ok ("not during a test", names() == was); } m.endTest();
+
+    // your own song: sections found by the app, unless the file has names
+    {
+        const File dir = File::createTempFile ("own"); dir.createDirectory(); const File plain = dir.getChildFile ("Plain march.mid"), named = dir.getChildFile ("Named march.mid");
+        for (auto& b : builtInSongs()) if (String (b.name).startsWith ("Turkish")) { named.replaceWithData (b.data, (size_t) b.size); MemoryInputStream i (b.data, (size_t) b.size, false); MidiFile in, f; in.readFrom (i); f.setTicksPerQuarterNote (in.getTimeFormat());
+            for (int t = 0; t < in.getNumTracks(); ++t) { MidiMessageSequence q; for (auto* e : *in.getTrack (t)) if (! (e->message.isMetaEvent() && e->message.getMetaEventType() == 6)) q.addEvent (e->message); f.addTrack (q); } FileOutputStream o (plain); f.writeTo (o); }
+        m.loadSong (named); ok ("names in the file are used", ! m.suggested && names().startsWith ("Theme@0"));
+        m.loadSong (plain); const auto found = names(); std::printf ("      %s\n", found.toRawUTF8()); ok ("without names: parts", m.suggested && found.startsWith ("Part A@0 | ") && m.progress.ownSections.empty() && ! found.contains ("Bars")); loop (40); shot ("sec_found.png");
+        ok ("the menu offers 8 bars", menuTexts (0).contains ("Use a section every 8 bars instead") && ! menuTexts (0).contains ("Put back"));
+        m.changeSections ([] (Song& s) { s.sections.clear(); s.prepareSections(); }); ok ("8 bars", names().startsWith ("Bars 1-8@0") && menuTexts (0).contains ("Put back the suggested sections") && ! menuTexts (0).contains ("every 8 bars"));
+        m.openPiece ("built-in:Hot Cross Buns"); ok ("not for built-in songs", ! m.suggested); m.loadSong (plain); ok ("8 bars are kept", names().startsWith ("Bars 1-8@0")); m.restoreSections(); ok ("and back", names() == found);
+        m.setLoop (MainComponent::LoopMode::section); ok ("they can be looped", m.engine.isLooping() && std::abs (m.engine.getLoopEnd() - m.engine.song.sections[1].start) < 0.01); m.setLoop (MainComponent::LoopMode::off);
+        m.openPiece ("built-in:Hot Cross Buns"); { auto p = m.store.load ("Plain march"); p.byHeart = true; p.section (16, 3).fading.level = 4; m.store.save (p); } m.loadSong (plain); { bool there = false; for (auto& s : m.engine.song.sections) there |= std::abs (s.start - 16) < 0.02; ok ("what you know by heart keeps its section", there); }
+        m.openPiece ("built-in:Ode to Joy"); m.store.fileFor ("Plain march").deleteFile(); m.store.fileFor ("Named march").deleteFile(); dir.deleteRecursively();
+    }
 
     // markers of a file, and odd progress files
     { Song s; s.beatsPerBar = 4; s.length = 64; s.sections = { { 0, "Verse" }, { 32, "Chorus" } }; s.prepareSections(); ok ("markers count as names", ! s.sections[0].automatic && ! s.sections[1].automatic); }

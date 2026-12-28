@@ -46,6 +46,7 @@ set(FALLING_NOTES_LOGIC_TESTS
   lib
   lim
   mem
+  parts
   ped
   plan
   sl
@@ -75,6 +76,7 @@ set(FALLING_NOTES_GUI_TESTS
   look
   memtest
   met
+  named
   pair
   pedpic
   planrun

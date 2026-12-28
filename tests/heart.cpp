@@ -53,7 +53,7 @@ int main()
     auto stepsIn = [&] (int i) { std::set<double> s; for (auto& n : m.sectionNotes (i)) s.insert (n.start); return (int) s.size(); };
     auto lvl = [&] (int i) { return m.sectionLevel (i); };
 
-    open ("built-in:Ode to Joy"); m.choose (3); m.setWaiting (true);
+    open ("built-in:Ode to Joy"); m.changeSections ([] (Song& s) { s.sections.clear(); s.prepareSections(); }); m.choose (3); m.setWaiting (true);     // two sections, named after their bars
     ok ("off to begin with", ! m.fades() && m.hidden.empty() && m.levelButton.isVisible() && m.levelButton.getButtonText() == "Off" && m.engine.song.sections.size() == 2);
     playWait (999); m.playAgain(); playWait (999); m.playAgain(); ok ("two clean runs hide nothing while off", m.hidden.empty() && m.progress.sections.empty() && m.progress.runs.size() == 2 && m.progress.runs[1].level == 1);
 
@@ -120,7 +120,7 @@ int main()
       open ("scale:C major scale, 1 octave"); ok ("same height for every song", m.songBar().getBottom() <= m.stripBottom && m.stripBottom - m.songBar().getY() == strip - bar.getY()); m.progressChanged = false; open ("built-in:Hot Cross Buns"); m.progressChanged = false; folder.deleteRecursively(); }
 
     // the practice plan
-    { SongProgress s; s.id = "built-in:Ode to Joy"; s.byHeart = true; auto& a = s.section (0, 3); a.fading.level = 5; a.fading.clean = 2; a.when = 5; a.name = "Bars 1-8"; auto& b = s.section (32, 3); b.fading.level = 3; b.when = 9; b.name = "Bars 9-16"; m.store.save (s); }
+    { SongProgress s; s.id = "built-in:Ode to Joy"; s.byHeart = true; auto& a = s.section (0, 3); a.fading.level = 5; a.fading.clean = 2; a.when = 5; a.name = "Bars 1-8"; auto& b = s.section (32, 3); b.fading.level = 3; b.when = 9; b.name = "Bars 9-16"; s.ownSections = { { 0, "", true }, { 32, "", true } }; m.store.save (s); }
     open ("built-in:Hot Cross Buns"); m.setWaiting (true); m.showPlan(); { auto plan = m.planPanel->getPlan(); size_t at = 99; for (size_t i = 0; i < plan.items.size(); ++i) if (plan.items[i].kind == Plan::memory) at = i; ok ("the plan offers the section you are learning", at < 99 && plan.items[at].now().section == 32 && plan.items[at].now().reason.startsWith ("Bars 9-16, level 3 of 5")); loop (40); shot ("heart_plan.png"); m.startPlan (plan); m.startPlanPart (at); }
     loop (40); ok ("and opens it on a loop", m.progress.id == "built-in:Ode to Joy" && m.engine.isLooping() && std::abs (m.engine.getLoopStart() - 32) < 0.01 && m.pass.active && m.waiting); playWait (stepsIn (1)); ok ("time left: it goes on", m.card == nullptr); m.planRun.played = 1e4; playWait (3); ok ("time up: not in the middle", m.card == nullptr); playWait (stepsIn (1) - 3); loop (40); ok ("but at the end of a time around", m.card != nullptr && m.card->content.title == "Time for the next part" && (m.card->content.buttons[0].first == "Next part" || m.card->content.buttons[0].first == "Finish plan")); shot ("heart_next.png"); m.closeCard(); m.planRun.on = false;
 

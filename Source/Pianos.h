@@ -32,8 +32,11 @@ struct PianoStyle
     static const PianoStyle& find (const juce::String& piano)
     {
         for (auto& s : all()) if (piano == s.id) return s;
-        return all().front();
+        return standard();
     }
+
+    // The one a new player hears: it suits Clair de Lune, the first song (asked for by the owner).
+    static const PianoStyle& standard() { return all()[1]; }
 };
 
 // The recordings, unpacked. Every third key from A0 to C8 was recorded, each at three loudnesses.

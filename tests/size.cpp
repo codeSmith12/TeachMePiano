@@ -35,6 +35,21 @@ int main()
  for (auto& s : PianoSize::all()) { m.settingsFile.setValue ("keys", s.keys); openIt ("Mary Had a Little Lamb"); int lo = s.lowest, hi = s.highest(); const bool more = PianoSize::fit (m.engine.song.notes, lo, hi); std::printf ("%d keys: shows %d to %d%s\n", s.keys, range().first, range().second, more ? " (song needs more)" : ""); ok ("shows the right keys", range() == std::make_pair (lo, hi) && (more || (lo == s.lowest && hi == s.highest())) && ! isBlackKey (lo) && ! isBlackKey (hi)); }
  m.settingsFile.setValue ("keys", 49); openIt ("Hot Cross Buns"); hands (true); m.setSize (1900, 1000); loop (80); shot ("sz_49wide.png"); m.setSize (1200, 720); openIt ("Ballade No. 4 (Chopin)"); ok ("a wide song is widened and says so", range().first < 36 && m.sizeText().isNotEmpty()); shot ("sz_49song.png");
  { SettingsPanel p (m.devices, 61, [&] (int k) { m.settingsFile.setValue ("keys", k); }); p.setVisible (true); auto i = p.createComponentSnapshot (p.getLocalBounds()); File f = out.getChildFile ("sz_set.png"); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (i, o); p.size.setSelectedId (37, sendNotificationSync); ok ("the setting is kept", m.settingsFile.getIntValue ("keys") == 37); }
+ { // the library says which songs do not fit
+   const auto& s61 = PianoSize::find (61); const auto& s25 = PianoSize::find (25);
+   ok ("fits: nothing said", s61.remark (36, 96).isEmpty() && PianoSize::find (88).remark (10, 120).isEmpty() && s61.remark (127, 0).isEmpty());
+   ok ("octave buttons are enough", s61.remark (30, 80) == "use octave down" && s61.remark (50, 98) == "use octave up" && s25.remark (26, 40) == "use octave down x2");
+   ok ("needs a bigger piano", s61.remark (28, 100) == "needs 73 keys" && s61.remark (21, 108) == "needs 88 keys" && s25.remark (40, 80) == "needs 49 keys");
+   bool same = true; const double t0 = Time::getMillisecondCounterHiRes(); double quick = 0;
+   for (auto& s : builtInSongs()) { MemoryInputStream i (s.data, (size_t) s.size, false), j (s.data, (size_t) s.size, false); Song x, y; const double t = Time::getMillisecondCounterHiRes(); x.load (i, s.name, true); quick += Time::getMillisecondCounterHiRes() - t; y.load (j, s.name); same = same && x.notes.size() == y.notes.size() && PianoSize::range (x.notes) == PianoSize::range (y.notes); }
+   std::printf ("all songs: quick %.0f ms, full %.0f ms\n", quick, Time::getMillisecondCounterHiRes() - t0 - quick); ok ("reading quickly finds the same notes", same);
+   m.setPianoSize (61); m.showLibrary(); auto& l = m.songList->list; loop (100);
+   auto pic = [&] (const char* n) { auto i = l.createComponentSnapshot (l.getLocalBounds()); File f = out.getChildFile (n); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (i, o); };
+   const String wide = String (SongLibrary::builtIn) + "Ballade No. 4 (Chopin)", easy = String (SongLibrary::builtIn) + "Hot Cross Buns";
+   ok ("the list says so", l.choice.getSelectedId() == 61 && l.remarkFor (wide) == "needs 88 keys" && l.remarkFor (easy).isEmpty()); l.list.scrollToEnsureRowIsOnscreen (26); pic ("sz_list61.png");
+   l.choice.setSelectedId (88, sendNotificationSync); ok ("choosing the size there changes it everywhere", m.settingsFile.getIntValue ("keys") == 88 && l.remarkFor (wide).isEmpty()); l.choice.setSelectedId (25, sendNotificationSync); l.list.scrollToEnsureRowIsOnscreen (0); pic ("sz_list25.png");
+   MemoryInputStream i (BinaryData::HotCrossBuns_mid, BinaryData::HotCrossBuns_midSize, false); Song x; x.load (i, {}, true); m.setPianoSize (61); m.librarySkips.clear(); const auto [lo, hi] = PianoSize::range (x.notes); for (auto& n : x.notes) if (n.pitch == lo) m.librarySkips[easy].push_back ({ n.start, n.pitch });
+   m.sizeTextFor (easy); bool narrower = false; for (auto& [k, r] : m.songRanges) narrower = narrower || (k.startsWith (easy + "|") && r.first > lo && r.second == hi); ok ("skipped notes do not count", narrower); m.songList->setVisible (false); }
  // the other windows follow the theme, side by side: settings, song list, piano panel
  { Image all (Image::ARGB, 1500, 5 * 530, true); int y = 0; bool readable = true, themed = true;
    for (auto& t : Theme::all())

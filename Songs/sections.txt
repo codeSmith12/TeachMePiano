@@ -1,0 +1,324 @@
+# The sections of the built-in songs: song, where it starts, name. Put into the songs by Songs/add_sections.pl.
+# 9 is the start of bar 9, as the app counts them. 9+1.5 is one and a half quarter notes later, for parts that begin with an upbeat.
+# The other beginner songs have theirs in make_songs.ps1.
+HotCrossBuns 1 First time
+HotCrossBuns 5 Second time
+
+OdeToJoy 1 Part A
+OdeToJoy 5 Part A again
+OdeToJoy 9 Part B
+OdeToJoy 13 Part A, last time
+
+OldFrenchSong 1 Tune
+OldFrenchSong 9+1.5 Tune again
+OldFrenchSong 18 Middle
+OldFrenchSong 25+1.5 Tune returns
+
+ForeignLands 1 Tune
+ForeignLands 9 Middle
+ForeignLands 15 Tune returns
+
+BurgmullerArabesque 1 Theme
+BurgmullerArabesque 11 Theme again
+BurgmullerArabesque 19 Middle
+BurgmullerArabesque 27 Theme returns
+BurgmullerArabesque 35 Middle again
+BurgmullerArabesque 43 Theme, last time
+BurgmullerArabesque 50 Ending
+
+PreludeInC 1 Opening
+PreludeInC 5 Moving to G
+PreludeInC 12 Back to C
+PreludeInC 20 Tension builds
+PreludeInC 24 Long low G
+PreludeInC 32 Ending
+
+Gymnopedie1 1 First tune
+Gymnopedie1 13 First tune, part 2
+Gymnopedie1 22 Second tune
+Gymnopedie1 32 First ending
+Gymnopedie1 40 First tune again
+Gymnopedie1 52 Part 2 again
+Gymnopedie1 61 Second tune again
+Gymnopedie1 71 Last ending
+
+PreludeInA 1 Line 1
+PreludeInA 5+2 Line 2
+PreludeInA 9+2 Line 3
+PreludeInA 13+2 Line 4
+
+PreludeInEMinor 1 Opening
+PreludeInEMinor 10 Turning back
+PreludeInEMinor 14 Opening returns
+PreludeInEMinor 17 Loudest part
+PreludeInEMinor 20 Ending
+
+BurgmullerBallade 1 Theme
+BurgmullerBallade 19 Build-up
+BurgmullerBallade 31 Gentle middle
+BurgmullerBallade 45+0.5 Bridge
+BurgmullerBallade 57 Theme returns
+BurgmullerBallade 75 Build-up again
+BurgmullerBallade 87 Ending
+
+SonatinaMinuet 1 Theme
+SonatinaMinuet 9+2 Theme, part 2
+SonatinaMinuet 21+2 First episode
+SonatinaMinuet 37 Episode, part 2
+SonatinaMinuet 48+2 Theme returns
+SonatinaMinuet 68+2 Second episode
+SonatinaMinuet 88+2 Theme, last time
+SonatinaMinuet 108+2 Ending
+
+FurElise 1 Theme
+FurElise 9+1 Theme again
+FurElise 17+0.75 Longer theme
+FurElise 31+0.75 Longer theme again
+FurElise 45+0.75 Bright part
+FurElise 53 Quick notes
+FurElise 60+1 Theme returns
+FurElise 82 Stormy part
+FurElise 100 Long run
+FurElise 105 Theme, last time
+
+Entertainer 1 Intro
+Entertainer 4+1.5 Part A
+Entertainer 20+1.5 Part A repeat
+Entertainer 36+1.25 Part B
+Entertainer 52+1.25 Part B repeat
+Entertainer 68+1.5 Part A returns
+Entertainer 85 Part C
+Entertainer 101 Part C repeat
+Entertainer 117 Bridge
+Entertainer 121 Part D
+Entertainer 137 Part D repeat
+
+WaltzInBMinor 1 Theme
+WaltzInBMinor 17 Theme again
+WaltzInBMinor 33+1.5 Second tune
+WaltzInBMinor 49+2.5 Theme, varied
+WaltzInBMinor 65+1.5 Second tune repeat
+WaltzInBMinor 81+2.5 Varied repeat
+WaltzInBMinor 97+2 Major part
+WaltzInBMinor 113+2 Major, part 2
+WaltzInBMinor 129+2 Theme returns
+WaltzInBMinor 145+1.5 Second tune returns
+WaltzInBMinor 161+2.5 Varied, last time
+
+TurkishMarch 1 Theme
+TurkishMarch 9+1 Theme, part 2
+TurkishMarch 17+1 Theme, part 3
+TurkishMarch 25+1 March
+TurkishMarch 33+1 Running notes
+TurkishMarch 41+1 Running, part 2
+TurkishMarch 49+1 Running, part 3
+TurkishMarch 57+1 March again
+TurkishMarch 65+1 Theme returns
+TurkishMarch 89+1 March, varied
+TurkishMarch 105+1 Coda
+TurkishMarch 118 Coda, quiet part
+TurkishMarch 125 Ending
+
+RaindropPrelude 1 Theme
+RaindropPrelude 9 Theme, part 2
+RaindropPrelude 20 Theme again
+RaindropPrelude 28 Dark middle
+RaindropPrelude 44 Dark middle repeat
+RaindropPrelude 60 Dark, part 2
+RaindropPrelude 76 Theme returns
+RaindropPrelude 80 Ending
+
+PathetiqueAdagio 1 Theme
+PathetiqueAdagio 9 Theme, higher
+PathetiqueAdagio 16+1.875 First episode
+PathetiqueAdagio 29 Theme returns
+PathetiqueAdagio 36+1.5 Minor episode
+PathetiqueAdagio 44 Episode, part 2
+PathetiqueAdagio 51 Theme in triplets
+PathetiqueAdagio 59 Triplets, higher
+PathetiqueAdagio 66+1.5 Ending
+
+DebussyArabesque 1 Intro
+DebussyArabesque 6 Main tune
+DebussyArabesque 17 Rising part
+DebussyArabesque 26 Second idea
+DebussyArabesque 39 Middle
+DebussyArabesque 47 Middle, part 2
+DebussyArabesque 55 Middle again
+DebussyArabesque 63 Middle, louder
+DebussyArabesque 71 Intro returns
+DebussyArabesque 76 Main tune returns
+DebussyArabesque 87 Rising part returns
+DebussyArabesque 99 Ending
+
+MapleLeafRag 1 Part A
+MapleLeafRag 17+1.5 Part A repeat
+MapleLeafRag 34 Part B
+MapleLeafRag 50 Part B repeat
+MapleLeafRag 65+1.5 Part A returns
+MapleLeafRag 81+1.5 Part C
+MapleLeafRag 98 Part C repeat
+MapleLeafRag 114 Part D
+MapleLeafRag 130 Part D repeat
+
+ClairDeLune 1 Opening
+ClairDeLune 9 Opening, part 2
+ClairDeLune 15 Rising chords
+ClairDeLune 27 Flowing part
+ClairDeLune 37 Climax
+ClairDeLune 43 Calming down
+ClairDeLune 51 Opening returns
+ClairDeLune 59 Part 2 returns
+ClairDeLune 66 Ending
+
+PathetiqueRondo 1 Theme
+PathetiqueRondo 19 Bridge
+PathetiqueRondo 26 Second theme
+PathetiqueRondo 44+3 Quiet chords
+PathetiqueRondo 52 Triplets
+PathetiqueRondo 62+2.5 Theme returns
+PathetiqueRondo 79+2.5 Calm episode
+PathetiqueRondo 96 Episode, part 2
+PathetiqueRondo 104 Build-up
+PathetiqueRondo 121+2.5 Theme, third time
+PathetiqueRondo 129+0.5 Bridge again
+PathetiqueRondo 134+1 Second theme again
+PathetiqueRondo 154+3 Quiet chords again
+PathetiqueRondo 172 Theme, last time
+PathetiqueRondo 183 Coda
+PathetiqueRondo 203+3 Ending
+
+ImpromptuInEFlat 1 Running theme
+ImpromptuInEFlat 25 Minor turn
+ImpromptuInEFlat 52 Theme returns
+ImpromptuInEFlat 64 High climb
+ImpromptuInEFlat 83 Fiery middle
+ImpromptuInEFlat 103 Middle, part 2
+ImpromptuInEFlat 127 Fiery middle again
+ImpromptuInEFlat 147 Fading away
+ImpromptuInEFlat 159 Way back
+ImpromptuInEFlat 169 Running theme again
+ImpromptuInEFlat 193 Minor turn again
+ImpromptuInEFlat 220 Theme, last time
+ImpromptuInEFlat 232 High climb again
+ImpromptuInEFlat 251 Coda
+
+EtudeOp25No2 1 Theme
+EtudeOp25No2 10 Theme, part 2
+EtudeOp25No2 21 Theme again
+EtudeOp25No2 29 Part 2 again
+EtudeOp25No2 39 Middle
+EtudeOp25No2 52 Theme returns
+EtudeOp25No2 60 Last climb
+EtudeOp25No2 67 Ending
+
+EtudeOp25No1 1 Theme
+EtudeOp25No1 10 Theme again
+EtudeOp25No1 18 Middle
+EtudeOp25No1 27 Build-up
+EtudeOp25No1 37 Coming home
+EtudeOp25No1 45 Ending
+
+EtudeOp10No9 1 Theme
+EtudeOp10No9 9 Theme again
+EtudeOp10No9 17 Middle
+EtudeOp10No9 29 Climax
+EtudeOp10No9 37 Theme returns
+EtudeOp10No9 45 Theme, higher
+EtudeOp10No9 56+2.5 Echoes
+EtudeOp10No9 65 Ending
+
+FantaisieImpromptu 1 Intro
+FantaisieImpromptu 5 Fast theme
+FantaisieImpromptu 13 Second tune
+FantaisieImpromptu 25 Fast theme returns
+FantaisieImpromptu 37 Way down
+FantaisieImpromptu 41 Slow melody
+FantaisieImpromptu 51 Slow melody again
+FantaisieImpromptu 59 Slow, part 2
+FantaisieImpromptu 63 Slow, third time
+FantaisieImpromptu 71 Slow, part 2 again
+FantaisieImpromptu 75 Slow, last time
+FantaisieImpromptu 83 Fast theme again
+FantaisieImpromptu 91 Second tune again
+FantaisieImpromptu 103 Fast, last time
+FantaisieImpromptu 115 Way down again
+FantaisieImpromptu 119 Coda
+FantaisieImpromptu 129 Ending
+
+RevolutionaryEtude 1 Intro
+RevolutionaryEtude 9 Theme
+RevolutionaryEtude 19 Theme again
+RevolutionaryEtude 29 Middle
+RevolutionaryEtude 37 Build-up
+RevolutionaryEtude 41 Intro returns
+RevolutionaryEtude 49 Theme returns
+RevolutionaryEtude 59 Theme, last time
+RevolutionaryEtude 69 Calming down
+RevolutionaryEtude 77 Ending
+
+BlackKeyEtude 1 Theme
+BlackKeyEtude 9 Theme again
+BlackKeyEtude 17 Middle
+BlackKeyEtude 25 Middle, part 2
+BlackKeyEtude 33 Middle, part 3
+BlackKeyEtude 41 Way back
+BlackKeyEtude 49 Theme returns
+BlackKeyEtude 57 Longer ending
+BlackKeyEtude 67 Coda
+BlackKeyEtude 75 Last runs
+
+AppassionataFinale 1 Intro
+AppassionataFinale 20 Main theme
+AppassionataFinale 36 Theme, part 2
+AppassionataFinale 76 Second theme
+AppassionataFinale 96 Closing part
+AppassionataFinale 118 Middle
+AppassionataFinale 142 Middle, new tune
+AppassionataFinale 176 Quiet arpeggios
+AppassionataFinale 212 Main theme returns
+AppassionataFinale 228 Part 2 returns
+AppassionataFinale 268 Second theme returns
+AppassionataFinale 288 Closing part returns
+AppassionataFinale 308 Middle repeat
+AppassionataFinale 332 New tune repeat
+AppassionataFinale 366 Arpeggios repeat
+AppassionataFinale 402 Main theme repeat
+AppassionataFinale 418 Part 2 repeat
+AppassionataFinale 458 Second theme repeat
+AppassionataFinale 478 Closing part repeat
+AppassionataFinale 498 Presto
+AppassionataFinale 533 Last run
+
+EtudeOp10No2 1 Theme
+EtudeOp10No2 9 Theme again
+EtudeOp10No2 19 Middle
+EtudeOp10No2 25 Middle, part 2
+EtudeOp10No2 36 Theme returns
+EtudeOp10No2 45 Ending
+
+EtudeOp10No1 1 Theme
+EtudeOp10No1 9 Theme again
+EtudeOp10No1 17 Middle
+EtudeOp10No1 25 Middle, part 2
+EtudeOp10No1 37 Way back
+EtudeOp10No1 49 Theme returns
+EtudeOp10No1 57 Theme, last time
+EtudeOp10No1 69 Ending
+
+Ballade4 1 Intro
+Ballade4 8 Main theme
+Ballade4 23 Main theme again
+Ballade4 37 Quiet bridge
+Ballade4 58 Theme, richer
+Ballade4 71 Build-up
+Ballade4 80 Second theme
+Ballade4 100 Development
+Ballade4 112 Development, part 2
+Ballade4 129 Intro returns
+Ballade4 135 Main theme returns
+Ballade4 152 Theme, decorated
+Ballade4 169 Second theme returns
+Ballade4 191 Climax
+Ballade4 203 Quiet chords
+Ballade4 211 Coda

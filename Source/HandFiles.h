@@ -77,7 +77,7 @@ struct HandFiles
         for (int i = 0; i < 2; ++i)
         {
             juce::FileInputStream stream (files[i]);
-            if (! stream.openedOk() || ! in[i].readFrom (stream) || in[i].getTimeFormat() <= 0) return false;
+            if (! stream.openedOk() || ! in[i].readFrom (stream, false) || in[i].getTimeFormat() <= 0) return false;
             ticks = juce::jmax (ticks, (int) in[i].getTimeFormat());
         }
 

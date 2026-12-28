@@ -1,9 +1,10 @@
 # Makes the medium, hard and expert songs from MIDI files of the Mutopia Project (see CREDITS.md).
 # Run:  perl Songs/convert_classics.pl folder-with-the-downloaded-files
+# Then:  perl Songs/add_sections.pl   (puts the named sections back in)
 #
 # What it changes: names the two hands, sets a playable tempo where the file had none, adds a rest before
 # an upbeat so that bars line up, plays first and second endings in the right order, moves notes that were
-# printed on the other hand's staff, and drops doubled notes. It never changes a pitch.
+# printed on the other hand's staff, drops doubled notes, and evens out hands that are far apart in loudness. It never changes a pitch.
 # Fingers printed in the scores are in fingerings.txt (song, beat, pitch, hand, finger) and go in as text events.
 #
 # Each line: our file name, theirs, level, title, tempo, rest before the start, and the parts to play
@@ -115,6 +116,7 @@ sub convert
     if ($fix{$name}) { $fix{$name}->($_, \@notes) for @notes }
 
     share (\@notes);
+    balance (\@notes);
 
     # one tempo, or the file's changes scaled to ours
     @tempo = sort { $a->[0] <=> $b->[0] } @tempo;
@@ -174,6 +176,25 @@ sub convert
     print $o "MThd", pack ('Nnnn', 6, 1, 3, $ticks), $track->($title, @head), $track->('Right hand', @{ $body[0] }), $track->('Left hand', @{ $body[1] });
     close $o or die;
     printf "%-20s %-6s right %4d  left %4d  dropped %3d  pedal %3d  tempos %s\n", $name, $level, scalar @{ $hand[0] }, scalar @{ $hand[1] }, $dropped, scalar @joined, join ' ', map { sprintf '%.0f', $_->[1] } @tidyTempo;
+}
+
+# In some files a printed "soft" went to one hand only and was never taken back, so that hand could hardly be heard
+# for the rest of the song. No hand is more than 15 softer than what the other one played last.
+sub balance
+{
+    my $notes = shift;
+    my @by = map { my $h = $_; [sort { $a->[0] <=> $b->[0] } grep { $_->[3] == $h } @$notes] } 0, 1;
+    my @new;
+    for my $h (0, 1)
+    {
+        my $other = $by[1 - $h]; next unless @$other; my $i = 0;
+        for my $n (@{ $by[$h] })
+        {
+            ++$i while $i < $#$other && $other->[$i + 1][0] <= $n->[0] + .02;
+            push @new, [$n, $other->[$i][4] - 15] if $n->[4] < $other->[$i][4] - 15;
+        }
+    }
+    $_->[0][4] = $_->[1] for @new;
 }
 
 # Chords too wide for one hand, where the score prints both hands on one staff: gives the part that is

@@ -49,10 +49,12 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Skip notes, when the file is wrong or your hand cannot reach them: right-click a note (or drag a box around several) and click Skip. They make no sound and
   you do not have to play them. A faint outline stays: click it to bring the note back. Works in every song and is saved with your progress.
 - Rename your own songs: in Songs, select one and click Rename (or right-click it, or press F2). Your stars and progress move along. The file in your songs folder is renamed too.
+- Every built-in song is divided into named sections, such as Main theme or Ending, to jump to or loop.
+- Your own songs without named sections get suggested ones, such as Part A, Part B and Part A again. They are a guess: rename or move them, or right-click to use a section every 8 bars.
 - Name the sections yourself: right-click a section's name under the map to rename or remove it, or the map to start a new one at that bar. Saved with your
   progress; the MIDI file is not changed, and you can put the original sections back.
 - Section names under the map: click to jump to that part of the song; Play starts from there. Songs without markers
-  are divided every 8 bars, or more for long songs.
+  or clear parts are divided every 8 bars, or more for long songs.
 - Loop section / Loop 2 bars (under Loop): repeat the current section, or two bars from where you are.
   Works with Play, Wait for me and the arrow keys. Click again to stop looping.
   With Play, each time around waits for you to press the first keys. To go round without a break, pick another way to start under Timer.
@@ -72,6 +74,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Timer: a practice session of 10 to 60 minutes. When it runs out it waits until you stop playing, then shows how it went.
 - Finger numbers (under View): a suggested finger on each note, 1 is the thumb. An estimate, not a rule.
 - Show hands (under View): draws see-through hands over the keyboard that glide to the next notes just before you need them. The fingers keep their natural length, so when a chord is too wide for one hand the number stays on the key and the finger falls short. Both switches are remembered.
+- Show chords (under View, off at first): names the chords you play, for each hand and both together, small at the lower left. It only looks at the keys you press.
 - Settings: sound, MIDI, and how many keys your piano has (25 to 88). The screen always shows that many keys, at the same
   size for every song and with the hands on or off. If a song goes past them, extra keys are added and a note says so.
 - Theme (under View): five colour themes, plus switches for the glow, particles and smoke.

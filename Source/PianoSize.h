@@ -20,6 +20,36 @@ struct PianoSize
         return all().front();
     }
 
+    // The octave buttons that bring all notes from low to high onto this piano: 0 for none, -1 for one octave down.
+    // 99 if there is no way.
+    int octavesFor (int low, int high) const
+    {
+        low = juce::jlimit (21, 108, low);
+        high = juce::jlimit (21, 108, high);
+        for (int by : { 0, -1, 1, -2, 2, -3, 3, -4, 4 })
+            if (low >= lowest + by * 12 && high <= highest() + by * 12) return by;
+        return 99;
+    }
+
+    // What to know before playing a song with notes from low to high, or nothing if it fits as it is.
+    juce::String remark (int low, int high) const
+    {
+        const int by = octavesFor (low, high);
+        if (by == 0 || low > high) return {};
+        if (by != 99) return juce::String ("use octave ") + (by < 0 ? "down" : "up") + (std::abs (by) > 1 ? " x" + juce::String (std::abs (by)) : juce::String());
+        int needed = 88;
+        for (auto& s : all()) if (s.keys > keys && s.keys < needed && s.octavesFor (low, high) != 99) needed = s.keys;
+        return "needs " + juce::String (needed) + " keys";
+    }
+
+    // The lowest and highest note there is to play. Low is above high if there are none.
+    static std::pair<int, int> range (const std::vector<Note>& notes)
+    {
+        int low = 127, high = 0;
+        for (auto& n : notes) if (! n.skip) { low = juce::jmin (low, n.pitch); high = juce::jmax (high, n.pitch); }
+        return { low, high };
+    }
+
     // Widens the range if the song has notes outside it, because they still have to be shown.
     // Returns true if it did.
     static bool fit (const std::vector<Note>& notes, int& low, int& high)

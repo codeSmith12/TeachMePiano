@@ -15,6 +15,8 @@
 #include "ProgressView.h"
 #include "Drill.h"
 #include "PianoSize.h"
+#include "PlayedChords.h"
+#include "SongParts.h"
 #include "PianoPanel.h"
 #include "ButtonsPanel.h"
 #include "Look.h"
@@ -43,7 +45,7 @@ public:
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
-        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
+        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &showChords, &themes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
         dressButtons();
         makePopovers();
         for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose, &showNotes })
@@ -90,6 +92,7 @@ public:
         memory.onClick   = [this] { startTest (false); };
         timed.onClick    = [this] { startTest (true); };
         fingers.onClick   = [this] { settingsFile.setValue ("fingers", ! settingsFile.getBoolValue ("fingers", true)); refresh(); };
+        showChords.onClick = [this] { settingsFile.setValue ("chords", ! settingsFile.getBoolValue ("chords", false)); playedChords.clear(); refresh(); };
         showHands.onClick = [this] { settingsFile.setValue ("hands", ! settingsFile.getBoolValue ("hands", true)); refresh(); };
         both.onClick     = [this] { choose (3); };
         left.onClick     = [this] { choose (2); };
@@ -208,7 +211,7 @@ public:
     void reopenPiano()
     {
         const auto file = settingsFile.getValue ("piano");
-        if (file.isEmpty()) return usePiano (PianoStyle::all().front().id, false);
+        if (file.isEmpty()) return usePiano (PianoStyle::standard().id, false);
         if (PianoStyle::isBuiltIn (file)) return usePiano (file, false);
         settingsFile.removeValue ("piano");
         settingsFile.saveIfNeeded();
@@ -359,7 +362,7 @@ public:
     // a built-in piano that is not remembered, for --test
     void tryPiano()
     {
-        usePiano (PianoStyle::all().front().id, false, false);
+        usePiano (PianoStyle::standard().id, false, false);
         pianoFile.clear();
     }
 
@@ -641,6 +644,7 @@ public:
             g.drawText (c.name, place, Justification::centredLeft, false);
         }
         drawChordBadge (g, area, keys);
+        drawPlayedChords (g, area, keys);
 
         if (hasBoundary && boundaryEnd >= now && boundaryEnd <= now + ahead)
         {
@@ -848,16 +852,17 @@ public:
         loopPopover.addRow (named ("Repeat"), { &loopSection, &loopBars });
         memoryPopover.addRow (named ("Hide notes, to learn it by heart"), { &levelButton, &hintButton });
         memoryPopover.addRow (named ("Test yourself, with nothing to read from"), { &memory, &timed });
-        soundPopover.addRow (named ("The piano you hear"), { &piano, &pianoWindow });
+        soundPopover.addRow ([this] { return pianoText(); }, { &piano, &pianoWindow });
         soundPopover.addRow ([this] { return velocityText(); }, { &velocity });
         viewPopover.addRow (named ("On the notes and keys"), { &fingers, &showHands });
+        viewPopover.addRow (named ("Names the chords you play"), { &showChords });
         viewPopover.addRow (named ("Colours and effects"), { &themes });
         for (auto* p : popovers())
         {
             addChildComponent (p);
             p->colours = [this] { return std::pair<Colour, Colour> { theme->back.interpolatedWith (theme->button, 0.9f), theme->dimText }; };
         }
-        for (auto* b : { &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &themes, &piano, &pianoWindow }) b->setVisible (true);
+        for (auto* b : { &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &showChords, &themes, &piano, &pianoWindow }) b->setVisible (true);
         for (auto [button, popover] : { std::pair<TextButton*, Popover*> { &loopMenu, &loopPopover }, { &memoryMenu, &memoryPopover }, { &soundMenu, &soundPopover }, { &viewMenu, &viewPopover } })
             button->onClick = [this, b = button, p = popover]
             {
@@ -865,6 +870,15 @@ public:
                 closePopovers();
                 if (open) p->openUnder (*b);
             };
+    }
+
+    // the piano you hear now: in the Piano menu, and when you point at its button
+    String pianoText()
+    {
+        if (loadingPiano.isNotEmpty()) return "Loading " + loadingPiano + "...";
+        if (builtInPiano != nullptr) return "Your piano: " + String (builtInPiano->name);
+        if (auto* p = engine.getPlugin()) return "Your piano: " + p->getName();
+        return "No piano loaded";
     }
 
     void closePopovers() { for (auto* p : popovers()) p->setVisible (false); }
@@ -1026,7 +1040,12 @@ public:
         if (! progress.ownSections.empty())
         {
             menu.addSeparator();
-            menu.addItem ("Put back the original sections", [this] { restoreSections(); });
+            menu.addItem (suggested ? "Put back the suggested sections" : "Put back the original sections", [this] { restoreSections(); });
+        }
+        if (suggested && spare == 0)
+        {
+            if (progress.ownSections.empty()) menu.addSeparator();
+            menu.addItem ("Use a section every 8 bars instead", [this] { changeSections ([] (Song& x) { x.sections.clear(); x.prepareSections(); }); });
         }
     }
 
@@ -1325,6 +1344,7 @@ private:
         followComputerKeys();
         engine.teaching = buttonsWindow != nullptr;
         if (test != nullptr || hasPanel()) closePopovers();
+        if (test != nullptr || hasPanel() || replayMode) playedChords.clear();      // keys let go meanwhile are not followed
         memoryMenu.setToggleState (! hidden.empty(), dontSendNotification);
         placeHiddenBanner();
         placePicker();
@@ -1608,6 +1628,48 @@ private:
         g.drawText (chordPlayed.detail, r, Justification::centred, false);
     }
 
+    // Show chords, off until turned on: names what you press, never what the song wants, so that it cannot give away hidden notes.
+    void followPlayedChords (int pitch, bool down)
+    {
+        if (! down) return playedChords.release (pitch, clock());
+        // a keyboard does not tell which hand it was: that of the nearest note written around here
+        const double now = engine.position;
+        int hand = pitch < 60 ? 1 : 0;
+        double nearest = 13;
+        for (auto& n : engine.song.notes)
+        {
+            if (n.start > now + 2) break;
+            if (n.start + n.length < now - 1) continue;
+            const double distance = std::abs (n.pitch - pitch) + (n.start > now + 0.3 || n.start + n.length < now - 0.3 ? 0.5 : 0.0);
+            if (distance < nearest) { nearest = distance; hand = n.hand; }
+        }
+        playedChords.press (pitch, hand, clock(), engine.pedalDown, ChordNamer::guessKey (engine.song.notes, now));
+    }
+
+    // All in one small place over the lowest keys, where there is seldom a note. Exercises with chords have their badge.
+    void drawPlayedChords (Graphics& g, Rectangle<float> area, Rectangle<float> keys)
+    {
+        if (! showChords.getToggleState() || replayMode || ! engine.song.chordNames.empty() || ! engine.song.noteRoles.empty()) return;
+        const double time = clock();
+        const float strength[] { playedChords.strength (0, time), playedChords.strength (1, time), playedChords.strength (2, time) };
+        const float most = jmax (strength[0], strength[1], strength[2]);
+        if (most <= 0) return;
+        const auto box = Rectangle<float> (132, 54).withPosition (jmax (8.0f, keys.getX() - 140), area.getBottom() - 64);
+        g.setColour (theme->back.withAlpha (0.72f * most));
+        g.fillRoundedRectangle (box, 8);
+        auto r = box.reduced (10, 5);
+        g.setColour (theme->text.withAlpha (0.85f * strength[2]));
+        g.setFont (FontOptions (21.0f));
+        g.drawFittedText (playedChords.name (2), r.removeFromTop (25).toNearestInt(), Justification::centredLeft, 1, 0.7f);
+        g.setFont (FontOptions (13.0f));
+        for (int h : { 1, 0 })
+        {
+            const auto half = h == 1 ? r.withWidth (r.getWidth() / 2) : r.withTrimmedLeft (r.getWidth() / 2);
+            g.setColour (theme->hand[h][1].withAlpha (0.8f * strength[h]));
+            g.drawFittedText ((h == 1 ? "L  " : "R  ") + playedChords.name (h), half.toNearestInt(), Justification::centredLeft, 1, 0.7f);
+        }
+    }
+
     // In an arpeggio, the badge says what the key you pressed last is in the chord.
     void findNoteRole (int pitch, bool down)
     {
@@ -1677,6 +1739,7 @@ private:
             if (down) test->press (pitch, beat);
             return;
         }
+        if (showChords.getToggleState()) followPlayedChords (pitch, down);     // before the song moves on
         if (down) settleScrub();
         followEarlyKeys();
         if (! down) held.erase (pitch);
@@ -2086,9 +2149,44 @@ private:
     // says so when a song does not fit on your piano
     String sizeText() const
     {
-        const auto& size = PianoSize::find (settingsFile.getIntValue ("keys", 88));
-        int lo = size.lowest, hi = size.highest();
-        return PianoSize::fit (engine.song.notes, lo, hi) ? "   (needs more keys than your piano has)" : "";
+        const auto [low, high] = PianoSize::range (engine.song.notes);
+        const auto remark = pianoSize().remark (low, high);
+        return remark.isEmpty() ? String() : "   (" + remark + (remark.startsWith ("needs") ? ", yours has " + String (pianoSize().keys) : String()) + ")";
+    }
+
+    const PianoSize& pianoSize() const { return PianoSize::find (settingsFile.getIntValue ("keys", 88)); }
+
+    void setPianoSize (int keys)
+    {
+        settingsFile.setValue ("keys", keys);
+        if (songList != nullptr) songList->list.showChoice (keys);
+        repaint();
+    }
+
+    // The same for a song in the library that is not open. Its file is read once, when its row first comes on the screen.
+    String sizeTextFor (const String& id)
+    {
+        const bool included = id.startsWith (SongLibrary::builtIn);
+        const File file (included ? File() : File (id));
+        const auto saved = librarySkips.find (included ? id : file.getFileNameWithoutExtension());
+        auto key = id;
+        if (! included) key << "|" << file.getLastModificationTime().toMilliseconds();
+        if (saved != librarySkips.end()) for (auto& s : saved->second) key << "|" << s.pitch << "@" << s.start;
+        auto known = songRanges.find (key);
+        if (known == songRanges.end())
+        {
+            Song song;
+            if (included)
+            {
+                for (auto& s : builtInSongs())
+                    if (id == String (SongLibrary::builtIn) + s.name) { MemoryInputStream in (s.data, (size_t) s.size, false); song.load (in, s.name, true); }
+            }
+            else if (FileInputStream in (file); in.openedOk()) song.load (in, {}, true);
+            if (saved != librarySkips.end())
+                for (auto& n : song.notes) for (auto& s : saved->second) if (n.pitch == s.pitch && std::abs (n.start - s.start) < 0.01) n.skip = true;
+            known = songRanges.emplace (key, PianoSize::range (song.notes)).first;
+        }
+        return pianoSize().remark (known->second.first, known->second.second);
     }
 
     String loopText() const
@@ -4084,9 +4182,11 @@ private:
         loopBars.setToggleState (loopMode == LoopMode::twoBars, dontSendNotification);
         fingers.setToggleState (settingsFile.getBoolValue ("fingers", true), dontSendNotification);
         showHands.setToggleState (settingsFile.getBoolValue ("hands", true), dontSendNotification);
+        showChords.setToggleState (settingsFile.getBoolValue ("chords", false), dontSendNotification);
         showCurrentSection();
         pianoWindow.setEnabled ((engine.getPlugin() != nullptr || builtInPiano != nullptr) && loadingPiano.isEmpty());
         piano.setEnabled (loadingPiano.isEmpty());
+        soundMenu.setTooltip (pianoText());
         repaint();
     }
 
@@ -4164,6 +4264,7 @@ private:
         switches.clear();
         pressedNote = -1;
         scrubbed = false;
+        suggestSections (next);         // before anything of yours is put in, so that it finds the same every time
         progress.applyHandFixes (next);
         progress.applySkips (next);
         fileSections = next.sections;
@@ -4179,6 +4280,20 @@ private:
         rememberPlace();
     }
 
+    // For your own songs without named sections: Part A, Part B, Part A again
+    void suggestSections (Song& song)
+    {
+        suggested = false;
+        if (isExercise() || progress.id.startsWith (SongLibrary::builtIn)) return;
+        for (auto& s : song.sections) if (! s.automatic) return;
+        auto found = SongParts::suggest (song);
+        if (found.empty()) return;
+        if (progress.ownSections.empty()) for (auto& level : progress.sections)     // what you know by heart from before must keep its place
+            if (std::none_of (found.begin(), found.end(), [&] (auto& s) { return std::abs (s.start - level.start) < 0.02; })) return;
+        song.sections = std::move (found);
+        suggested = true;
+    }
+
     void showLibrary()
     {
         if (songList == nullptr)
@@ -4186,6 +4301,10 @@ private:
             auto list = std::make_unique<PickList> ("Type to filter songs", "song", "Open");
             list->setSize (640, 520);
             list->onChoose = [this] (const String& id) { loadFromLibrary (id); };
+            list->remarkFor = [this] (const String& id) { return sizeTextFor (id); };
+            std::vector<int> sizes;
+            for (auto& s : PianoSize::all()) sizes.push_back (s.keys);
+            list->addChoice ("Your piano:", "keys", sizes, [this] (int keys) { setPianoSize (keys); });
             list->addButton ("Open a file", [this] { chooseSong(); });
             list->addButton ("Add songs", [this] { addSongs(); });
             list->addButton ("Open folder", []
@@ -4238,7 +4357,13 @@ private:
     void listSongs()
     {
         std::map<String, int> stars;
-        for (auto& s : store.loadAll()) stars[s.id] = s.stars();
+        librarySkips.clear();
+        for (auto& s : store.loadAll())
+        {
+            stars[s.id] = s.stars();
+            if (! s.skipped.empty()) librarySkips[s.id] = s.skipped;
+        }
+        songList->list.showChoice (pianoSize().keys);
         auto items = SongLibrary::items (SongLibrary::folder(), builtInItems());
         for (auto& i : items) i.stars = stars[i.id.startsWith (SongLibrary::builtIn) ? i.id : i.name];     // as in useSong
         songList->list.setItems (std::move (items));
@@ -4490,7 +4615,7 @@ private:
     void loadFailed (const String& message)
     {
         doneLoading();
-        if (engine.getPlugin() == nullptr && builtInPiano == nullptr) usePiano (PianoStyle::all().front().id, false);
+        if (engine.getPlugin() == nullptr && builtInPiano == nullptr) usePiano (PianoStyle::standard().id, false);
         fail (message);
     }
 
@@ -4561,7 +4686,7 @@ private:
         const SafePointer<MainComponent> safe (this);
         auto* panel = new SettingsPanel (devices, settingsFile.getIntValue ("keys", 88), [safe] (int keys)
         {
-            if (safe != nullptr) safe->settingsFile.setValue ("keys", keys);
+            if (safe != nullptr) safe->setPianoSize (keys);
         });
         panel->addInput (usesComputerKeys(), [safe] (bool on)
         {
@@ -4630,6 +4755,8 @@ private:
     bool loadingDrawn = false;          // whether that name has been drawn yet
     int ticksToLoad = 0;
     std::function<void()> startLoading;
+    std::map<String, std::pair<int, int>> songRanges;               // lowest and highest note of the songs seen in the library
+    std::map<String, std::vector<SkippedNote>> librarySkips;        // by the name progress is kept under
     std::unique_ptr<PickWindow> pianoList, songList, scaleList;
     TextButton* scaleOctaves = nullptr;         // in scaleList
     std::vector<TextButton*> kindButtons;       // in scaleList: scales, arpeggios, chords
@@ -4637,7 +4764,7 @@ private:
                right { "Right" }, wait { "Wait for me" }, mute { "Mute both hands" }, listen { "Listen" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
-               fingers { "Finger numbers" }, showHands { "Show hands" }, themes { "Theme" };
+               fingers { "Finger numbers" }, showHands { "Show hands" }, showChords { "Show chords" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     TextButton loopMenu { "Loop" }, memoryMenu { "Memory" }, soundMenu { "Piano" }, viewMenu { "View" }, planButton { "Daily plan" };
     Popover loopPopover, memoryPopover, soundPopover, viewPopover;
@@ -4695,6 +4822,7 @@ private:
     bool partSilent = false;            // during a timed test
     OwnedArray<SectionButton> sectionButtons;
     std::vector<Section> fileSections;  // as they came with the song, before your own
+    bool suggested = false;             // those were found by the app (SongParts.h)
     std::unique_ptr<NameBox> nameBox;
     Buttons buttons;                    // of a MIDI controller
     Component::SafePointer<DialogWindow> buttonsWindow;         // where they are taught
@@ -4730,6 +4858,7 @@ private:
     double lastEffects = 0;
     std::deque<double> recentNotes;     // when the song's notes of the last second started
     std::map<int, Held> held;           // by pitch
+    PlayedChords playedChords;          // for Show chords
     std::set<int> fresh;                // wanted notes pressed for this step
     std::map<int, double> justLetGo;    // those let go again, and when
     struct NextKey { double when; bool again; };        // again: it still sounded, so it is never a wrong key

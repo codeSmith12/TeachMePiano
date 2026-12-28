@@ -1,5 +1,6 @@
 # Writes the built-in beginner songs as MIDI files, next to this script.
 # Run:  powershell -ExecutionPolicy Bypass -File Songs\make_songs.ps1
+# Then:  perl Songs/add_sections.pl   (Hot Cross Buns and Ode to Joy have their sections in sections.txt)
 #
 # The tunes are traditional or old enough to be in the public domain; the arrangements were
 # written for this app. To add a song, add it here, to CMakeLists.txt and to Source\BuiltInSongs.h.

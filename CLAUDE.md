@@ -48,6 +48,8 @@ at 2560x1392, 136 to 165 at 1200x720. PROFILE=1 with test_smooth prints more tim
 
 41 built-in songs. The 30 medium, hard and expert ones are public domain Mutopia Project files, adapted by
 Songs/convert_classics.pl (credits in Songs/CREDITS.md). Check the license in each source file before adding more.
+MIDI files are read with readFrom (in, false) and notes are ended by Song::endsOf: JUCE's own pairing cuts a note short when its key is struck again just before it is let go
+(the owner heard notes in Song of Storms that could not be seen).
 Songs can change tempo (Song::bpmAt) and have bars that are not whole beats (3/8, 9/8). A change of time signature
 partway through is not supported: the last one is used for the whole song.
 
@@ -65,7 +67,7 @@ it starts C# with 34, here 23, so that two octaves fit). In both the top note ha
 Diminished 7ths: arpeggios from Fergus Black's guide to diminished sevenths, all twelve, by the same rule. Chords 1235 and 5321 in every position (pianochord.org for root position; the inversions have the same steps).
 9th chords (9, maj9, m9, ii9-V9-Imaj9): the left hand has the root, the right hand the 3rd, 5th, 7th and 9th. No printed fingers were found, so they are those of the 7th chord with the same shape. No 9th arpeggios, and neither kind is in ear training.
 
-Built-in pianos (Source/Pianos.h): Bright grand, Dark grand and Soft felt are one set of recordings (Salamander Grand Piano V3, CC BY 3.0:
+Built-in pianos (Source/Pianos.h; new players start with Dark grand, PianoStyle::standard, asked for by the owner): Bright grand, Dark grand and Soft felt are one set of recordings (Salamander Grand Piano V3, CC BY 3.0:
 keep the credit in Piano/CREDITS.md, README and the piano panel) with different filters, velocity layers and reverb. 8 MB in the app, 146 MB
 of memory while used, freed when a plugin loads. Always measure at full velocity too: the owner plays loud (62 to 127) and heard crackling
 when only 0.7 was measured. Source/Limiter.h is last in the chain, after the volume, for plugins too. Voiced by measuring only: adjust PianoStyle::all() to the owner's ears.
@@ -108,11 +110,22 @@ ignored while 1, 2, 4, 6, 7, 10 and 11 were not allowed. Taught messages do not 
 Scrubbing (scrubTo in Main.cpp): dragging the song map or the mouse wheel. Wait for me then stays off the note (scrubbed) until a key, arrow or Play (settleScrub), so that notes
 do not move away while their hands are corrected. Hands of many notes (Source/HandPicker.h, asked for by the owner): a dragged box or a right click picks notes, Repeats::find finds where they come back
 (0.12 beats loose, each note measured from the one before), all outlined before anything changes. Only for guessed hands, saved as ordinary HandFixes. A single click acts on mouse up.
+The song library says beside a song when it does not fit your piano ("needs 76 keys", or "use octave down" when shifting is enough; PianoSize::remark, asked for by the owner), with the piano size to choose
+beside the filter, as many never open Settings. Skipped notes do not count. Files are read only for rows on the screen (sizeTextFor).
+Show chords (Source/PlayedChords.h, "chords" setting, off by default, asked for by the owner, who fears it makes the screen busy): names the keys pressed, never what the song wants. One small box at the lower left:
+both hands together, L and R below. To take it out: that file, tests/named.cpp, and showChords, playedChords, followPlayedChords and drawPlayedChords in Main.cpp. The code from before it: git refs/backup/before-show-chords.
 Skipped notes (Note::skip, SongProgress::skipped, asked for by the owner): in the same panel, for every song but not exercises. Silent everywhere, Listen too, and left out of mine(), so
 of waiting, tests and marks. Playing one anyway is no mistake in Wait for me. Back to the start keeps Listen going, and in trouble spots goes to the start of the spot.
 The app opens where it was closed (rememberPlace and reopenPlace in Main.cpp, asked for by the owner): piece, place, hands, speed and loop. Not with --test or --shot, which start with Ode to Joy. Clair de Lune the first time, or if a file is gone (asked for by the owner).
 Renaming a song (renameSong) renames its file in the library and moves its progress, as progress goes by the file name; names in use are refused.
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
+The built-in songs' sections (all 41 have named ones, asked for by the owner): the beginner songs' are in Songs/make_songs.ps1, the rest in Songs/sections.txt, put into the MIDI files as markers by
+Songs/add_sections.pl. Run it after make_songs.ps1 or convert_classics.pl, which leave them out. A section starts with its upbeat, so that a loop does not cut off the first notes.
+convert_classics.pl evens out hands that are far apart in loudness (balance), as some files leave one hand soft to the end. Clair de Lune has tempo changes that the script does
+not make (92 at beat 117, 78 at 225), so keep Songs/ClairDeLune.mid when running it again.
+Your own songs whose file has no named sections get suggested ones (Source/SongParts.h, suggestSections in Main.cpp, asked for by the owner): Part A, Part B, Part A again, found from repeats, changes and pauses.
+They start at bar lines, as guessing upbeats was wrong more often than right. Songs without clear parts, with one pattern all the way through, or with most of the song in one part, keep 8 bars. In the menu: a section every 8 bars instead. Not for built-in
+songs, whose own sections are what tests/parts.cpp measures it against: 59 against 26 for every 8 bars, about half of the starts right. It was adjusted on those same songs, so new songs may do worse.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine
 (post-slider velocity, releases, pedal, beats and real seconds; false starts keep the previous take). ResultCard offers "Hear it back"

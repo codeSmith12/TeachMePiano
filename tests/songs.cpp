@@ -12,6 +12,13 @@ int main() {
   const bool beginner = String (b.level) == "Beginner";
   const bool ok = c[0] > 0 && c[1] > 0 && ! s.guessedHands && (! beginner || (clash == 0 && cross == 0 && wide == 0));
   bad += ! ok;
+  // sections with names, long enough to practice, each starting close to a note
+  bool named = s.sections.size() >= 2 && s.sections[0].start < 0.01; std::set<String> names;
+  for (int i = 0; i < (int) s.sections.size(); ++i) { const auto& x = s.sections[(size_t) i]; named = named && ! x.automatic && x.name.length() <= 24 && names.insert (x.name).second && s.sectionEnd (i) - x.start >= s.beatsPerBar * 2.9
+      && std::any_of (s.notes.begin(), s.notes.end(), [&] (auto& n) { return n.start > x.start - 0.01 && n.start < x.start + s.beatsPerBar; }); }
+  if (! named) { std::printf ("FAIL sections of %s\n", b.name); ++bad; }
+  // no hand stuck much softer than the other: at most 20 on average (the beginner songs have a soft left hand on purpose)
+  if (! beginner) { double v[2] {}; for (auto& n : s.notes) v[n.hand] += n.velocity * 127 / c[n.hand]; if (std::abs (v[0] - v[1]) > 20) { std::printf ("FAIL loudness of %s: %.0f and %.0f\n", b.name, v[1], v[0]); ++bad; } }
   std::printf ("%s %-42s %-8s %3.0f bpm %2.0f bars  right %4d left %4d  same %d crossed %d\n",
                ok ? "PASS" : "FAIL", b.name, b.level, s.bpm, s.lengthInBars(), c[0], c[1], clash, cross);
  }

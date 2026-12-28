@@ -190,10 +190,10 @@ public:
         g.drawFittedText (allPractice, practice.reduced (10, 0), juce::Justification::centred, 1);
         if (shown.empty())
         {
-            text (g, "No finished playthroughs yet.", { 30, 90, getWidth() - 60, 26 }, 18, theme->text);
+            text (g, "No finished playthroughs yet.", { 30, 116, getWidth() - 60, 26 }, 18, theme->text);
             text (g, "Play this song from the start to the end with Play or Wait for me, and your scores will show up here.",
-                  { 30, 120, getWidth() - 60, 24 }, 15, theme->dimText);
-            text (g, "Practice time so far: " + durationText (progress.seconds), { 30, 150, getWidth() - 60, 24 }, 15, theme->dimText);
+                  { 30, 146, getWidth() - 60, 24 }, 15, theme->dimText);
+            text (g, "Practice time so far: " + durationText (progress.seconds), { 30, 176, getWidth() - 60, 24 }, 15, theme->dimText);
             return;
         }
 

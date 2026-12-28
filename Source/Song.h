@@ -94,10 +94,11 @@ struct Song
     double beatsPerBar = 4;                     // in quarter notes, so 1.5 for 3/8
     bool guessedHands = false;
 
-    bool load (juce::InputStream& in, const juce::String& title)
+    // onlyNotes: quickly, without working out hands, fingers, pedal and sections
+    bool load (juce::InputStream& in, const juce::String& title, bool onlyNotes = false)
     {
         juce::MidiFile file;
-        if (! file.readFrom (in) || file.getTimeFormat() <= 0) return false;
+        if (! file.readFrom (in, false) || file.getTimeFormat() <= 0) return false;
         const double ticks = file.getTimeFormat();
 
         Song s;
@@ -110,6 +111,8 @@ struct Song
         for (int t = 0; t < file.getNumTracks(); ++t)
         {
             juce::MidiMessageSequence track (*file.getTrack (t));
+            const auto ends = endsOf (track);
+            std::map<int, size_t> played;                                   // how many notes of each key so far
             track.updateMatchedPairs();
             std::vector<Note> part;
             juce::String trackName;
@@ -148,6 +151,9 @@ struct Song
                 {
                     Note n { m.getNoteNumber(), beat,
                              e->noteOffObject->message.getTimeStamp() / ticks - beat, 0, 0, m.getChannel() };
+                    const auto own = ends.find (keyOf (m));
+                    if (own != ends.end())
+                        if (const double end = own->second[played[own->first]++] / ticks; end > beat) n.length = end - beat;
                     const float v = m.getFloatVelocity();
                     if (v > 0.0f) n.velocity = v;
                     part.push_back (n);
@@ -184,17 +190,49 @@ struct Song
         {
             s.notes = parts[0].notes;
             std::stable_sort (s.notes.begin(), s.notes.end(), byTime);
-            autoSplit (s.notes);
+            if (! onlyNotes) autoSplit (s.notes);
             s.guessedHands = true;
             std::stable_sort (s.notes.begin(), s.notes.end(), byTime);
         }
 
         for (auto& n : s.notes) s.length = juce::jmax (s.length, n.start + n.length);
-        s.applyPedal (pedalMoves);
-        s.prepareSections();
-        s.updateFingering();
+        if (! onlyNotes)
+        {
+            s.applyPedal (pedalMoves);
+            s.prepareSections();
+            s.updateFingering();
+        }
         *this = std::move (s);
         return true;
+    }
+
+    static int keyOf (const juce::MidiMessage& m) { return m.getChannel() * 128 + m.getNoteNumber(); }
+
+    // When each note of a key ends, for keys that are struck again just before they are let go: the first release belongs to the first
+    // note. JUCE (also in MidiFile::readFrom, unless told not to) gives it to both, which leaves the second one too short to see. Without a release for every note, JUCE's way is better.
+    static std::map<int, std::vector<double>> endsOf (const juce::MidiMessageSequence& track)
+    {
+        struct Key { std::vector<double> starts, ends; bool odd = false; };
+        std::map<int, Key> keys;
+        for (auto* e : track)
+        {
+            const auto& m = e->message;
+            if (m.isNoteOn()) keys[keyOf (m)].starts.push_back (m.getTimeStamp());
+            else if (m.isNoteOff())
+            {
+                auto& k = keys[keyOf (m)];
+                if (k.ends.size() < k.starts.size()) k.ends.push_back (m.getTimeStamp());
+                else k.odd = true;
+            }
+        }
+        std::map<int, std::vector<double>> found;
+        for (auto& [key, k] : keys)
+        {
+            if (k.odd || k.ends.size() != k.starts.size()) continue;
+            for (size_t i = 0; i + 1 < k.ends.size(); ++i) k.ends[i] = juce::jmin (k.ends[i], k.starts[i + 1]);
+            found[key] = std::move (k.ends);
+        }
+        return found;
     }
 
     // Works out when the pedal is held, and how long it keeps each note sounding.

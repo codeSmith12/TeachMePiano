@@ -29,6 +29,7 @@ class PickList : public juce::Component, private juce::ListBoxModel
 {
 public:
     std::function<void (const juce::String& id)> onChoose;
+    std::function<juce::String (const juce::String& id)> remarkFor;     // a few words of warning beside an item; asked only for the rows on the screen
 
     PickList (const juce::String& hint, const juce::String& noun, const juce::String& action) : countNoun (noun), load (action)
     {
@@ -49,6 +50,25 @@ public:
         addAndMakeVisible (b);
         resized();
         return *b;
+    }
+
+    // A choice beside the filter, as numbers with a word after them.
+    void addChoice (const juce::String& label, const juce::String& unit, const std::vector<int>& numbers, std::function<void (int)> action)
+    {
+        choiceLabel.setText (label, juce::dontSendNotification);
+        choiceLabel.setJustificationType (juce::Justification::centredRight);
+        for (int n : numbers) choice.addItem (juce::String (n) + " " + unit, n);
+        choice.setTitle (label);
+        choice.onChange = [this, action] { action (choice.getSelectedId()); };
+        addAndMakeVisible (choiceLabel);
+        addAndMakeVisible (choice);
+        resized();
+    }
+
+    void showChoice (int number)
+    {
+        choice.setSelectedId (number, juce::dontSendNotification);
+        list.repaint();
     }
 
     void setItems (std::vector<PickItem> items) { all = std::move (items); update(); }
@@ -77,7 +97,14 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced (10);
-        filter.setBounds (area.removeFromTop (28));
+        auto top = area.removeFromTop (28);
+        if (choice.isVisible() && choice.getNumItems() > 0)
+        {
+            choice.setBounds (top.removeFromRight (100));
+            choiceLabel.setBounds (top.removeFromRight (100));
+            top.removeFromRight (6);
+        }
+        filter.setBounds (top);
         area.removeFromTop (8);
         auto bottom = area.removeFromBottom (30);
         load.setBounds (bottom.removeFromRight (80));
@@ -129,14 +156,26 @@ private:
             g.setColour (selected ? juce::Colours::white : findColour (juce::ListBox::textColourId));
         }
         const int indent = item.group.isEmpty() ? 8 : 18;
-        g.drawText (item.name, indent, 0, w - 152 - indent, h, juce::Justification::centredLeft);
+        const auto remark = remarkFor ? remarkFor (item.id) : juce::String();
+        const int remarkRight = item.note.isEmpty() ? w - 8 : w - 158;
+        g.drawText (item.name, indent, 0, (remark.isEmpty() ? w - 152 : remarkRight - 136) - indent, h, juce::Justification::centredLeft);
+        if (remark.isNotEmpty())
+        {
+            g.setColour (selected ? juce::Colours::white : juce::Colour (0xffe0a458));
+            g.setFont (juce::FontOptions (14.0f));
+            g.drawText (remark, remarkRight - 130, 0, 130, h, juce::Justification::centredRight);
+            g.setFont (juce::FontOptions (15.0f));
+        }
         g.setColour (findColour (juce::ListBox::textColourId).withAlpha (0.6f));
         g.drawText (item.note, w - 150, 0, 142, h, juce::Justification::centredRight);
     }
 
     juce::String getNameForRow (int row) override
     {
-        return juce::isPositiveAndBelow (row, (int) shown.size()) ? shown[(size_t) row].name : juce::String();
+        if (! juce::isPositiveAndBelow (row, (int) shown.size())) return {};
+        const auto& item = shown[(size_t) row];
+        const auto remark = remarkFor && isItem (row) ? remarkFor (item.id) : juce::String();
+        return remark.isEmpty() ? item.name : item.name + ", " + remark;
     }
 
     bool renames (int row) const { return rename != nullptr && isItem (row) && canRename (shown[(size_t) row].id); }
@@ -215,7 +254,8 @@ private:
     juce::TextButton* rename = nullptr;     // in extra
     juce::TextEditor filter;
     juce::ListBox list;
-    juce::Label status;
+    juce::Label status, choiceLabel;
+    juce::ComboBox choice;
     juce::TextButton load;
     juce::OwnedArray<juce::TextButton> extra;
 };

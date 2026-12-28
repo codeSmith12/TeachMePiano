@@ -43,6 +43,8 @@ int main()
  ok ("tempo and bar once", std::abs (e.bpm - 72) < 0.1 && e.tempos.empty() && std::abs (e.beatsPerBar - 1.5) < 0.01); ok ("pedal kept, shared by both hands", e.pedals.size() == 1 && std::abs (e.pedals[0].up - 3) < 0.01);
  loop (150); shot ("pair.png");
  { Performance p; p.total = p.correct = 5; m.progress.runs.push_back (p); m.progressChanged = true; m.saveProgress(); } m.openFiles ({ R, L }); ok ("picked in the other order: same song and progress", matches (e, 0) && m.progress.runs.size() == 1);
+ { File two[2]; for (int h = 0; h < 2; ++h) { MidiMessageSequence q; for (int i = 0; i < 3; ++i) { q.addEvent (MidiMessage::noteOn (1, 48 + 24 * h, (uint8) 80), i * 480); q.addEvent (MidiMessage::noteOff (1, 48 + 24 * h), i * 480 + 490); } q.sort(); MidiFile f; f.setTicksPerQuarterNote (480); f.addTrack (q); two[h] = dir.getChildFile (h == 0 ? "Over left.mid" : "Over right.mid"); FileOutputStream o (two[h]); f.writeTo (o); }
+   MemoryOutputStream o; HandFiles (two[0], two[1]).join (o); MemoryInputStream i (o.getData(), o.getDataSize(), false); Song t; bool good = t.load (i, "x") && t.notes.size() == 6; for (auto& n : t.notes) good = good && n.length > 0.99; ok ("repeated notes that overlap keep their length", good); }
  File A = write ("alpha.mid", 1, 480, false, false), B = write ("beta.mid", 0, 480, false, false); m.openFiles ({ A, B }); ok ("names do not tell: higher is right", matches (e, 0) && e.name == "alpha + beta");
  File WL = write ("Cross left.mid", 0, 480, false, false), WR = write ("Cross right.mid", 1, 480, false, false); m.openFiles ({ WL, WR }); ok ("names win over pitch", matches (e, 1));
  m.openFiles ({ L }); ok ("one file still opens alone", e.guessedHands && e.name == "Elise left");
