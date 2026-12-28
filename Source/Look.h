@@ -1,5 +1,5 @@
 // How buttons, sliders and icons are drawn. The colours come from the theme.
-// A button's kind is a property: "quiet" (only its text until you point at it), "tab" (a name under the song's map), or none.
+// A button's kind is a property: "quiet" (only its text until you point at it), "tab" (a name under the song's map, "looped" if it is on the loop), or none.
 // "icon" gives it a picture, "iconOnly" hides its text, and "opens" shows that it opens a small panel.
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -77,7 +77,7 @@ public:
         const auto text = b.findColour (juce::TextButton::textColourOffId);
         const bool on = b.getToggleState();
         auto fill = colour;
-        if (kind == "tab") fill = over ? text.withAlpha (0.08f) : juce::Colours::transparentBlack;
+        if (kind == "tab") fill = text.withAlpha ((over ? 0.08f : 0.0f) + (b.getProperties()["looped"] ? 0.09f : 0.0f));
         else if (kind == "quiet") fill = on ? colour.withMultipliedAlpha (0.55f) : text.withAlpha (down ? 0.16f : over ? 0.09f : 0.0f);
         else
         {

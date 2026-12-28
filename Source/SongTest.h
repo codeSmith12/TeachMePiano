@@ -25,6 +25,12 @@ public:
     // Set this in onGraded if there is something to replay; onReplay is called by its button.
     bool offerReplay = false;
     std::function<void()> onReplay;
+
+    // Set these in onGraded: how each section went. best: before this test, or -1.
+    struct SectionLine { juce::String name; int percent = 0, best = -1; bool finished = true; };
+    std::vector<SectionLine> sections;
+    double getStoppedAt() const { return stoppedAt; }
+    const Setup& getSetup() const { return setup; }
     const std::vector<TimedKey>& getKeys() const { return got; }
     void replayIfOffered() { if (! running && offerReplay && onReplay) onReplay(); }
 
@@ -56,6 +62,7 @@ public:
     {
         got.clear();
         offerReplay = false;
+        sections.clear();
         beat = -1e9;
         running = true;
         update();
@@ -93,6 +100,7 @@ public:
         {
             // a note counts as missed only once there was time to play it
             const double stopped = beat >= setup.to - 1.5 ? setup.to : beat - 400 / setup.msPerBeat (beat);
+            stoppedAt = stopped;
             timedResult = gradeTimed (setup.want, got, setup.msPerBeat, stopped, setup.beatsPerBar);
         }
         else
@@ -147,6 +155,7 @@ public:
                 line ("Keys pressed: " + juce::String (got.size()), 120, 16, gold);
             return;
         }
+        drawSections (g, white, gold);
         line ((setup.timed ? "Timed result: " : "Result: ") + setup.heading, 40, 26, white);
         if (setup.timed)
         {
@@ -178,6 +187,40 @@ public:
     }
 
 private:
+    // under the buttons, in as many columns as it takes
+    void drawSections (juce::Graphics& g, juce::Colour white, juce::Colour gold) const
+    {
+        if (sections.empty()) return;
+        const auto text = [&g] (const juce::String& s, juce::Rectangle<int> r, float size, juce::Colour c, juce::Justification j = juce::Justification::centredLeft)
+        {
+            g.setColour (c);
+            g.setFont (juce::FontOptions (size));
+            g.drawFittedText (s, r, j, 1, 0.8f);
+        };
+        const int top = 392, rowHeight = 26, n = (int) sections.size();
+        text (setup.timed ? "Notes in each section" : "Each section", { 40, top - 4, 300, 24 }, 17, white);
+        const int rows = juce::jmax (1, (getHeight() - top - 26 - 12) / rowHeight), columns = (n + rows - 1) / rows;
+        const int width = juce::jmin (560, (getWidth() - 80) / columns);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto& s = sections[(size_t) i];
+            auto r = juce::Rectangle<int> (40 + i / rows * width, top + 26 + i % rows * rowHeight, width - 24, rowHeight);
+            const auto note = ! s.finished ? juce::String ("not finished") : s.best < 0 ? juce::String ("first time") : s.percent > s.best ? juce::String ("new best") : "best " + juce::String (s.best) + "%";
+            text (note, r.removeFromRight (78), 14, white.withAlpha (0.65f), juce::Justification::centredRight);
+            text (juce::String (s.percent) + "%", r.removeFromRight (48), 16, gold, juce::Justification::centredRight);
+            if (r.getWidth() > 230)
+            {
+                r.removeFromRight (8);
+                const auto bar = r.removeFromRight (juce::jmin (160, r.getWidth() - 170)).toFloat().withSizeKeepingCentre ((float) juce::jmin (160, r.getWidth()), 6);
+                g.setColour (white.withAlpha (0.14f));
+                g.fillRoundedRectangle (bar, 3);
+                g.setColour (gold.withAlpha (s.finished ? 0.9f : 0.45f));
+                g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) s.percent / 100), 3);
+            }
+            text (s.name, r.withTrimmedRight (6), 16, white.withAlpha (s.finished ? 1.0f : 0.65f));
+        }
+    }
+
     // each hand's score, if both were tested
     static juce::String handText (const HandScore (&hand)[2])
     {
@@ -209,7 +252,7 @@ private:
 
     Setup setup;
     std::vector<TimedKey> got;          // keys pressed, in order
-    double beat = -1e9;
+    double beat = -1e9, stoppedAt = 0;
     bool running = false;
     MemoryResult result;
     int octaves = 0;                    // how far off you played, if that is what went wrong

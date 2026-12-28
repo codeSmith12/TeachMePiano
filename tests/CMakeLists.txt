@@ -70,6 +70,8 @@ set(FALLING_NOTES_GUI_TESTS
   hands
   heart
   looping
+  several
+  kept
   input
   layout
   load

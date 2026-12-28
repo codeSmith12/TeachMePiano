@@ -101,6 +101,30 @@ struct SectionLevel
     juce::String name;
 };
 
+// How one section went in a memory or timed test, of the whole song or only a part of it.
+struct SectionScore
+{
+    double start = 0, end = 0;          // in beats; a section with other bars is another one
+    int hands = 3;
+    Performance::Kind kind = Performance::memory;
+    juce::int64 when = 0;
+    int percent = 0;
+    double speed = 1;
+    juce::String name;
+
+    bool sameBars (double from, double to) const { return std::abs (start - from) < 0.02 && std::abs (end - to) < 0.02; }
+};
+
+// Something you played that is kept to hear again. What was played is in a file of its own, see Recordings.
+struct Recording
+{
+    juce::int64 when = 0;               // also the name of its file
+    Performance::Kind kind = Performance::along;
+    int hands = 3, percent = 0;
+    double seconds = 0;
+    juce::String part;                  // "Whole song", or which part
+};
+
 struct SongProgress
 {
     juce::String id;                    // what the file is named after
@@ -116,6 +140,23 @@ struct SongProgress
     std::vector<Section> ownSections;   // all of the song's sections, if you changed them
     bool byHeart = false;               // songs only hide notes once you turn it on
     std::vector<SectionLevel> sections;
+    std::vector<SectionScore> sectionScores;    // oldest first
+    std::vector<Recording> recordings;          // oldest first
+
+    // the best so far, at least as fast, or -1
+    int bestOf (const SectionScore& s) const
+    {
+        int best = -1;
+        for (auto& x : sectionScores) if (x.kind == s.kind && x.hands == s.hands && x.sameBars (s.start, s.end) && x.speed >= s.speed - 0.001) best = juce::jmax (best, x.percent);
+        return best;
+    }
+
+    void add (SectionScore s)
+    {
+        const auto same = [&s] (const SectionScore& x) { return x.kind == s.kind && x.hands == s.hands && x.sameBars (s.start, s.end); };
+        if (std::count_if (sectionScores.begin(), sectionScores.end(), same) >= 50) sectionScores.erase (std::find_if (sectionScores.begin(), sectionScores.end(), same));
+        sectionScores.push_back (std::move (s));
+    }
 
     // After the sections have changed: forgets levels of ones that are gone, and that you knew ones whose bars are not the same.
     void sectionsChanged (const Song& before, const Song& after)
@@ -345,6 +386,7 @@ public:
         auto s = load (from);
         s.id = to;
         s.path = path;
+        if (keepOld) s.recordings.clear();      // they stay with the other song
         if (! save (s)) return false;
         if (! keepOld) old.deleteFile();
         return true;
@@ -413,6 +455,16 @@ private:
                     to.when = (juce::int64) (*a)[4];
                     to.name = (*a)[5].toString();
                 }
+        if (auto* list = data["sectionScores"].getArray())
+            for (auto& v : *list)
+                if (auto* a = v.getArray(); a != nullptr && a->size() == 8)
+                    s.sectionScores.push_back ({ (double) (*a)[0], (double) (*a)[1], juce::jlimit (1, 3, (int) (*a)[2]), (Performance::Kind) juce::jlimit (0, 3, (int) (*a)[3]),
+                                                 (juce::int64) (*a)[4], juce::jlimit (0, 100, (int) (*a)[5]), (double) (*a)[6], (*a)[7].toString() });
+        if (auto* list = data["recordings"].getArray())
+            for (auto& v : *list)
+                if (auto* a = v.getArray(); a != nullptr && a->size() == 6)
+                    s.recordings.push_back ({ (juce::int64) (*a)[0], (Performance::Kind) juce::jlimit (0, 3, (int) (*a)[1]), juce::jlimit (1, 3, (int) (*a)[2]),
+                                              juce::jlimit (0, 100, (int) (*a)[3]), (double) (*a)[4], (*a)[5].toString() });
         if (auto* list = data["drills"].getArray())
             for (auto& v : *list)
                 if (v.isObject())
@@ -516,6 +568,18 @@ public:
             juce::Array<juce::var> sectionList;     // start in beats, hands, level, clean runs, when, name
             for (auto& x : s.sections) sectionList.add (juce::Array<juce::var> { x.start, x.hands, x.fading.level, x.fading.clean, x.when, x.name });
             top->setProperty ("sections", sectionList);
+        }
+        if (! s.sectionScores.empty())
+        {
+            juce::Array<juce::var> out;     // start and end in beats, hands, kind, when, percent, speed, name
+            for (auto& x : s.sectionScores) out.add (juce::Array<juce::var> { x.start, x.end, x.hands, (int) x.kind, x.when, x.percent, x.speed, x.name });
+            top->setProperty ("sectionScores", out);
+        }
+        if (! s.recordings.empty())
+        {
+            juce::Array<juce::var> out;     // when, kind, hands, percent, seconds, part
+            for (auto& r : s.recordings) out.add (juce::Array<juce::var> { r.when, (int) r.kind, r.hands, r.percent, r.seconds, r.part });
+            top->setProperty ("recordings", out);
         }
         if (! s.drills.empty())
         {

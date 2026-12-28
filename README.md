@@ -57,6 +57,10 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   or clear parts are divided every 8 bars, or more for long songs.
 - Loop section / Loop 2 bars (under Loop): repeat the current section, or two bars from where you are.
   Works with Play, Wait for me and the arrow keys. Click again to stop looping.
+- Loop several sections together, to practice the transitions too: drag across their names under the map, or Shift-click the last one. Section before and
+  Section after (under Loop) add one at a time, also while you play. Clicking a name on the loop goes there; clicking another one moves the loop.
+- Memory test of a part: Memory test under Loop, or right-click a section's name. It tests just what is on the loop (or the section you are in), and Hear it back shows
+  where it went wrong.
   With Play, each time around waits for you to press the first keys. To go round without a break, pick another way to start under Timer.
 - Wait for me: holds until you press the right keys. It is on when the app starts, unless you said you are advanced; Play turns it off. Keep long notes down: if you let one go too soon, press it again to go on. Being slightly early or uneven is fine.
 - Memory test (under Memory): hides everything while you play the chosen hand from memory, then grades the notes
@@ -68,7 +72,10 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   timing, longest streak and bars to practice, a score for each hand, and how that compares with before. Only runs from start to end are saved.
   Loops are not marked, and neither is just listening.
 - My progress: practice time, best and recent scores, a chart and the bars that keep going wrong, with a song switcher to check other songs without changing what is open.
+- Section scores: after a memory or timed test, each section you played gets its own score, also when only a few sections were on the loop. They are kept under Sections in My progress,
+  with your best, how often you tested each one, and which needs the most practice. A section you did not finish is shown, but not kept.
 - Hear it back also works after the memory and timed tests: the notes appear, with what you played over them.
+- Recordings: each time you finish a song or a test, what you played is kept (the last 20 of each song, only on your computer). Find them under Recordings in My progress, also after closing the app.
 - Hear it back: automatically keeps your last finished playthrough (Play or Wait for me). Click Hear it back on the result card to listen through your loaded piano (Only me or With the song) and see your played notes outlined over the written ones (on time, early/late chevrons, wrong-key dashes/X, missed-note circles).
 - Practice trouble spots: practices the bars that have been going wrong (with one bar before as a lead-in), starting at 60% speed. Each pass waits for you to press the first key(s) (or Space) before rolling, marks the end of the spot on screen, and pauses between passes so you can see your score and get ready. Two clean passes in a row (95% or better) add 10% speed; a rough pass (under 80%) slows down by 10% (never below 40%). Reach your target speed cleanly twice to move on to the next spot, or use Skip and Stop. Available from the result card and My progress.
 - Timer: a practice session of 10 to 60 minutes. When it runs out it waits until you stop playing, then shows how it went.
@@ -168,6 +175,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
 - Source/Progress.h scores and practice time for each song, and saving them (no UI, reusable)
 - Source/ProgressView.h the result card and the progress screen
 - Source/Drill.h trouble-spot selection, speed progression and loop-wrap key handling (no UI, reusable)
+- Source/Recordings.h keeps recordings on disk (no UI, reusable)
 - Source/Take.h last-playthrough capture and grading overlay for Hear it back (no UI, reusable)
 - Source/Tour.h the tour shown at the first start
 - Source/PickList.h the filterable list both windows use

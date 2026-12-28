@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Progress.h"
 #include "PickList.h"
+#include "Recordings.h"
 #include "Theme.h"
 
 inline juce::String barList (const std::vector<int>& bars)
@@ -101,8 +102,12 @@ public:
     std::function<void()> onClose;
     std::function<void (int hands)> onDrill;
     std::function<void()> onPlan;
+    std::function<void (const juce::String& id, juce::int64 when)> onRecording;
 
-    ProgressPanel (const juce::String& songName, SongProgress p, const Theme* const& t, std::vector<SongProgress> others = {}, juce::String practiceText = {})
+    // automatic: the playthroughs, or the sections if there are only scores for those
+    enum View { automatic, playthroughs, sections, recordings };
+
+    ProgressPanel (const juce::String& songName, SongProgress p, const Theme* const& t, std::vector<SongProgress> others = {}, juce::String practiceText = {}, View first = automatic)
         : allPractice (std::move (practiceText)), currentId (p.id), name (songName), progress (std::move (p)), theme (t)
     {
         setOpaque (true);
@@ -147,7 +152,15 @@ public:
 
         choice.setWantsKeyboardFocus (false);
         choice.setColour (juce::ComboBox::backgroundColourId, theme->button);
-        choice.onChange = [this] { select (choice.getSelectedId()); };
+        choice.onChange = [this] { view == sections ? selectSections (choice.getSelectedId()) : select (choice.getSelectedId()); };
+        for (auto [button, to] : { std::pair<juce::TextButton*, View> { &playthroughTab, playthroughs }, { &sectionTab, sections }, { &recordingTab, recordings } })
+        {
+            addAndMakeVisible (button);
+            button->setWantsKeyboardFocus (false);
+            button->getProperties().set ("kind", "quiet");
+            button->onClick = [this, v = to] { show (v); };
+        }
+        view = first != automatic ? first : progress.runs.empty() && ! progress.sectionScores.empty() ? sections : playthroughs;
         selectSong (0);
     }
 
@@ -162,12 +175,24 @@ public:
             choice.setBounds (362, 72, 280, 28);
         }
         else choice.setBounds (30, 72, 300, 28);
+        playthroughTab.setBounds (30, 110, 124, 28);
+        sectionTab.setBounds (160, 110, 100, 28);
+        recordingTab.setBounds (266, 110, 116, 28);
+        placeRows();
+    }
+
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
+    {
+        if (view == playthroughs || wheel.deltaY == 0) return;
+        firstRow += wheel.deltaY > 0 ? -1 : 1;
+        placeRows();
+        repaint();
     }
 
     void mouseMove (const juce::MouseEvent& e) override
     {
         int found = -1;
-        if (plot.expanded (12, 12).contains (e.position) && ! plotted().empty())
+        if (view == playthroughs && plot.expanded (12, 12).contains (e.position) && ! plotted().empty())
         {
             float nearest = 1e9f;
             for (int i = 0; i < (int) plotted().size(); ++i)
@@ -186,14 +211,17 @@ public:
         g.setColour (theme->accent.withAlpha (0.35f));
         if (allPractice.isNotEmpty()) g.fillRoundedRectangle (practice.toFloat(), 8);
         g.setColour (theme->text);
-        g.setFont (juce::FontOptions (15.0f));
-        g.drawFittedText (allPractice, practice.reduced (10, 0), juce::Justification::centred, 1);
+        const bool narrow = practice.getWidth() < 380;          // then on two lines
+        g.setFont (juce::FontOptions (narrow ? 13.0f : 15.0f));
+        g.drawFittedText (allPractice, practice.reduced (narrow ? 4 : 10, 0), juce::Justification::centred, narrow ? 2 : 1);
+        if (view == sections) return drawSections (g);
+        if (view == recordings) return drawRecordings (g);
         if (shown.empty())
         {
-            text (g, "No finished playthroughs yet.", { 30, 116, getWidth() - 60, 26 }, 18, theme->text);
+            text (g, "No finished playthroughs yet.", { 30, 150, getWidth() - 60, 26 }, 18, theme->text);
             text (g, "Play this song from the start to the end with Play or Wait for me, and your scores will show up here.",
-                  { 30, 146, getWidth() - 60, 24 }, 15, theme->dimText);
-            text (g, "Practice time so far: " + durationText (progress.seconds), { 30, 176, getWidth() - 60, 24 }, 15, theme->dimText);
+                  { 30, 180, getWidth() - 60, 24 }, 15, theme->dimText);
+            text (g, "Practice time so far: " + durationText (progress.seconds), { 30, 210, getWidth() - 60, 24 }, 15, theme->dimText);
             return;
         }
 
@@ -212,17 +240,17 @@ public:
         const int tileWidth = (getWidth() - 60 - 3 * 12) / 4;
         for (int i = 0; i < 4; ++i)
         {
-            const juce::Rectangle<int> r (30 + i * (tileWidth + 12), 114, tileWidth, 86);
+            const juce::Rectangle<int> r (30 + i * (tileWidth + 12), 148, tileWidth, 86);
             g.setColour (theme->button);
             g.fillRoundedRectangle (r.toFloat(), 8);
-            text (g, tiles[i].label, r.reduced (12, 0).withY (120).withHeight (20), 13, theme->dimText);
-            text (g, tiles[i].value, r.reduced (12, 0).withY (140).withHeight (34), 27, theme->text);
-            text (g, tiles[i].note, r.reduced (12, 0).withY (175).withHeight (18), 12.5f, theme->dimText);
+            text (g, tiles[i].label, r.reduced (12, 0).withY (154).withHeight (20), 13, theme->dimText);
+            text (g, tiles[i].value, r.reduced (12, 0).withY (174).withHeight (34), 27, theme->text);
+            text (g, tiles[i].note, r.reduced (12, 0).withY (209).withHeight (18), 12.5f, theme->dimText);
         }
 
-        const int rows = juce::jlimit (3, 8, (getHeight() - 480) / 22);
+        const int rows = juce::jlimit (3, 8, (getHeight() - 514) / 22);
         const int tableTop = getHeight() - 24 - (rows + 1) * 22;
-        drawChart (g, { 30, 214, getWidth() - 60, tableTop - 214 - 44 });
+        drawChart (g, { 30, 248, getWidth() - 60, tableTop - 248 - 44 });
         const auto weak = SongProgress::weakBars (shown);
         text (g, weak.empty() ? juce::String ("No bar keeps going wrong. Nice!") : "Bars that keep going wrong lately: " + barList (weak),
               { 30, tableTop - 34, getWidth() - 60, 24 }, 16, theme->bar);
@@ -239,11 +267,83 @@ private:
         progress = songs[(size_t) index];
         name = index == 0 ? songChoice.getItemText (0) : ProgressStore::displayName (progress.id);
         drill.setEnabled (progress.id == currentId);
-        choice.clear (juce::dontSendNotification);
         shown.clear();
         recentRuns.clear();
         hovered = -1;
+        if (! progress.runs.empty()) select (idOf (progress.runs.back()));
+        listens.clear();
+        for (size_t i = progress.recordings.size(); i-- > 0;)       // newest first
+        {
+            auto* b = listens.add (new juce::TextButton ("Hear it back"));
+            b->setWantsKeyboardFocus (false);
+            b->onClick = [this, when = progress.recordings[i].when] { if (onRecording) onRecording (progress.id, when); };
+            addChildComponent (b);
+        }
+        show (view);
+    }
 
+    void show (View v)
+    {
+        view = v;
+        firstRow = 0;
+        hovered = -1;
+        playthroughTab.setToggleState (view == playthroughs, juce::dontSendNotification);
+        sectionTab.setToggleState (view == sections, juce::dontSendNotification);
+        recordingTab.setToggleState (view == recordings, juce::dontSendNotification);
+        choice.clear (juce::dontSendNotification);
+        choice.setVisible (false);
+        rows.clear();
+        if (view == sections && ! progress.sectionScores.empty())
+        {
+            std::set<int> ids;
+            for (auto& s : progress.sectionScores) ids.insert ((int) s.kind * 4 + s.hands);
+            for (int id : ids) choice.addItem (kindText (id), id);
+            const auto& last = progress.sectionScores.back();
+            const int id = (int) last.kind * 4 + last.hands;
+            addAndMakeVisible (choice);
+            choice.setSelectedId (id, juce::dontSendNotification);
+            selectSections (id);
+        }
+        else if (view == playthroughs) listRuns();
+        placeRows();
+        repaint();
+    }
+
+    static juce::String kindText (int id)
+    {
+        Performance p;
+        p.kind = (Performance::Kind) (id / 4);
+        p.hands = id % 4;
+        return p.kindName() + ", " + p.handsName();
+    }
+
+    // One row for each section, in the order of the song. After changing sections there can be scores for bars that overlap: the newest count.
+    void selectSections (int id)
+    {
+        rows.clear();
+        for (auto s = progress.sectionScores.rbegin(); s != progress.sectionScores.rend(); ++s)
+        {
+            if ((int) s->kind * 4 + s->hands != id) continue;
+            bool known = false, overlaps = false;
+            for (auto& r : rows)
+            {
+                if (r.last->sameBars (s->start, s->end))
+                {
+                    known = true;
+                    ++r.times;
+                    r.best = juce::jmax (r.best, s->percent);
+                }
+                else overlaps = overlaps || (s->start < r.last->end - 0.02 && s->end > r.last->start + 0.02);
+            }
+            if (! known && ! overlaps) rows.push_back ({ &*s, s->percent, 1 });
+        }
+        std::sort (rows.begin(), rows.end(), [] (auto& a, auto& b) { return a.last->start < b.last->start; });
+        firstRow = 0;
+        repaint();
+    }
+
+    void listRuns()
+    {
         std::map<int, int> count;
         for (auto& r : progress.runs) ++count[idOf (r)];
         for (auto [id, n] : count)
@@ -271,6 +371,99 @@ private:
         recentRuns.assign (shown.begin() + (std::ptrdiff_t) (shown.size() > most ? shown.size() - most : 0), shown.end());
         hovered = -1;
         repaint();
+    }
+
+    //==============================================================================
+    static constexpr int listTop = 184, rowHeight = 34;
+    int rowsThatFit() const { return juce::jmax (1, (getHeight() - listTop - 44) / rowHeight); }
+
+    // keeps the list in range, and each button beside its recording
+    void placeRows()
+    {
+        const int count = view == sections ? (int) rows.size() : view == recordings ? listens.size() : 0;
+        firstRow = juce::jlimit (0, juce::jmax (0, count - rowsThatFit()), firstRow);
+        for (int i = 0; i < listens.size(); ++i)
+        {
+            const int at = i - firstRow;
+            listens[i]->setVisible (view == recordings && at >= 0 && at < rowsThatFit());
+            listens[i]->setBounds (getWidth() - 30 - 120, listTop + at * rowHeight + 3, 120, 28);
+        }
+    }
+
+    void drawEmpty (juce::Graphics& g, const juce::String& what, const juce::String& how) const
+    {
+        text (g, what, { 30, 150, getWidth() - 60, 26 }, 18, theme->text);
+        g.setColour (theme->dimText);
+        g.setFont (juce::FontOptions (15.0f));
+        g.drawFittedText (how, { 30, 180, getWidth() - 60, 44 }, juce::Justification::topLeft, 2);
+    }
+
+    void drawMore (juce::Graphics& g, int count) const
+    {
+        if (count > rowsThatFit())
+            text (g, juce::String (firstRow + 1) + " to " + juce::String (juce::jmin (count, firstRow + rowsThatFit())) + " of " + juce::String (count) + ". Scroll for more.",
+                  { getWidth() - 330, getHeight() - 34, 300, 22 }, 13, theme->dimText, juce::Justification::centredRight);
+    }
+
+    void drawSections (juce::Graphics& g) const
+    {
+        if (rows.empty()) return drawEmpty (g, "No section scores yet.", "Take a memory test of the whole song (under Memory) or of a few sections (under Loop). Each section you play to its end gets its own score here.");
+        const int wide = getWidth() - 60, name = wide * 30 / 100, bar = wide * 24 / 100, rest = (wide - name - bar) / 4;
+        const bool timed = rows.front().last->kind == Performance::timed;
+        const auto cell = [&] (int column, int y, const juce::String& s, juce::Colour c, float size) { text (g, s, { column < 0 ? 30 : 30 + name + bar + column * rest, y, (column < 0 ? name : rest) - 10, rowHeight }, size, c); };
+        const auto head = theme->dimText;
+        cell (-1, listTop - 34, "Section", head, 13.5f);
+        text (g, "Last time", { 30 + name, listTop - 34, bar, rowHeight }, 13.5f, head);
+        cell (0, listTop - 34, "Best", head, 13.5f);
+        cell (1, listTop - 34, "Times tested", head, 13.5f);
+        cell (2, listTop - 34, "Last tested", head, 13.5f);
+        if (timed) cell (3, listTop - 34, "Speed", head, 13.5f);
+        g.setColour (theme->lines);
+        g.fillRect (30, listTop - 4, wide, 1);
+        const Row* weakest = &rows.front();
+        for (auto& r : rows) if (r.last->percent < weakest->last->percent) weakest = &r;
+        for (int i = firstRow; i < (int) rows.size() && i < firstRow + rowsThatFit(); ++i)
+        {
+            const auto& r = rows[(size_t) i];
+            const int y = listTop + (i - firstRow) * rowHeight;
+            cell (-1, y, r.last->name, theme->text, 15);
+            const juce::Rectangle<float> track (30.0f + (float) name, (float) y + 14, (float) bar - 70, 6);
+            g.setColour (theme->button);
+            g.fillRoundedRectangle (track, 3);
+            g.setColour (theme->accent);
+            g.fillRoundedRectangle (track.withWidth (track.getWidth() * (float) r.last->percent / 100), 3);
+            text (g, juce::String (r.last->percent) + "%", { (int) track.getRight() + 8, y, 54, rowHeight }, 15, theme->text);
+            cell (0, y, juce::String (r.best) + "%", theme->text, 15);
+            cell (1, y, juce::String (r.times), theme->text, 15);
+            cell (2, y, juce::Time (r.last->when).formatted ("%d %b, %H:%M"), theme->text, 14);
+            if (timed) cell (3, y, juce::String (juce::roundToInt (r.last->speed * 100)) + "%", theme->text, 15);
+        }
+        text (g, weakest->last->percent >= 95 ? juce::String ("Every section you tested is going well!") : "Needs the most practice: " + weakest->last->name,
+              { 30, getHeight() - 36, getWidth() - 370, 24 }, 16, theme->bar);
+        drawMore (g, (int) rows.size());
+    }
+
+    void drawRecordings (juce::Graphics& g) const
+    {
+        const auto& all = progress.recordings;
+        if (all.empty()) return drawEmpty (g, "No recordings yet.", "When you finish a song or a test, what you played is kept here, to hear and watch again. The last " + juce::String (Recordings::most) + " of each song are kept.");
+        const int wide = getWidth() - 60 - 130;
+        const int widths[] { wide * 17 / 100, wide * 27 / 100, wide * 38 / 100, wide * 9 / 100, wide * 9 / 100 };
+        const auto line = [&] (int y, const juce::StringArray& cells, juce::Colour c, float size)
+        {
+            int x = 30;
+            for (int i = 0; i < cells.size(); ++i) { text (g, cells[i], { x, y, widths[i] - 8, rowHeight }, size, c); x += widths[i]; }
+        };
+        line (listTop - 34, { "When", "What", "Part", "Score", "Length" }, theme->dimText, 13.5f);
+        g.setColour (theme->lines);
+        g.fillRect (30, listTop - 4, getWidth() - 60, 1);
+        for (int i = firstRow; i < (int) all.size() && i < firstRow + rowsThatFit(); ++i)
+        {
+            const auto& r = all[all.size() - 1 - (size_t) i];
+            line (listTop + (i - firstRow) * rowHeight, { juce::Time (r.when).formatted ("%d %b, %H:%M"), kindText ((int) r.kind * 4 + r.hands), r.part, juce::String (r.percent) + "%", durationText (r.seconds) }, theme->text, 14.5f);
+        }
+        text (g, "The last " + juce::String (Recordings::most) + " of each song are kept.", { 30, getHeight() - 34, 320, 22 }, 13, theme->dimText);
+        drawMore (g, (int) all.size());
     }
 
     const std::vector<const Performance*>& plotted() const { return recentRuns; }
@@ -395,6 +588,12 @@ private:
     juce::Rectangle<float> plot;
     int hovered = -1;
     juce::ComboBox songChoice, choice;
+    struct Row { const SectionScore* last; int best, times; };
+    View view = playthroughs;
+    std::vector<Row> rows;                                  // of the sections
+    int firstRow = 0;                                       // the first one on the screen, in both lists
+    juce::OwnedArray<juce::TextButton> listens;             // for each recording, newest first
+    juce::TextButton playthroughTab { "Playthroughs" }, sectionTab { "Sections" }, recordingTab { "Recordings" };
     juce::TextButton drill { "Practice trouble spots" };
     juce::TextButton plan { "Practice plan" };
     juce::TextButton close { "Back to practice" };

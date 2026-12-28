@@ -13,6 +13,7 @@
 #include "EarPanel.h"
 #include "SongTest.h"
 #include "ProgressView.h"
+#include "Recordings.h"
 #include "Drill.h"
 #include "PianoSize.h"
 #include "PlayedChords.h"
@@ -45,7 +46,7 @@ public:
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
-        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &showChords, &themes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
+        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
         dressButtons();
         makePopovers();
         for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose, &showNotes })
@@ -75,7 +76,12 @@ public:
             engine.setReplayWithSong (replayWithSong);
             repaint();
         };
-        replayClose.onClick = [this] { stopHearBack(); };
+        replayClose.onClick = [this]
+        {
+            const bool back = replayFromProgress;
+            stopHearBack();
+            if (back) showProgress (ProgressPanel::recordings);
+        };
         open.onClick     = [this] { chooseSong(); };
         library.onClick  = [this] { showLibrary(); };
         scales.onClick   = [this] { showScales(); };
@@ -89,6 +95,14 @@ public:
         progressButton.onClick = [this] { showProgress(); };
         loopSection.onClick = [this] { setLoop (loopMode == LoopMode::section ? LoopMode::off : LoopMode::section); };
         loopBars.onClick    = [this] { setLoop (loopMode == LoopMode::twoBars ? LoopMode::off : LoopMode::twoBars); };
+        addBefore.onClick   = [this] { extendLoopBy (-1); };
+        addAfter.onClick    = [this] { extendLoopBy (1); };
+        testLoop.onClick    = [this]
+        {
+            closePopovers();
+            if (! engine.isLooping()) setLoop (LoopMode::section);
+            startTest (false);
+        };
         memory.onClick   = [this] { startTest (false); };
         timed.onClick    = [this] { startTest (true); };
         fingers.onClick   = [this] { settingsFile.setValue ("fingers", ! settingsFile.getBoolValue ("fingers", true)); refresh(); };
@@ -231,7 +245,7 @@ public:
         settingsFile.setValue ("lastPiece", progress.id);
         settingsFile.setValue ("lastFiles", progress.path);
         settingsFile.setValue ("lastPlace", String (at) + "|" + String (hands) + "|" + String (drill.active ? drill.savedSpeed : speed.getValue())
-                                                + "|" + String ((int) mode) + "|" + String (from));
+                                                + "|" + String ((int) mode) + "|" + String (from) + "|" + String (drill.active ? drill.savedLoopEnd : engine.getLoopEnd()));
     }
 
     void reopenPlace()
@@ -249,7 +263,7 @@ public:
         }
         else if (! id.startsWith (SongLibrary::builtIn) && ! isExerciseId (id)) return asNew();
         else if (! openPiece (id)) return asNew();
-        if (place.size() != 5) return;
+        if (place.size() != 5 && place.size() != 6) return;        // 5: before several sections could be on a loop
         const auto inSong = [this] (const String& s) { const double b = s.getDoubleValue(); return b >= 0 && b < engine.song.length ? b : 0.0; };
         choose (jlimit (0, 3, place[1].getIntValue()));
         speed.setValue (place[2].getDoubleValue(), sendNotificationSync);
@@ -257,6 +271,8 @@ public:
         {
             goTo (inSong (place[4]));
             setLoop ((LoopMode) mode);
+            if (const double end = place[5].getDoubleValue(); mode == (int) LoopMode::section && end > engine.getLoopEnd() + 0.05)
+                loopSections (loopedSections().first, engine.song.sectionAt (end - 0.05));
         }
         goTo (inSong (place[0]));
     }
@@ -849,9 +865,11 @@ public:
     void makePopovers()
     {
         const auto named = [] (const char* text) { return [text] { return String (text); }; };
-        loopPopover.addRow (named ("Repeat"), { &loopSection, &loopBars });
+        loopPopover.addRow ([this] { return loopMode == LoopMode::off ? String ("Repeat") : "Repeating " + loopNames(); }, { &loopSection, &loopBars });
+        loopPopover.addRow (named ("Loop more, or drag across the names"), { &addBefore, &addAfter });
+        loopPopover.addRow ([this] { return String (engine.isLooping() ? "Play the loop from memory" : "Play this section from memory"); }, { &testLoop });
         memoryPopover.addRow (named ("Hide notes, to learn it by heart"), { &levelButton, &hintButton });
-        memoryPopover.addRow (named ("Test yourself, with nothing to read from"), { &memory, &timed });
+        memoryPopover.addRow ([this] { return "Test yourself on " + (engine.isLooping() ? "the loop, " + loopBarNames() : String (isExercise() ? "the whole exercise" : "the whole song")); }, { &memory, &timed });
         soundPopover.addRow ([this] { return pianoText(); }, { &piano, &pianoWindow });
         soundPopover.addRow ([this] { return velocityText(); }, { &velocity });
         viewPopover.addRow (named ("On the notes and keys"), { &fingers, &showHands });
@@ -862,7 +880,7 @@ public:
             addChildComponent (p);
             p->colours = [this] { return std::pair<Colour, Colour> { theme->back.interpolatedWith (theme->button, 0.9f), theme->dimText }; };
         }
-        for (auto* b : { &loopSection, &loopBars, &memory, &timed, &fingers, &showHands, &showChords, &themes, &piano, &pianoWindow }) b->setVisible (true);
+        for (auto* b : { &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &piano, &pianoWindow }) b->setVisible (true);
         for (auto [button, popover] : { std::pair<TextButton*, Popover*> { &loopMenu, &loopPopover }, { &memoryMenu, &memoryPopover }, { &soundMenu, &soundPopover }, { &viewMenu, &viewPopover } })
             button->onClick = [this, b = button, p = popover]
             {
@@ -894,9 +912,10 @@ public:
         const auto xFor = [&] (double beat) { return bar.getX() + bar.getWidth() * (float) jlimit (0.0, 1.0, beat / end); };
         const auto& sections = engine.song.sections;
         const float here = xFor (shownBeat());
-        const bool some = drill.active || engine.isLooping();       // then only that part is bright
-        const float from = some ? xFor (drill.active ? drill.spotStart : engine.getLoopStart()) : bar.getX();
-        const float to = some ? xFor (drill.active ? drill.spotEnd : engine.getLoopEnd()) : bar.getRight();
+        const bool picking = pickFrom >= 0 && pickFrom != pickTo;
+        const bool some = picking || drill.active || engine.isLooping();       // then only that part is bright
+        const float from = picking ? xFor (sections[(size_t) jmin (pickFrom, pickTo)].start) : some ? xFor (drill.active ? drill.spotStart : engine.getLoopStart()) : bar.getX();
+        const float to = picking ? xFor (engine.song.sectionEnd (jmax (pickFrom, pickTo))) : some ? xFor (drill.active ? drill.spotEnd : engine.getLoopEnd()) : bar.getRight();
         for (size_t i = 0; i < jmax ((size_t) 1, sections.size()); ++i)
         {
             const float left = i == 0 ? bar.getX() : xFor (sections[i].start) + 1.5f;
@@ -1016,6 +1035,15 @@ public:
         if (! canEditSections() || i >= (int) engine.song.sections.size()) return;
         PopupMenu menu;
         const double here = std::floor (engine.position / engine.song.beatsPerBar + 0.01) * engine.song.beatsPerBar;
+        const auto& all = engine.song.sections;
+        menu.addItem ("Loop " + all[(size_t) i].name, [this, i] { loopAnchor = i; loopSections (i, i); });
+        if (const int other = anchor(); other != i)
+        {
+            const int a = jmin (i, other), b = jmax (i, other);
+            menu.addItem ("Loop from " + all[(size_t) a].name + " to " + all[(size_t) b].name, [this, i] { extendLoopTo (i); });
+        }
+        menu.addItem ("Memory test of " + all[(size_t) i].name, [this, i] { loopAnchor = i; loopSections (i, i); startTest (false); });
+        menu.addSeparator();
         addSectionItems (menu, i);
         const auto& s = engine.song.sections[(size_t) sectionHere()];
         if (here > s.start + 0.02)
@@ -1975,7 +2003,7 @@ private:
         double end = loopEnd;
         if (! looping) for (auto& n : s.want) end = jmax (end, n.start + n.length);
         s.beatsPerBar = song.beatsPerBar;
-        s.heading = String (hands == 1 ? "right hand" : hands == 2 ? "left hand" : "both hands") + ", " + (looping ? loopBarNames() : "the whole song");
+        s.heading = String (hands == 1 ? "right hand" : hands == 2 ? "left hand" : "both hands") + ", " + (looping ? loopNames() : "the whole song");
         s.timed = inTime;
         s.from = from;
         s.to = end + 0.5;
@@ -2006,7 +2034,7 @@ private:
                 refresh();
             };
         }
-        test->onGraded = [this, looping, inTime, want, msPerBeat, from, end, first = looping ? loopStart : 0.0, seconds = clock()]
+        test->onGraded = [this, looping, loopText = loopNames(), inTime, want, msPerBeat, from, end, first = looping ? loopStart : 0.0, seconds = clock()]
         {
             Take take;
             if (inTime)
@@ -2019,10 +2047,20 @@ private:
             }
             else take = Take::fromMemoryTest (testTake, hands, first, end, want, test->getKeys(), test->getMemoryResult().noteFor, msPerBeat);
             test->offerReplay = take.valid;
-            if (take.valid) lastTake = std::make_shared<Take> (std::move (take));
+            if (take.valid) lastTake = std::make_shared<Take> (take);
 
-            if (looping) return String ("Not saved in your progress, as only the part on the loop was tested. Turn the loop off to test the whole song.");
-            if (! test->isComplete()) return String ("Not saved in your progress, as you did not get to the end of the song.");
+            const auto kind = inTime ? Performance::timed : Performance::memory;
+            const bool saved = scoreSections (kind, looping ? from : 0.0, looping ? end : 1e9);
+            if (take.valid)
+            {
+                const int reached = inTime ? barAt (jmax (from, test->getStoppedAt())) : test->getMemoryResult().reachedBar;
+                keepRecording (kind, inTime ? test->getTimedResult().notesPercent() : test->getMemoryResult().percent(),
+                               (looping ? loopText : String (isExercise() ? "Whole exercise" : "Whole song")) + (test->isComplete() ? String() : ", up to bar " + String (reached)));
+            }
+            if (looping) return String (saved ? "Saved for each section in My progress. Only the part on the loop was tested."
+                                              : "Not saved in your progress, as only the part on the loop was tested. Turn the loop off to test the whole song.");
+            if (! test->isComplete()) return String (saved ? "The sections you finished are saved. You did not get to the end of the song."
+                                                           : "Not saved in your progress, as you did not get to the end of the song.");
             Performance p;
             p.kind = inTime ? Performance::timed : Performance::memory;
             p.hands = hands;
@@ -2057,6 +2095,55 @@ private:
         grabKeyboardFocus();
     }
 
+    // Marks each section that was in a test, shows it there, and keeps the scores of those you finished. Returns whether there were any.
+    bool scoreSections (Performance::Kind kind, double from, double to)
+    {
+        const auto& song = engine.song;
+        const auto partOf = [&] (double beat)
+        {
+            const int i = jmax (0, song.sectionAt (beat + 0.01));
+            return song.sections[(size_t) i].start >= from - 0.02 && song.sectionEnd (i) <= to + 0.02 ? i : -1;     // all of it was in the test
+        };
+        const auto& setup = test->getSetup();
+        std::map<int, PartScore> parts;
+        if (song.sections.empty()) return false;
+        if (kind == Performance::memory) parts = memoryParts (setup.want, test->getMemoryResult(), song.beatsPerBar, partOf);
+        else if (! test->getKeys().empty())
+        {
+            std::map<int, std::vector<Note>> notes;
+            std::map<int, std::vector<TimedKey>> keys;
+            for (auto& n : setup.want) notes[partOf (n.start)].push_back (n);
+            for (auto& k : test->getKeys())
+            {
+                const int note = nearestWritten (setup.want, k, 400 / setup.msPerBeat (k.beat));
+                keys[partOf (note >= 0 ? setup.want[(size_t) note].start : k.beat)].push_back (k);
+            }
+            for (auto& [i, list] : notes)
+            {
+                const auto r = gradeTimed (list, keys[i], setup.msPerBeat, test->getStoppedAt(), song.beatsPerBar);
+                if (i < 0 || r.total == 0) continue;
+                parts[i] = { { r.total, r.correct, r.wrong }, list.back().start <= test->getStoppedAt() && keys[i].size() * 10 >= list.size() };      // or you were listening
+            }
+        }
+        test->sections.clear();
+        const auto now = Time::currentTimeMillis();
+        bool any = false;
+        for (auto& [i, part] : parts)
+        {
+            const auto& s = song.sections[(size_t) i];
+            SectionScore score { s.start, song.sectionEnd (i), hands, kind, now, part.score.percent(), kind == Performance::timed ? (double) engine.speed : 1.0, s.name };
+            test->sections.push_back ({ s.name, score.percent, progress.bestOf (score), part.finished });
+            if (! part.finished) continue;
+            progress.add (std::move (score));
+            any = true;
+        }
+        if (song.sections.size() == 1) test->sections.clear();      // the same as the whole
+        if (! any) return false;
+        progressChanged = true;
+        saveProgress();
+        return true;
+    }
+
     void endTest()
     {
         if (test != nullptr)
@@ -2070,6 +2157,74 @@ private:
     }
     enum class LoopMode { off, section, twoBars };
 
+    // The first and last section on the loop, or -1.
+    std::pair<int, int> loopedSections() const
+    {
+        if (loopMode != LoopMode::section || ! engine.isLooping()) return { -1, -1 };
+        return { jmax (0, engine.song.sectionAt (engine.getLoopStart() + 0.01)), jmax (0, engine.song.sectionAt (engine.getLoopEnd() - 0.05)) };
+    }
+
+    // Loops everything from one section to another, without a stop in between. When the loop only gets longer or
+    // shorter around where you are playing, you go on playing.
+    void loopSections (int first, int last)
+    {
+        const int count = (int) engine.song.sections.size();
+        if (count == 0 || replayMode) return;
+        if (drill.active) stopDrill (false, false);
+        first = jlimit (0, count - 1, first);
+        last = jlimit (first, count - 1, last);
+        const double start = engine.song.sections[(size_t) first].start, end = engine.song.sectionEnd (last);
+        const bool goesOn = engine.playing && loopMode == LoopMode::section && engine.position >= start && engine.position < end - 0.05;
+        loopMode = LoopMode::section;
+        engine.setLoop (start, end);
+        if (! goesOn) goTo (start);
+        else if (! listening) beginRun();
+        refresh();
+    }
+
+    // where a loop is made longer from: the section it began with, or where you are
+    int anchor() const
+    {
+        const auto [first, last] = loopedSections();
+        return first < 0 ? sectionHere() : loopAnchor >= first && loopAnchor <= last ? loopAnchor : first;
+    }
+
+    void extendLoopTo (int i)
+    {
+        loopAnchor = anchor();
+        loopSections (jmin (loopAnchor, i), jmax (loopAnchor, i));
+    }
+
+    void extendLoopBy (int step)
+    {
+        auto [first, last] = loopedSections();
+        if (first < 0) first = last = loopAnchor = sectionHere();
+        loopSections (step < 0 ? first - 1 : first, step > 0 ? last + 1 : last);
+    }
+
+    // Dragging across the names under the map. Nothing changes until you let go.
+    void dragSections (int from, float x)
+    {
+        if (test != nullptr || hasPanel() || replayMode || drill.active) return;
+        pickFrom = pickTo = from;
+        for (int i = 0; i < sectionButtons.size(); ++i) if (i == 0 || x >= (float) sectionButtons[i]->getX()) pickTo = i;
+        showCurrentSection();
+        repaint();
+    }
+
+    void dropSections()
+    {
+        const int from = pickFrom, to = pickTo;
+        pickFrom = pickTo = -1;
+        if (from < 0) return;
+        if (from != to)
+        {
+            loopAnchor = from;
+            loopSections (jmin (from, to), jmax (from, to));
+        }
+        refresh();
+    }
+
     // Loops the current section, or two bars from the current bar, and goes to its start.
     void setLoop (LoopMode mode)
     {
@@ -2078,7 +2233,7 @@ private:
         double start = 0, end = 0;
         if (mode == LoopMode::section)
         {
-            const int i = jmax (0, song.sectionAt (engine.position));
+            const int i = loopAnchor = jmax (0, song.sectionAt (engine.position));
             start = song.sections[(size_t) i].start;
             end = song.sectionEnd (i);
         }
@@ -2095,7 +2250,7 @@ private:
         refresh();
     }
 
-    // Goes to a section. If a section is looping, the loop moves there; a two-bar loop ends.
+    // Goes to a section. If a section is looping, the loop moves there, unless it is one of several on the loop; a two-bar loop ends.
     void chooseSection (int i)
     {
         if (replayMode && lastTake != nullptr && lastTake->valid)
@@ -2103,6 +2258,7 @@ private:
             engine.seekReplay (lastTake->secondsAtBeat (engine.song.sections[(size_t) i].start));
             return;
         }
+        if (const auto [first, last] = loopedSections(); last > first && i >= first && i <= last) return goTo (engine.song.sections[(size_t) i].start);
         const auto mode = loopMode;
         setLoop (LoopMode::off);
         goTo (engine.song.sections[(size_t) i].start);
@@ -2114,14 +2270,19 @@ private:
     void makeSectionButtons()
     {
         sectionButtons.clear();
+        pickFrom = pickTo = -1;
+        const bool several = engine.song.sections.size() > 1;
         for (int i = 0; i < (int) engine.song.sections.size(); ++i)
         {
             auto* b = sectionButtons.add (new SectionButton (engine.song.sections[(size_t) i].name));
             b->setWantsKeyboardFocus (false);
             b->getProperties().set ("kind", "tab");
-            b->setTooltip (engine.song.sections[(size_t) i].name + (isExercise() ? "" : ". Right-click to name, add or remove sections"));
+            b->setTooltip (engine.song.sections[(size_t) i].name + (several ? ". Drag across several to loop them together" : "") + (isExercise() ? "" : ". Right-click for more"));
             b->onClick = [this, i] { chooseSection (i); };
             b->onMenu = [this, i] { showSectionButtonMenu (i); };
+            b->onExtend = [this, i] { if (! replayMode) extendLoopTo (i); };
+            b->onDrag = [this, i] (const MouseEvent& e) { dragSections (i, e.getEventRelativeTo (this).position.x); };
+            b->onDrop = [this] { dropSections(); };
             addAndMakeVisible (b);
         }
         resized();
@@ -2130,7 +2291,19 @@ private:
     void showCurrentSection()
     {
         const int now = engine.song.sectionAt (engine.position);
-        for (int i = 0; i < sectionButtons.size(); ++i) sectionButtons[i]->setToggleState (i == now, dontSendNotification);
+        const bool picking = pickFrom >= 0 && pickFrom != pickTo;
+        const auto [first, last] = picking ? std::pair<int, int> { jmin (pickFrom, pickTo), jmax (pickFrom, pickTo) } : loopedSections();
+        for (int i = 0; i < sectionButtons.size(); ++i)
+        {
+            auto* b = sectionButtons[i];
+            b->setToggleState (i == now, dontSendNotification);
+            const bool looped = first >= 0 && i >= first && i <= last;
+            if ((bool) b->getProperties()["looped"] != looped)
+            {
+                b->getProperties().set ("looped", looped);
+                b->repaint();
+            }
+        }
         showLevel();
     }
 
@@ -2193,6 +2366,16 @@ private:
     {
         if (drill.active && drill.index < drill.spots.size()) return "   practicing " + drill.spots[drill.index].label().toLowerCase();
         return engine.isLooping() ? "   looping " + loopBarNames() : String();
+    }
+
+    // with the names of the sections, if they have any
+    String loopNames() const
+    {
+        const auto [first, last] = loopedSections();
+        if (first < 0) return loopBarNames();
+        const auto& a = engine.song.sections[(size_t) first], & b = engine.song.sections[(size_t) last];
+        if (a.automatic && b.automatic) return loopBarNames();
+        return a.name + (first == last ? String() : " to " + b.name) + ", " + loopBarNames();
     }
 
     String loopBarNames() const
@@ -2423,8 +2606,8 @@ private:
         {
             pass.toMark = pass.whole;
             pass.base += end - start;
-            pass.hints = (int) hinted.size();
-            pass.hiddenHere = hiddenBetween (start, end, hidden);
+            pass.hints = hinted;
+            pass.hiddenThen = hidden;
             passDue = clock() + 0.4;                            // once late keys are in
         }
         if (! hidden.empty() || pass.active) pickGaps();
@@ -2604,7 +2787,7 @@ private:
     {
         ++wrong;
         ++run.wrong;
-        ++pass.wrong;
+        pass.wrongAt.push_back (engine.position);
         run.wrongAt.push_back (engine.position);
         ++run.wrongBy[handOfWrongKey (wantedNotes (engine.position - 4, engine.position + 4), pitch, engine.position)];
         run.row = 0;
@@ -2692,6 +2875,7 @@ private:
         const bool starred = p.whole && ! isExercise();             // songs have stars, exercises have levels
         const int starsBefore = progress.stars();
         auto headline = p.whole ? record (p) : "You started at bar " + String (barAt (run.from)) + ", so this is not saved in your progress.";
+        keepRecording (p.kind, p.percent(), p.whole ? String (isExercise() ? "Whole exercise" : "Whole song") : "From bar " + String (barAt (run.from)));
 
         ResultCard::Content c;
         c.title = p.percent() == 100 ? "Perfect!" : p.whole ? (isChords() ? "Chords complete!" : isArpeggio() ? "Arpeggio complete!" : isExercise() ? "Scale complete!" : "Song complete!") : "You reached the end!";
@@ -2912,8 +3096,8 @@ private:
                 pass.toMark = pass.whole;
                 pass.whole = true;
                 pass.base += length;
-                pass.hints = (int) hinted.size();
-                pass.hiddenHere = hiddenBetween (start, start + length, hidden);
+                pass.hints = hinted;
+                pass.hiddenThen = hidden;
                 pickGaps();
                 if (pass.toMark && atPlanPart() && planLeft() <= 0) markPass();
             }
@@ -2924,15 +3108,38 @@ private:
     }
 
     //==============================================================================
-    // One time around a looped section of a song you are learning by heart.
+    // One time around a loop of one or more sections of a song you are learning by heart. Each section is marked.
     struct Pass
     {
         bool active = false, whole = false, toMark = false;     // toMark: it has just ended
         double base = 0;                                        // added to beats, so that they go on from one time around to the next
         std::vector<TimedKey> keys;                             // playing along
         std::set<std::pair<float, int>> done;                   // Wait for me
-        int wrong = 0, hints = 0, hiddenHere = 0;
+        std::vector<double> wrongAt;
+        std::set<double> hints, hiddenThen;                     // of the time around that ended
     };
+
+    struct SectionMark { int section, percent, hints, hiddenHere; };
+
+    // the section of a beat on the loop
+    int sectionOnLoop (double beat) const
+    {
+        const auto [first, last] = loopedSections();
+        return jlimit (jmax (0, first), jmax (0, last), engine.song.sectionAt (beat));
+    }
+
+    std::map<int, std::vector<Note>> bySection (const std::vector<Note>& notes) const
+    {
+        std::map<int, std::vector<Note>> out;
+        for (auto& n : notes) out[sectionOnLoop (n.start + 0.01)].push_back (n);
+        return out;
+    }
+
+    SectionMark markFor (int i, const Performance& p, const std::set<double>& hints, const std::set<double>& hiddenThen) const
+    {
+        const double from = engine.song.sections[(size_t) i].start, to = engine.song.sectionEnd (i);
+        return { i, p.percent(), hiddenBetween (from, to, hints), hiddenBetween (from, to, hiddenThen) };
+    }
 
     void beginPass()
     {
@@ -2960,19 +3167,31 @@ private:
         auto both = want;                                       // and the time around that follows
         for (auto n : want) { n.start += length; both.push_back (n); }
         std::vector<TimedKey> here, later;
+        std::map<int, std::vector<TimedKey>> keys;              // by section
         for (auto k : pass.keys)
         {
             const TimedKey local { k.pitch, k.beat - (pass.base - length) };
             const int note = nearestWritten (both, local, 400 / msPerBeatAt (end - 0.01));
             const bool next = note >= 0 ? note >= (int) want.size() : local.beat >= end;
             if (next) later.push_back (k);
-            else here.push_back (local);
+            else
+            {
+                here.push_back (local);
+                keys[sectionOnLoop (note >= 0 ? want[(size_t) note].start + 0.01 : local.beat)].push_back (local);
+            }
         }
         pass.keys = later;
         if (here.size() * 10 < want.size()) return;             // you were listening
-        Performance p;
-        p.take (gradeTimed (want, here, [this] (double b) { return msPerBeatAt (b); }, 1e9, engine.song.beatsPerBar));
-        passMarked (p.percent(), pass.hints, pass.hiddenHere);
+        const auto grade = [this] (const std::vector<Note>& notes, const std::vector<TimedKey>& played)
+        {
+            Performance p;
+            p.take (gradeTimed (notes, played, [this] (double b) { return msPerBeatAt (b); }, 1e9, engine.song.beatsPerBar));
+            return p;
+        };
+        std::vector<SectionMark> marks;
+        for (auto& [i, notes] : bySection (want))
+            if (keys[i].size() * 10 >= notes.size()) marks.push_back (markFor (i, grade (notes, keys[i]), pass.hints, pass.hiddenThen));
+        passMarked (grade (want, here).percent(), marks);
     }
 
     void markWaitPass()
@@ -2990,19 +3209,44 @@ private:
         }
         Performance p;
         p.total = p.correct = (int) want.size();
-        p.wrong = pass.wrong;
-        const int hints = (int) hinted.size(), hiddenHere = hiddenBetween (engine.getLoopStart(), engine.getLoopEnd(), hidden);
+        p.wrong = (int) pass.wrongAt.size();
+        std::vector<SectionMark> marks;
+        for (auto& [i, notes] : bySection (want))
+        {
+            Performance one;
+            one.total = one.correct = (int) notes.size();
+            for (double w : pass.wrongAt) one.wrong += sectionOnLoop (w + 0.01) == i;
+            marks.push_back (markFor (i, one, hinted, hidden));
+        }
         pass.done.clear();
-        pass.wrong = 0;
-        if (missing == 0) passMarked (p.percent(), hints, hiddenHere);
+        pass.wrongAt.clear();
+        if (missing == 0) passMarked (p.percent(), marks);
         if (card == nullptr) pickGaps();
         lastPosition = engine.position;
     }
 
-    void passMarked (int percent, int hints, int hiddenHere)
+    void passMarked (int percent, const std::vector<SectionMark>& marks)
     {
-        const int i = jmax (0, engine.song.sectionAt (engine.getLoopStart()));
-        const auto [change, news] = markSection (i, percent, hints, hiddenHere);
+        const int i = jmax (0, loopedSections().first);
+        int hints = 0;
+        auto change = Fading::same;
+        String news;
+        StringArray changes;
+        for (auto& m : marks)
+        {
+            hints += m.hints;
+            const auto [one, says] = markSection (m.section, m.percent, m.hints, m.hiddenHere);
+            if (marks.size() == 1) news = says;
+            if (one == Fading::same) continue;
+            change = one;
+            changes.add (engine.song.sections[(size_t) m.section].name + (one == Fading::up ? " up to level " : " back to level ") + String (sectionLevel (m.section)));
+        }
+        if (marks.size() > 1 && ! changes.isEmpty())
+        {
+            const int more = changes.size() - 2;
+            if (more > 0) changes.removeRange (2, more);
+            news = changes.joinIntoString (", ") + (more > 0 ? " and " + String (more) + " more" : String()) + ".";
+        }
         const auto text = String (percent) + "%" + (hints > 0 ? " with " + String (hints) + (hints == 1 ? " hint" : " hints") : String()) + ". "
                               + (news.isNotEmpty() ? news : percent >= 95 && hints == 0 ? String ("Clean!") : String ("Keep going."));
         if (change != Fading::same) pickGaps();
@@ -3260,13 +3504,30 @@ private:
 
     void closeCard() { card.reset(); }
 
-    void showProgress()
+    void showProgress (ProgressPanel::View view = ProgressPanel::automatic)
     {
         if (isGoing()) togglePlay();
         closeCard();
         auto saved = store.loadAll();
         saved.erase (std::remove_if (saved.begin(), saved.end(), [] (auto& s) { return EarTraining::isId (s.id); }), saved.end());       // it has a screen of its own
-        panel = std::make_unique<ProgressPanel> (engine.song.name, progress, theme, std::move (saved), practiceText());
+        auto mine = progress;
+        const auto& song = engine.song;             // scores of sections that are still there, under the names they have now
+        mine.sectionScores.erase (std::remove_if (mine.sectionScores.begin(), mine.sectionScores.end(), [&song] (SectionScore& s)
+        {
+            for (int i = 0; i < (int) song.sections.size(); ++i)
+                if (s.sameBars (song.sections[(size_t) i].start, song.sectionEnd (i))) { s.name = song.sections[(size_t) i].name; return false; }
+            return true;
+        }), mine.sectionScores.end());
+        panel = std::make_unique<ProgressPanel> (engine.song.name, std::move (mine), theme, std::move (saved), practiceText(), view);
+        panel->onRecording = [safe = SafePointer<MainComponent> (this)] (const String& id, int64 when)
+        {
+            MessageManager::callAsync ([safe, id, when]
+            {
+                if (safe == nullptr) return;
+                safe->openRecording (id, when);
+                safe->grabKeyboardFocus();
+            });
+        };
         panel->onClose = later ([this] { closeProgress(); });
         panel->onPlan = later ([this] { showPlan(); });
         panel->onDrill = [safe = SafePointer<MainComponent> (this)] (int h)
@@ -3625,11 +3886,8 @@ private:
     {
         const auto& take = *lastTake;
         // Mark missed written notes with a small hollow circle so they are distinct without colour alone.
-        const auto want = wantedNotes (take.fromBeat, 1e9);
-        for (size_t idx : take.missedIndices)
+        for (auto& n : take.missed)
         {
-            if (idx >= want.size()) continue;
-            const auto& n = want[idx];
             if (n.start > now + ahead || n.start + n.length <= now || n.pitch < lo || n.pitch > hi) continue;
             const auto& k = keyArea[n.pitch];
             if (k.isEmpty()) continue;
@@ -3705,11 +3963,42 @@ private:
         refresh();
     }
 
+    // Keeps what you just played, to find it again in My progress.
+    void keepRecording (Performance::Kind kind, int percent, const String& part)
+    {
+        if (lastTake == nullptr || ! lastTake->valid || progress.id.isEmpty()) return;
+        Recording r { Time::currentTimeMillis(), kind, lastTake->hands, percent, lastTake->durationSeconds, part.substring (0, 1).toUpperCase() + part.substring (1) };
+        while (recordings.fileFor (r.when).existsAsFile()) ++r.when;
+        if (! recordings.save (r.when, *lastTake)) return;
+        progress.recordings.push_back (r);
+        while ((int) progress.recordings.size() > Recordings::most)
+        {
+            recordings.remove (progress.recordings.front().when);
+            progress.recordings.erase (progress.recordings.begin());
+        }
+        progressChanged = true;
+        saveProgress();
+    }
+
+    // from My progress; Done goes back there
+    void openRecording (const String& id, int64 when)
+    {
+        closeProgress();
+        if (id != progress.id && ! openPiece (id)) return;      // it has said why
+        auto take = recordings.load (when);
+        if (take == nullptr) return fail ("This recording could not be opened. Its file is gone or damaged.");
+        if (hands != take->hands) choose (take->hands);         // With the song leaves out the hand you played
+        if (engine.isLooping() && (take->fromBeat < engine.getLoopStart() - 0.05 || take->endBeat > engine.getLoopEnd() + 1.05)) setLoop (LoopMode::off);
+        lastTake = std::move (take);
+        startHearBack();
+        replayFromProgress = replayMode;
+    }
+
     void stopHearBack()
     {
         if (! replayMode) return;
         engine.stopReplay();
-        replayMode = false;
+        replayMode = replayFromProgress = false;
         gapsChanged();
         placeReplayBanner();
         refresh();
@@ -4180,6 +4469,9 @@ private:
                                   : "Play also sounds the " + part.replace ("both hands", "notes of both hands") + ". Click to mute it, so that you only hear yourself");
         loopSection.setToggleState (loopMode == LoopMode::section, dontSendNotification);
         loopBars.setToggleState (loopMode == LoopMode::twoBars, dontSendNotification);
+        const auto [firstLooped, lastLooped] = loopedSections();
+        addBefore.setEnabled ((firstLooped < 0 ? sectionHere() : firstLooped) > 0);
+        addAfter.setEnabled ((lastLooped < 0 ? sectionHere() : lastLooped) + 1 < (int) engine.song.sections.size());
         fingers.setToggleState (settingsFile.getBoolValue ("fingers", true), dontSendNotification);
         showHands.setToggleState (settingsFile.getBoolValue ("hands", true), dontSendNotification);
         showChords.setToggleState (settingsFile.getBoolValue ("chords", false), dontSendNotification);
@@ -4763,7 +5055,7 @@ private:
     TextButton open { "Open" }, library { "Songs" }, scales { "Exercises" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
                right { "Right" }, wait { "Wait for me" }, mute { "Mute both hands" }, listen { "Listen" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
-               loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, memory { "Memory test" }, timed { "Timed test" },
+               loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, addBefore { "Section before" }, addAfter { "Section after" }, testLoop { "Memory test" }, memory { "Memory test" }, timed { "Timed test" },
                fingers { "Finger numbers" }, showHands { "Show hands" }, showChords { "Show chords" }, themes { "Theme" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     TextButton loopMenu { "Loop" }, memoryMenu { "Memory" }, soundMenu { "Piano" }, viewMenu { "View" }, planButton { "Daily plan" };
@@ -4780,6 +5072,7 @@ private:
     std::set<int> readyChord;
     std::vector<TakeEvent> pendingTake;
     std::vector<TakeEvent> testTake;    // of the test that is running
+    bool replayFromProgress = false;
     std::shared_ptr<const Take> lastTake;
     ActiveDrill drill;
     std::map<double, double> moments;   // for each start of a note, the moment it belongs to
@@ -4792,6 +5085,7 @@ private:
     std::vector<Chord> visibleChords[2];
     double lastPosition = 0;
     ProgressStore store { settingsFile.getFile().getSiblingFile ("progress") };
+    Recordings recordings { settingsFile.getFile().getSiblingFile ("progress").getChildFile ("recordings") };
     PracticeLog practiceLog { settingsFile.getFile().getSiblingFile ("practice-days.json") };
     SongProgress progress;              // of the song that is open
     bool progressChanged = false;       // and not saved yet
@@ -4833,6 +5127,8 @@ private:
     std::unique_ptr<EarPanel> earPanel;
     std::unique_ptr<WelcomePanel> welcome;
     LoopMode loopMode = LoopMode::off;
+    int loopAnchor = 0;                 // the section a loop of several began with
+    int pickFrom = -1, pickTo = -1;     // while dragging across the names of sections
     Rectangle<int> titleArea, speedCaption, volumeCaption;     // the song's name, and the captions above the two sliders
     int stripBottom = 100;              // where the falling notes start
     Slider speed { Slider::LinearHorizontal, Slider::TextBoxRight }, volume { Slider::LinearHorizontal, Slider::TextBoxRight },

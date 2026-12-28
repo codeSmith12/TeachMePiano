@@ -8,14 +8,35 @@ class SectionButton : public juce::TextButton
 public:
     using TextButton::TextButton;
     std::function<void()> onMenu;
+    std::function<void()> onExtend;                             // Shift and a click
+    std::function<void (const juce::MouseEvent&)> onDrag;       // across other names
+    std::function<void()> onDrop;
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        if (! e.mods.isPopupMenu()) return TextButton::mouseDown (e);
-        if (onMenu) onMenu();
+        extended = e.mods.isShiftDown() && ! e.mods.isPopupMenu();
+        if (extended) { if (onExtend) onExtend(); }
+        else if (! e.mods.isPopupMenu()) TextButton::mouseDown (e);
+        else if (onMenu) onMenu();
     }
-    void mouseDrag (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu()) TextButton::mouseDrag (e); }
-    void mouseUp (const juce::MouseEvent& e) override   { if (! e.mods.isPopupMenu()) TextButton::mouseUp (e); }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (extended || e.mods.isPopupMenu()) return;
+        TextButton::mouseDrag (e);
+        if (onDrag && e.mouseWasDraggedSinceMouseDown()) onDrag (e);
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (extended || e.mods.isPopupMenu()) return;
+        const juce::Component::SafePointer<SectionButton> safe (this);
+        TextButton::mouseUp (e);                                // a click only if it is let go on the same name
+        if (safe != nullptr && onDrop) onDrop();
+    }
+
+private:
+    bool extended = false;
 };
 
 // Enter or Save keeps the name, Escape or Cancel does not.

@@ -113,6 +113,35 @@ inline MemoryResult gradeMemory (const std::vector<Note>& want, const std::vecto
 
 struct TimedKey { int pitch; double beat; };
 
+// One section's share of a test. finished: you got to its end, so the score counts.
+struct PartScore { HandScore score; bool finished = false; };
+
+// partOf gives the section of a beat, or -1 for none.
+inline std::map<int, PartScore> memoryParts (const std::vector<Note>& want, const MemoryResult& r, double beatsPerBar, const std::function<int (double)>& partOf)
+{
+    std::map<int, PartScore> out;
+    std::vector<bool> got (want.size(), false);
+    double last = -1e9;
+    for (int i : r.noteFor) if (i >= 0) { got[(size_t) i] = true; last = std::max (last, want[(size_t) i].start); }
+    if (r.correct == 0) return out;
+    std::map<int, double> ends;                                         // the last note of each
+    for (auto& n : want) ends[partOf (n.start)] = n.start;
+    for (auto& [part, end] : ends)
+        if (part >= 0) out[part].finished = (int) std::floor (end / beatsPerBar + 0.001) + 1 <= r.reachedBar;
+    for (size_t i = 0; i < want.size(); ++i)
+        if (const auto p = out.find (partOf (want[i].start)); p != out.end() && (p->second.finished || want[i].start <= last + 0.05))
+        {
+            ++p->second.score.total;
+            p->second.score.correct += got[i];
+        }
+    double at = want.front().start;
+    for (int i : r.noteFor)
+        if (i >= 0) at = want[(size_t) i].start;
+        else if (const auto p = out.find (partOf (at)); p != out.end()) ++p->second.score.wrong;
+    for (auto p = out.begin(); p != out.end();) p = p->second.score.total == 0 ? out.erase (p) : std::next (p);
+    return out;
+}
+
 // The written note a key was most likely meant for: the nearest of its pitch, at most gap beats away. -1 if there is none.
 inline int nearestWritten (const std::vector<Note>& want, const TimedKey& key, double gap)
 {

@@ -160,6 +160,13 @@ plugin target.
 - Picking a section then Play starts from that section. (App: if a section is looping, the loop
   moves to the one picked. The device turns looping off.)
 - On a loop with Play, each time around waits for the first keys (followLoop, Engine::pauseAtLoop), when Play itself starts that way. Not for Listen.
+- Several sections can be on one loop (loopSections in Main.cpp, asked for by the owner, for the transitions): dragged across, Shift-click, or Section before/after in the Loop panel. It is LoopMode::section with
+  a longer range (loopedSections); a name on the loop goes there and keeps it. Making it longer while playing goes on playing. By heart, each section is marked for itself (SectionMark).
+  Memory test in the Loop panel and in a section's menu tests what is on the loop.
+- Each section gets its own score after a memory or timed test, on a loop too (scoreSections in Main.cpp, SongProgress::sectionScores, asked for by the owner). Only sections that were wholly in the test and played to the
+  end are kept; a test on a loop is still no playthrough. A score belongs to its bars (sameBars): after changing sections, scores for other bars are not shown but stay in the file.
+- What you played can be found again (asked for by the owner): Source/Recordings.h, in progress/recordings, listed in SongProgress::recordings, the last 20 for each song. My progress has three pages
+  (ProgressPanel::View): Playthroughs, Sections, Recordings. Missed notes are kept with their pitch and place (Take::missed), as hands and skipped notes can change later.
 - Hiding a hand should also silence it (device behaviour).
 - The view stays the same: always the whole piano (size chosen in Settings, 88 by default), never zoomed to fit the song,
   and turning the hands off must not change the size of keys or notes (Source/PianoSize.h).

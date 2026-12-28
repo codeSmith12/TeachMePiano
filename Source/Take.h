@@ -38,6 +38,8 @@ struct Take
     std::vector<TakeEvent> events;          // sorted by seconds, starting at 0
     std::vector<TakeNote> notes;            // paired note-on/note-off with grading status
     std::set<size_t> missedIndices;         // indices into the written wantedNotes that were missed
+    struct Missed { double start, length; int pitch; };
+    std::vector<Missed> missed;             // the same notes, for when the song's hands or skipped notes have changed since
 
     struct BeatPoint { double sec, beat; };
     std::vector<BeatPoint> timeline;        // monotonic (sec, beat) pairs for Wait for me playback
@@ -197,7 +199,11 @@ struct Take
             }
         }
         for (size_t i = 0; i < want.size(); ++i)
-            if (! used[i]) t.missedIndices.insert (i);
+            if (! used[i])
+            {
+                t.missedIndices.insert (i);
+                t.missed.push_back ({ want[i].start, want[i].length, want[i].pitch });
+            }
 
         return t;
     }
