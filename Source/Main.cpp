@@ -10,6 +10,7 @@
 #include "PlanPanel.h"
 #include "SectionNames.h"
 #include "HandPicker.h"
+#include "NotesPanel.h"
 #include "EarPanel.h"
 #include "SongTest.h"
 #include "ProgressView.h"
@@ -41,7 +42,7 @@ public:
     MainComponent()
     {
         LookAndFeel::setDefaultLookAndFeel (&look);
-        for (auto* b : { &library, &scales, &play, &listen, &restart, &both, &left, &right, &mute, &wait, &settings, &loopMenu, &memoryMenu, &soundMenu, &viewMenu, &planButton, &session, &progressButton, &metronome })
+        for (auto* b : { &library, &scales, &play, &listen, &restart, &both, &left, &right, &mute, &wait, &settings, &loopMenu, &memoryMenu, &soundMenu, &viewMenu, &planButton, &session, &progressButton, &metronome, &notesButton })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -54,6 +55,12 @@ public:
             addChildComponent (b);
             b->setWantsKeyboardFocus (false);
         }
+        addChildComponent (notes);
+        notes.theme = &theme;
+        notes.onChange = [this] { keepNotes(); };
+        notes.onDone   = [this] { keepNotes(); saveProgress(); };
+        notes.onClose  = [this] { closeNotes(); };
+        notesButton.onClick = [this] { notes.isVisible() ? closeNotes() : openNotes(); };
         addChildComponent (tourRing);
         addChildComponent (tour);
         tour.theme = tourRing.theme = &theme;
@@ -201,6 +208,7 @@ public:
         delete buttonsWindow.getComponent();
         LookAndFeel::setDefaultLookAndFeel (nullptr);
         rememberPlace();
+        keepNotes();
         saveProgress();
         savePiano();
         rememberPiano();
@@ -342,6 +350,41 @@ public:
         tourRing.setVisible (false);
     }
 
+    int belowBanners() const
+    {
+        return (showNotes.isVisible() ? hiddenBannerBounds().getBottom() : drill.active ? drillBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : stripBottom) + 8;
+    }
+
+    // Your own notes about this song. Playing goes on while they are open.
+    void openNotes()
+    {
+        closePopovers();
+        notes.show (progress.notes, isExercise());
+        if (! notes.moved) notes.setTopLeftPosition (notesButton.getX(), belowBanners());
+        notes.setVisible (true);
+        notes.keepInside();
+        notes.toFront (false);
+        notes.editor.moveCaretToEnd();
+        notes.editor.grabKeyboardFocus();
+    }
+
+    // Read from the text itself, as the message about a change comes a little later.
+    void keepNotes()
+    {
+        const auto text = notes.editor.getText();
+        if (text == progress.notes) return;
+        progress.notes = text;
+        progressChanged = true;
+    }
+
+    void closeNotes()
+    {
+        keepNotes();
+        notes.setVisible (false);
+        saveProgress();
+        grabKeyboardFocus();
+    }
+
     // Under the buttons, below whatever else is there. Away while something covers the screen, and one line while you play.
     void placeTour()
     {
@@ -352,7 +395,7 @@ public:
         tourRing.setVisible (show && target != nullptr);
         tour.setVisible (show);
         if (! show) return;
-        int y = (showNotes.isVisible() ? hiddenBannerBounds().getBottom() : drill.active ? drillBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : stripBottom) + 8;
+        int y = belowBanners();
         for (auto* p : popovers()) if (p->isVisible()) y = jmax (y, p->getBottom() + 8);
         const int middle = target != nullptr ? target->getBounds().getCentreX() : getWidth() / 2;
         tour.setTopLeftPosition (jlimit (10, jmax (10, getWidth() - tour.getWidth() - 10), middle - tour.getWidth() / 2), y);
@@ -399,7 +442,8 @@ public:
 
         put (library, y1, narrow ? 58 : 64);
         put (scales, y1, narrow ? 80 : 84);
-        titleArea.setBounds (x + (narrow ? 6 : 12), 0, 0, headerHeight);
+        put (notesButton, y1, 30, 0);
+        titleArea.setBounds (x + (narrow ? 4 : 6), 0, 0, headerHeight);
         x = getWidth() - 10;
         putRight (settings, y1, 34);
         putRight (progressButton, y1, narrow ? 92 : 98);
@@ -438,6 +482,7 @@ public:
         levelButton.setVisible (progress.id.isNotEmpty());
         hintButton.setVisible (isExercise());           // songs have it in the menu
         for (auto* p : popovers()) if (p->isVisible()) p->layOut();
+        if (notes.isVisible()) notes.keepInside();
         placeDrillBanner();
         placeStartBanner();
         placeReplayBanner();
@@ -462,7 +507,7 @@ public:
     {
         if (! usesComputerKeys() && computerKeys.held.empty()) return;
         const auto mods = ModifierKeys::currentModifiers;
-        const bool allowed = usesComputerKeys() && hasFocus() && nameBox == nullptr && ! mods.isCtrlDown() && ! mods.isAltDown() && ! mods.isCommandDown();
+        const bool allowed = usesComputerKeys() && hasFocus() && nameBox == nullptr && ! notes.isTyping() && ! mods.isCtrlDown() && ! mods.isAltDown() && ! mods.isCommandDown();
         computerKeys.follow (allowed, [this] (int note, bool down)
         {
             auto m = down ? MidiMessage::noteOn (1, note, (uint8) 89) : MidiMessage::noteOff (1, note);       // there is no soft or loud
@@ -500,6 +545,7 @@ public:
         if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
         if (card != nullptr && k == KeyPress::escapeKey) { closeCard(); return true; }
         if (k == KeyPress::escapeKey && picker.isVisible()) { closePicker(); return true; }
+        if (k == KeyPress::escapeKey && notes.isVisible()) { closeNotes(); return true; }
         if (k == KeyPress::escapeKey && tour.isOn()) { endTour(); return true; }
         if (letter == 'z' && k.getModifiers().isCommandDown() && ! k.getModifiers().isShiftDown()) { undoSwitch(); return true; }
         if (k == KeyPress::spaceKey)     { togglePlay(); return true; }
@@ -839,12 +885,13 @@ public:
 
     void dressButtons()
     {
-        for (auto* b : { &library, &scales, &memoryMenu, &soundMenu, &viewMenu, &planButton, &progressButton, &settings, &restart, &metronome, &session, &loopMenu }) b->getProperties().set ("kind", "quiet");
+        for (auto* b : { &library, &scales, &memoryMenu, &soundMenu, &viewMenu, &planButton, &progressButton, &settings, &restart, &metronome, &session, &loopMenu, &notesButton }) b->getProperties().set ("kind", "quiet");
         for (auto* b : { &memoryMenu, &soundMenu, &viewMenu, &loopMenu }) b->getProperties().set ("opens", true);
         const auto icon = [] (TextButton& b, const char* name, const char* tip) { b.getProperties().set ("icon", name); b.getProperties().set ("iconOnly", true); b.setTooltip (tip); };
         icon (settings, "settings", "Settings");
         icon (restart, "restart", "Back to the start");
         icon (metronome, "metronome", "Metronome");
+        icon (notesButton, "notes", "Your notes about this song");
         play.getProperties().set ("icon", "play");
         play.setToggleState (true, dontSendNotification);       // the main button
         play.setTooltip ("Space");
@@ -1374,6 +1421,7 @@ private:
         if (test != nullptr || hasPanel()) closePopovers();
         if (test != nullptr || hasPanel() || replayMode) playedChords.clear();      // keys let go meanwhile are not followed
         memoryMenu.setToggleState (! hidden.empty(), dontSendNotification);
+        notesButton.setToggleState (progress.notes.trim().isNotEmpty(), dontSendNotification);
         placeHiddenBanner();
         placePicker();
         placeTour();
@@ -4544,13 +4592,15 @@ private:
         closeProgress();
         closeCard();
         run.active = false;
+        keepNotes();
         saveProgress();
         progress = store.load (id);
         if (path.isNotEmpty() && progress.path != path)         // for the practice plan, to find it again
         {
-            progressChanged = progress.seconds > 0 || ! progress.runs.empty();
+            progressChanged = progress.seconds > 0 || ! progress.runs.empty() || progress.notes.isNotEmpty();
             progress.path = path;
         }
+        notes.show (progress.notes, isExercise());
         nameBox.reset();
         closePicker();
         switches.clear();
@@ -5061,7 +5111,8 @@ private:
     TextButton loopMenu { "Loop" }, memoryMenu { "Memory" }, soundMenu { "Piano" }, viewMenu { "View" }, planButton { "Daily plan" };
     Popover loopPopover, memoryPopover, soundPopover, viewPopover;
     TooltipWindow tips { this };
-    TextButton session { "Timer" }, progressButton { "My progress" }, metronome { "Metronome" };
+    TextButton session { "Timer" }, progressButton { "My progress" }, metronome { "Metronome" }, notesButton { "Notes" };
+    NotesPanel notes;
     TextButton levelButton { "Level 1 of 5" }, hintButton { "Hint (H)" };    // only shown for exercises
     TextButton showNotes { "Show the notes" };                                // only shown while notes are hidden
     TextButton drillSkip { "Skip" }, drillStop { "Stop" };                     // only shown while drilling trouble spots

@@ -29,6 +29,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   the song as a map. Memory, Piano, View and Loop open a small panel, and you can keep playing while it is open. Click elsewhere or press Escape
   to close it. A coloured button means something in its panel is on.
 
+- Your notes: the small page beside the song's name opens a place to write down anything about that song or exercise. Each one has its own, saved by itself.
+  It can stay open while you play. Drag it by its top, or make it larger at its corner. The page is coloured when a song has notes.
 - No MIDI keyboard? In Settings, turn on Play with the computer keyboard. A S D F G H J K L ; ' are the white keys from middle C and W E T Y U O P
   the black ones; the piano on the screen shows the letters. Z and X change the octave. The hint key is N instead of H then. Most computer
   keyboards cannot send every group of three or more keys, so easy songs and one hand work best, and there is no soft or loud.

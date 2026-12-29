@@ -43,6 +43,12 @@ public:
             juce::PathStrokeType (0.1f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (thick, lines);
             p.addPath (thick);
         }
+        else if (name == "notes")       // a page with lines
+        {
+            p.addRoundedRectangle (0.12f, 0.04f, 0.76f, 0.92f, 0.1f);
+            for (float y : { 0.25f, 0.46f, 0.67f }) p.addRectangle (0.28f, y, y > 0.6f ? 0.26f : 0.44f, 0.09f);
+            p.setUsingNonZeroWinding (false);
+        }
         else if (name == "metronome")
         {
             p.startNewSubPath (0.36f, 0.06f); p.lineTo (0.64f, 0.06f); p.lineTo (0.86f, 0.94f); p.lineTo (0.14f, 0.94f); p.closeSubPath();

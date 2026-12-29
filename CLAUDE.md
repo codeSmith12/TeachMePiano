@@ -167,6 +167,8 @@ plugin target.
   end are kept; a test on a loop is still no playthrough. A score belongs to its bars (sameBars): after changing sections, scores for other bars are not shown but stay in the file.
 - What you played can be found again (asked for by the owner): Source/Recordings.h, in progress/recordings, listed in SongProgress::recordings, the last 20 for each song. My progress has three pages
   (ProgressPanel::View): Playthroughs, Sections, Recordings. Missed notes are kept with their pitch and place (Take::missed), as hands and skipped notes can change later.
+- Notes for each song (Source/NotesPanel.h, SongProgress::notes, asked for by the owner): the page beside the song's name, coloured when there are any. Stays open while playing and when another song opens. While typing,
+  computer keys and shortcuts are off (NotesPanel::isTyping, keyPressed). Saved when you leave the text, close it, or every 30 seconds.
 - Hiding a hand should also silence it (device behaviour).
 - The view stays the same: always the whole piano (size chosen in Settings, 88 by default), never zoomed to fit the song,
   and turning the hands off must not change the size of keys or notes (Source/PianoSize.h).

@@ -72,6 +72,7 @@ set(FALLING_NOTES_GUI_TESTS
   looping
   several
   kept
+  notes
   input
   layout
   load

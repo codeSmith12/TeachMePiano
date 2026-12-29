@@ -24,7 +24,7 @@ int main()
     const File folder = m.settingsFile.getFile().getSiblingFile ("progress"); if (! folder.getFullPathName().contains ("Falling Notes Test")) return 9;
     folder.deleteRecursively(); m.settingsFile.clear(); m.settingsFile.setValue ("startMode", "now"); m.setTheme ("Aurora"); m.refresh();
 
-    const std::vector<TextButton*> top { &m.library, &m.scales, &m.memoryMenu, &m.soundMenu, &m.viewMenu, &m.planButton, &m.progressButton, &m.settings, &m.restart, &m.play, &m.listen, &m.mute, &m.wait, &m.left, &m.both, &m.right, &m.loopMenu, &m.metronome, &m.session };
+    const std::vector<TextButton*> top { &m.library, &m.scales, &m.notesButton, &m.memoryMenu, &m.soundMenu, &m.viewMenu, &m.planButton, &m.progressButton, &m.settings, &m.restart, &m.play, &m.listen, &m.mute, &m.wait, &m.left, &m.both, &m.right, &m.loopMenu, &m.metronome, &m.session };
     // a name is cut off when its button has less room than the text needs
     auto cut = [&] (TextButton& b)
     {

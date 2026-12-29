@@ -132,6 +132,7 @@ struct SongProgress
     double seconds = 0;                 // time spent playing
     std::vector<Performance> runs;      // whole playthroughs, oldest first
 
+    juce::String notes;                 // what you wrote about it
     std::vector<HandFix> handFixes;
     std::vector<SkippedNote> skipped;
     Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
@@ -423,6 +424,7 @@ private:
         s.id = id;
         s.seconds = data["seconds"];
         s.path = data["path"].toString();
+        s.notes = data["notes"].toString();
         if (auto* list = data["handFixes"].getArray())
             for (auto& v : *list)
                 if (auto* f = v.getArray(); f != nullptr && f->size() == 3)
@@ -537,6 +539,7 @@ public:
         top->setProperty ("song", s.id);
         top->setProperty ("seconds", s.seconds);
         if (s.path.isNotEmpty()) top->setProperty ("path", s.path);
+        if (s.notes.isNotEmpty()) top->setProperty ("notes", s.notes);
         top->setProperty ("runs", list);
         juce::Array<juce::var> fixes;       // start in beats, pitch, hand
         for (auto& f : s.handFixes) fixes.add (juce::Array<juce::var> { f.start, f.pitch, f.hand });
