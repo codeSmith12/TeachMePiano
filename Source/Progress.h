@@ -123,6 +123,8 @@ struct Recording
     int hands = 3, percent = 0;
     double seconds = 0;
     juce::String part;                  // "Whole song", or which part
+    bool saved = false;                 // by you: kept until you no longer want it
+    juce::String dateText() const { const juce::Time t (when); return t.formatted (t.getYear() == juce::Time::getCurrentTime().getYear() ? "%d %b, %H:%M" : "%d %b %Y, %H:%M"); }
 };
 
 struct SongProgress
@@ -150,6 +152,25 @@ struct SongProgress
         int best = -1;
         for (auto& x : sectionScores) if (x.kind == s.kind && x.hands == s.hands && x.sameBars (s.start, s.end) && x.speed >= s.speed - 0.001) best = juce::jmax (best, x.percent);
         return best;
+    }
+
+    Recording* recording (juce::int64 when)
+    {
+        for (auto& r : recordings) if (r.when == when) return &r;
+        return nullptr;
+    }
+
+    // Takes out the oldest ones that you have not saved, and says which.
+    std::vector<juce::int64> dropRecordings (int most)
+    {
+        std::vector<juce::int64> gone;
+        for (auto extra = std::count_if (recordings.begin(), recordings.end(), [] (auto& r) { return ! r.saved; }) - most; extra > 0; --extra)
+        {
+            const auto oldest = std::find_if (recordings.begin(), recordings.end(), [] (auto& r) { return ! r.saved; });
+            gone.push_back (oldest->when);
+            recordings.erase (oldest);
+        }
+        return gone;
     }
 
     void add (SectionScore s)
@@ -467,6 +488,8 @@ private:
                 if (auto* a = v.getArray(); a != nullptr && a->size() == 6)
                     s.recordings.push_back ({ (juce::int64) (*a)[0], (Performance::Kind) juce::jlimit (0, 3, (int) (*a)[1]), juce::jlimit (1, 3, (int) (*a)[2]),
                                               juce::jlimit (0, 100, (int) (*a)[3]), (double) (*a)[4], (*a)[5].toString() });
+        if (auto* list = data["savedRecordings"].getArray())
+            for (auto& v : *list) if (auto* r = s.recording ((juce::int64) v)) r->saved = true;
         if (auto* list = data["drills"].getArray())
             for (auto& v : *list)
                 if (v.isObject())
@@ -580,6 +603,9 @@ public:
         }
         if (! s.recordings.empty())
         {
+            juce::Array<juce::var> kept;
+            for (auto& r : s.recordings) if (r.saved) kept.add (r.when);
+            if (! kept.isEmpty()) top->setProperty ("savedRecordings", kept);
             juce::Array<juce::var> out;     // when, kind, hands, percent, seconds, part
             for (auto& r : s.recordings) out.add (juce::Array<juce::var> { r.when, (int) r.kind, r.hands, r.percent, r.seconds, r.part });
             top->setProperty ("recordings", out);

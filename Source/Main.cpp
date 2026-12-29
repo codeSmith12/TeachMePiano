@@ -50,7 +50,7 @@ public:
         for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
         dressButtons();
         makePopovers();
-        for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose, &showNotes })
+        for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose, &replaySave, &seeBoth, &seeMine, &seeSong, &showNotes })
         {
             addChildComponent (b);
             b->setWantsKeyboardFocus (false);
@@ -82,6 +82,17 @@ public:
             replayToggle.setButtonText (replayWithSong ? "With the song" : "Only me");
             engine.setReplayWithSong (replayWithSong);
             repaint();
+        };
+        seeBoth.onClick = [this] { see (Seen::both); };
+        seeMine.onClick = [this] { see (Seen::mine); };
+        seeSong.onClick = [this] { see (Seen::song); };
+        seeBoth.setConnectedEdges (Button::ConnectedOnRight);
+        seeMine.setConnectedEdges (Button::ConnectedOnLeft | Button::ConnectedOnRight);
+        seeSong.setConnectedEdges (Button::ConnectedOnLeft);
+        replaySave.onClick = [this]
+        {
+            if (const auto* r = progress.recording (lastTakeWhen)) saveRecording (progress.id, lastTakeWhen, ! r->saved);
+            placeReplayBanner();
         };
         replayClose.onClick = [this]
         {
@@ -639,7 +650,7 @@ public:
         for (size_t i = 0; i < song.notes.size(); ++i)
         {
             const auto& n = song.notes[i];
-            if (n.start > now + ahead) break;
+            if (n.start > now + ahead || seesOnlyMine()) break;
             if (n.start + n.length <= now || n.pitch < lo || n.pitch > hi || isHidden (n)) continue;
             Rectangle<float> r (key[n.pitch].getX() + 1, yFor (n.start + n.length), key[n.pitch].getWidth() - 2, 0);
             r.setBottom (jmin (keys.getY(), yFor (n.start)) - 2);
@@ -705,6 +716,17 @@ public:
             g.setColour (theme->text);
             g.drawText (c.name, place, Justification::centredLeft, false);
         }
+        if (seesOnlyMine())
+            for (size_t i = 0; i < lastTake->notes.size() && i < playedHands.size(); ++i)
+            {
+                const auto& n = lastTake->notes[i];
+                if (n.startBeat > now + ahead || n.endBeat <= now || n.pitch < lo || n.pitch > hi) continue;
+                const int h = playedHands[i], black = isBlackKey (n.pitch) ? 1 : 0;
+                const auto r = playedBounds (n, keys, yFor);
+                g.setGradientFill (noteFill[h][black]);
+                g.fillRoundedRectangle (r, jmin (6.0f, r.getWidth() * 0.25f, r.getHeight() * 0.5f));
+                if (n.startBeat <= now + 0.001) lit[n.pitch] = theme->hand[h][0].interpolatedWith (theme->hand[h][1], 0.4f).darker (black ? 0.3f : 0.0f);
+            }
         drawChordBadge (g, area, keys);
         drawPlayedChords (g, area, keys);
 
@@ -722,7 +744,7 @@ public:
             g.drawText (drill.active ? "End of spot" : "Loop end", tag, Justification::centred);
         }
 
-        if (replayMode && lastTake != nullptr && lastTake->valid)
+        if (replayMode && lastTake != nullptr && lastTake->valid && seen != Seen::song)
             drawTakeOverlay (g, area, keys, now, ahead, lo, hi, yFor);
 
         drawPicked (g);
@@ -784,7 +806,7 @@ public:
             g.restoreState();
         }
 
-        if (showHands.getToggleState())
+        if (showHands.getToggleState() && ! seesOnlyMine())         // they show how the song is played
         {
             for (int h = 0; h < 2; ++h)
                 if ((hands & (1 << h)) && showsHand (h, now)) handView[h].draw (g, song, hidden.empty() ? song.chords[h] : visibleChords[h], h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow, refreshTime * everyRefresh < 0.009 && (frameCount + h) % 2 == 1 }, theme->hand[h][1]);
@@ -3576,6 +3598,7 @@ private:
                 safe->grabKeyboardFocus();
             });
         };
+        panel->onSave = [this] (const String& id, int64 when, bool saved) { saveRecording (id, when, saved); };
         panel->onClose = later ([this] { closeProgress(); });
         panel->onPlan = later ([this] { showPlan(); });
         panel->onDrill = [safe = SafePointer<MainComponent> (this)] (int h)
@@ -3900,18 +3923,33 @@ private:
     Rectangle<int> replayBannerBounds() const
     {
         const int w = jmin (620, getWidth() - 140);
-        return { (getWidth() - w) / 2, stripBottom + 8, w, 40 };
+        return { (getWidth() - w) / 2, stripBottom + 8, w, 76 };
     }
 
     void placeReplayBanner()
     {
-        replayToggle.setVisible (replayMode);
-        replayClose.setVisible (replayMode);
+        const auto* recording = replayMode ? progress.recording (lastTakeWhen) : nullptr;
+        for (auto* b : { &replayToggle, &replayClose, &seeBoth, &seeMine, &seeSong }) b->setVisible (replayMode);
+        replaySave.setVisible (recording != nullptr);
         if (! replayMode) return;
         const auto box = replayBannerBounds();
-        const int by = box.getY() + (box.getHeight() - 24) / 2;
-        replayClose.setBounds (box.getRight() - 68, by, 60, 24);
-        replayToggle.setBounds (box.getRight() - 184, by, 110, 24);
+        const int top = box.getY() + 9, below = box.getY() + 43;
+        replayClose.setBounds (box.getRight() - 68, top, 60, 24);
+        replaySave.setBounds (box.getRight() - 238, top, 164, 24);
+        if (recording != nullptr)
+        {
+            replaySave.setButtonText (recording->saved ? "Saved " + recording->dateText() : String ("Save"));
+            replaySave.setToggleState (recording->saved, dontSendNotification);
+            replaySave.setTooltip (recording->saved ? "Kept in My progress, under Recordings. Click if you no longer want to keep it"
+                                                    : "Keep this one. Others go when there are " + String (Recordings::most) + " newer ones");
+        }
+        seeBoth.setBounds (box.getX() + 46, below, 70, 24);
+        seeMine.setBounds (seeBoth.getRight(), below, 112, 24);
+        seeSong.setBounds (seeMine.getRight(), below, 84, 24);
+        replayToggle.setBounds (box.getRight() - 128, below, 120, 24);
+        seeBoth.setToggleState (seen == Seen::both, dontSendNotification);
+        seeMine.setToggleState (seen == Seen::mine, dontSendNotification);
+        seeSong.setToggleState (seen == Seen::song, dontSendNotification);
     }
 
     void drawReplayBanner (Graphics& g)
@@ -3922,11 +3960,37 @@ private:
         g.fillRoundedRectangle (box, 9);
         g.setColour (theme->accent);
         g.drawRoundedRectangle (box.reduced (0.5f), 9, 1.5f);
-        auto textArea = box.toNearestInt().reduced (12, 4).withTrimmedRight (188);
+        const auto text = [&g] (const String& s, Rectangle<int> r) { g.drawFittedText (s, r, Justification::centredLeft, 1); };
+        const bool untimed = lastTake != nullptr && lastTake->fromMemory;
         g.setColour (theme->text);
         g.setFont (FontOptions (14.0f));
-        g.drawFittedText (lastTake != nullptr && lastTake->fromMemory ? "Hearing it back   |   outline: played   o: missed   x: wrong"
-                                                                      : "Hearing it back   |   outline: played   ^/v: early/late   x: wrong", textArea, Justification::centredLeft, 1);
+        text (seen == Seen::song ? String ("The song as it is written")
+                : (seen == Seen::mine ? String ("What you played") : "Outline: played   o: missed") + (untimed ? "" : "   ^/v: early/late") + "   x: wrong",
+              { (int) box.getX() + 12, replayClose.getY(), (int) box.getWidth() - 262, 24 });
+        text ("See", { (int) box.getX() + 12, seeBoth.getY(), 34, 24 });
+        text ("Hear", { replayToggle.getX() - 40, seeBoth.getY(), 36, 24 });
+    }
+
+    enum class Seen { both, mine, song };
+    bool seesOnlyMine() const { return replayMode && seen == Seen::mine && lastTake != nullptr && lastTake->valid; }
+
+    // What you see while hearing it back. The sound has a button of its own.
+    void see (Seen what)
+    {
+        seen = what;
+        sounding.clear();
+        placeReplayBanner();
+        repaint();
+    }
+
+    template <typename YFor>
+    Rectangle<float> playedBounds (const TakeNote& n, Rectangle<float> keys, YFor&& yFor) const
+    {
+        const auto& k = keyArea[n.pitch];
+        Rectangle<float> r (k.getX() + 1.5f, yFor (n.endBeat), k.getWidth() - 3.0f, 0);
+        r.setBottom (jmin (keys.getY(), yFor (n.startBeat)) - 2.0f);
+        if (r.getHeight() < 6.0f) r.setTop (r.getBottom() - 6.0f);
+        return r;
     }
 
     template <typename YFor>
@@ -3934,7 +3998,7 @@ private:
     {
         const auto& take = *lastTake;
         // Mark missed written notes with a small hollow circle so they are distinct without colour alone.
-        for (auto& n : take.missed)
+        if (seen == Seen::both) for (auto& n : take.missed)
         {
             if (n.start > now + ahead || n.start + n.length <= now || n.pitch < lo || n.pitch > hi) continue;
             const auto& k = keyArea[n.pitch];
@@ -3950,9 +4014,7 @@ private:
             if (tn.startBeat > now + ahead || tn.endBeat <= now || tn.pitch < lo || tn.pitch > hi) continue;
             const auto& k = keyArea[tn.pitch];
             if (k.isEmpty()) continue;
-            Rectangle<float> r (k.getX() + 1.5f, yFor (tn.endBeat), k.getWidth() - 3.0f, 0);
-            r.setBottom (jmin (keys.getY(), yFor (tn.startBeat)) - 2.0f);
-            if (r.getHeight() < 6.0f) r.setTop (r.getBottom() - 6.0f);
+            const auto r = playedBounds (tn, keys, yFor);
             const float corner = jmin (5.0f, r.getWidth() * 0.25f, r.getHeight() * 0.4f);
 
             if (tn.status == TakeNote::onTime)
@@ -4003,6 +4065,9 @@ private:
         held.clear();
         fresh.clear();
         replayMode = true;
+        seen = Seen::both;
+        playedHands.clear();
+        for (auto& n : lastTake->notes) playedHands.push_back (handOfWrongKey (engine.song.notes, n.pitch, n.startBeat));      // the nearest written note
         replayWithSong = false;
         replayToggle.setButtonText ("Only me");
         gapsChanged();
@@ -4014,18 +4079,29 @@ private:
     // Keeps what you just played, to find it again in My progress.
     void keepRecording (Performance::Kind kind, int percent, const String& part)
     {
+        lastTakeWhen = 0;
         if (lastTake == nullptr || ! lastTake->valid || progress.id.isEmpty()) return;
         Recording r { Time::currentTimeMillis(), kind, lastTake->hands, percent, lastTake->durationSeconds, part.substring (0, 1).toUpperCase() + part.substring (1) };
         while (recordings.fileFor (r.when).existsAsFile()) ++r.when;
         if (! recordings.save (r.when, *lastTake)) return;
+        lastTakeWhen = r.when;
         progress.recordings.push_back (r);
-        while ((int) progress.recordings.size() > Recordings::most)
-        {
-            recordings.remove (progress.recordings.front().when);
-            progress.recordings.erase (progress.recordings.begin());
-        }
+        for (auto when : progress.dropRecordings (Recordings::most)) recordings.remove (when);
         progressChanged = true;
         saveProgress();
+    }
+
+    // Saved ones stay when newer ones come. One you no longer want stays too, until its turn comes.
+    void saveRecording (const String& id, int64 when, bool saved)
+    {
+        if (id == progress.id)
+        {
+            if (auto* r = progress.recording (when)) r->saved = saved;
+            progressChanged = true;
+            return saveProgress();
+        }
+        auto other = store.load (id);
+        if (auto* r = other.recording (when)) { r->saved = saved; store.save (other); }
     }
 
     // from My progress; Done goes back there
@@ -4038,6 +4114,7 @@ private:
         if (hands != take->hands) choose (take->hands);         // With the song leaves out the hand you played
         if (engine.isLooping() && (take->fromBeat < engine.getLoopStart() - 0.05 || take->endBeat > engine.getLoopEnd() + 1.05)) setLoop (LoopMode::off);
         lastTake = std::move (take);
+        lastTakeWhen = when;
         startHearBack();
         replayFromProgress = replayMode;
     }
@@ -4615,6 +4692,7 @@ private:
         stopListening (false);
         stopHearBack();
         lastTake.reset();
+        lastTakeWhen = 0;
         pendingTake.clear();
         chordPlayed = {};
         chordHeld = false;
@@ -5147,7 +5225,11 @@ private:
     TextButton showNotes { "Show the notes" };                                // only shown while notes are hidden
     TextButton drillSkip { "Skip" }, drillStop { "Stop" };                     // only shown while drilling trouble spots
     TextButton startNow { "Start now" };                                       // shown while waiting for first keys to start Play
-    TextButton replayToggle { "Only me" }, replayClose { "Done" };             // shown while hearing a take back
+    TextButton replayToggle { "Only me" }, replayClose { "Done" }, replaySave { "Save" },         // shown while hearing a take back
+               seeBoth { "Both" }, seeMine { "What I played" }, seeSong { "The song" };
+    Seen seen = Seen::both;
+    std::vector<int> playedHands;           // for each note of the take: 0 right, 1 left
+    int64 lastTakeWhen = 0;                 // its recording, or 0
     bool readyToPlay = false, replayMode = false, replayWithSong = false;
     double readyBeat = 0;
     std::set<int> readyChord;

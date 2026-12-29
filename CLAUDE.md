@@ -165,7 +165,8 @@ plugin target.
   Memory test in the Loop panel and in a section's menu tests what is on the loop.
 - Each section gets its own score after a memory or timed test, on a loop too (scoreSections in Main.cpp, SongProgress::sectionScores, asked for by the owner). Only sections that were wholly in the test and played to the
   end are kept; a test on a loop is still no playthrough. A score belongs to its bars (sameBars): after changing sections, scores for other bars are not shown but stay in the file.
-- What you played can be found again (asked for by the owner): Source/Recordings.h, in progress/recordings, listed in SongProgress::recordings, the last 20 for each song. My progress has three pages
+- What you played can be found again (asked for by the owner): Source/Recordings.h, in progress/recordings, listed in SongProgress::recordings, the last 20 for each song and all that the owner saved (Recording::saved, dropRecordings).
+  While hearing one back, see() shows yours over the song, only yours (hands overlay off, colours from the nearest written note) or only the song; the sound does not change. My progress has three pages
   (ProgressPanel::View): Playthroughs, Sections, Recordings. Missed notes are kept with their pitch and place (Take::missed), as hands and skipped notes can change later.
 - Notes for each song (Source/NotesPanel.h, SongProgress::notes, asked for by the owner): the page beside the song's name, coloured when there are any. Stays open while playing and when another song opens. While typing,
   computer keys and shortcuts are off (NotesPanel::isTyping, keyPressed). Saved when you leave the text, close it, or every 30 seconds.

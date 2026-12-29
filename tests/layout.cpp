@@ -91,7 +91,7 @@ int main()
     m.hear (true, false); ok ("only the hand you practice", hears ("Hear left only", 1) && m.mute.getToggleState()); loop (60); shot ("lay_solo.png"); m.choose (1); ok ("which follows you to the other hand", hears ("Hear right only", 2));
     m.choose (3); ok ("with both there is no other hand", hears ("Hear both hands", 0) && ! m.mute.getToggleState()); m.choose (1); ok ("and it is back with one", hears ("Hear right only", 2));
     m.listen.onClick(); loop (60); ok ("Listen has only that hand too", m.listening && m.engine.mutedHands == 2); m.listen.onClick(); m.hear (false, false); ok ("nothing but you", hears ("Hear only me", 3)); m.listen.onClick(); ok ("but Listen is never silent", m.engine.mutedHands == 0); m.listen.onClick();
-    m.showHearMenu(); loop (100); ok ("the menu opens", PopupMenu::dismissAllActiveMenus()); loop (60); m.choose (2); m.hear (false, true);
+    m.showHearMenu(); ok ("the menu opens", PopupMenu::dismissAllActiveMenus()); loop (60); m.choose (2); m.hear (false, true);
 
     // Listen: both hands from here, whatever is on, and then everything as it was
     m.settingsFile.setValue ("startMode", "keys"); m.openPiece ("built-in:Ode to Joy"); m.setWaiting (true); m.goTo (8); const auto runs = m.progress.runs.size();

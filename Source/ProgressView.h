@@ -103,6 +103,7 @@ public:
     std::function<void (int hands)> onDrill;
     std::function<void()> onPlan;
     std::function<void (const juce::String& id, juce::int64 when)> onRecording;
+    std::function<void (const juce::String& id, juce::int64 when, bool saved)> onSave;
 
     // automatic: the playthroughs, or the sections if there are only scores for those
     enum View { automatic, playthroughs, sections, recordings };
@@ -272,12 +273,26 @@ private:
         hovered = -1;
         if (! progress.runs.empty()) select (idOf (progress.runs.back()));
         listens.clear();
+        saves.clear();
         for (size_t i = progress.recordings.size(); i-- > 0;)       // newest first
         {
             auto* b = listens.add (new juce::TextButton ("Hear it back"));
             b->setWantsKeyboardFocus (false);
             b->onClick = [this, when = progress.recordings[i].when] { if (onRecording) onRecording (progress.id, when); };
             addChildComponent (b);
+            auto* keep = saves.add (new juce::TextButton (progress.recordings[i].saved ? "Saved" : "Save"));
+            keep->setToggleState (progress.recordings[i].saved, juce::dontSendNotification);
+            keep->setWantsKeyboardFocus (false);
+            keep->setTooltip ("Saved ones are kept for as long as you like");
+            keep->onClick = [this, keep, index, i]
+            {
+                auto& r = progress.recordings[i];
+                r.saved = songs[(size_t) index].recordings[i].saved = ! r.saved;
+                keep->setButtonText (r.saved ? "Saved" : "Save");
+                keep->setToggleState (r.saved, juce::dontSendNotification);
+                if (onSave) onSave (progress.id, r.when, r.saved);
+            };
+            addChildComponent (keep);
         }
         show (view);
     }
@@ -387,6 +402,8 @@ private:
             const int at = i - firstRow;
             listens[i]->setVisible (view == recordings && at >= 0 && at < rowsThatFit());
             listens[i]->setBounds (getWidth() - 30 - 120, listTop + at * rowHeight + 3, 120, 28);
+            saves[i]->setVisible (listens[i]->isVisible());
+            saves[i]->setBounds (listens[i]->getX() - 78, listens[i]->getY(), 70, 28);
         }
     }
 
@@ -446,8 +463,8 @@ private:
     void drawRecordings (juce::Graphics& g) const
     {
         const auto& all = progress.recordings;
-        if (all.empty()) return drawEmpty (g, "No recordings yet.", "When you finish a song or a test, what you played is kept here, to hear and watch again. The last " + juce::String (Recordings::most) + " of each song are kept.");
-        const int wide = getWidth() - 60 - 130;
+        if (all.empty()) return drawEmpty (g, "No recordings yet.", "When you finish a song or a test, what you played is kept here, to hear and watch again. The last " + juce::String (Recordings::most) + " of each song are kept, and all that you save.");
+        const int wide = getWidth() - 60 - 208;
         const int widths[] { wide * 17 / 100, wide * 27 / 100, wide * 38 / 100, wide * 9 / 100, wide * 9 / 100 };
         const auto line = [&] (int y, const juce::StringArray& cells, juce::Colour c, float size)
         {
@@ -460,9 +477,9 @@ private:
         for (int i = firstRow; i < (int) all.size() && i < firstRow + rowsThatFit(); ++i)
         {
             const auto& r = all[all.size() - 1 - (size_t) i];
-            line (listTop + (i - firstRow) * rowHeight, { juce::Time (r.when).formatted ("%d %b, %H:%M"), kindText ((int) r.kind * 4 + r.hands), r.part, juce::String (r.percent) + "%", durationText (r.seconds) }, theme->text, 14.5f);
+            line (listTop + (i - firstRow) * rowHeight, { r.dateText(), kindText ((int) r.kind * 4 + r.hands), r.part, juce::String (r.percent) + "%", durationText (r.seconds) }, theme->text, 14.5f);
         }
-        text (g, "The last " + juce::String (Recordings::most) + " of each song are kept.", { 30, getHeight() - 34, 320, 22 }, 13, theme->dimText);
+        text (g, "The last " + juce::String (Recordings::most) + " of each song are kept, and all that you save.", { 30, getHeight() - 34, 400, 22 }, 13, theme->dimText);
         drawMore (g, (int) all.size());
     }
 
@@ -592,7 +609,7 @@ private:
     View view = playthroughs;
     std::vector<Row> rows;                                  // of the sections
     int firstRow = 0;                                       // the first one on the screen, in both lists
-    juce::OwnedArray<juce::TextButton> listens;             // for each recording, newest first
+    juce::OwnedArray<juce::TextButton> listens, saves;      // for each recording, newest first
     juce::TextButton playthroughTab { "Playthroughs" }, sectionTab { "Sections" }, recordingTab { "Recordings" };
     juce::TextButton drill { "Practice trouble spots" };
     juce::TextButton plan { "Practice plan" };

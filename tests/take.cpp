@@ -219,6 +219,14 @@ int main()
     m.replayToggle.onClick();
     ok ("toggles between Only me and With the song", m.replayWithSong && m.replayToggle.getButtonText() == "With the song");
 
+    m.engine.stopReplay(); m.engine.seek (0); loop (60);
+    ok ("starts with both", m.seen == MainComponent::Seen::both && m.seeBoth.getToggleState()); m.repaint(); loop (40); shot ("see_both.png");
+    m.seeMine.onClick(); loop (60); shot ("see_mine.png");
+    ok ("only what I played: no written notes, the sound as before", m.seesOnlyMine() && m.shown.empty() && m.replayWithSong && m.playedHands.size() == m.lastTake->notes.size());
+    m.seeSong.onClick(); loop (60); shot ("see_song.png"); ok ("only the song", ! m.seesOnlyMine() && ! m.shown.empty() && m.seeSong.getToggleState());
+    m.setSize (860, 560); loop (40); shot ("see_small.png");
+    { bool inside = true; for (auto* b : { &m.replayToggle, &m.replayClose, &m.replaySave, &m.seeBoth, &m.seeMine, &m.seeSong }) inside &= b->isVisible() && m.replayBannerBounds().contains (b->getBounds()); ok ("all buttons in the banner, also in a small window", inside); }
+
     m.stopHearBack();
     ok ("Done exits replay cleanly", ! m.replayMode && ! m.engine.isReplaying() && ! m.replayToggle.isVisible());
 

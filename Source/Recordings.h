@@ -7,7 +7,7 @@
 class Recordings
 {
 public:
-    static constexpr int most = 20;             // for each song; the oldest goes first
+    static constexpr int most = 20;             // for each song, besides the ones you saved; the oldest goes first
 
     explicit Recordings (juce::File f) : folder (std::move (f)) {}
 
