@@ -80,13 +80,18 @@ int main()
     // what is on inside a panel shows on its button
     m.openPiece ("built-in:Amazing Grace"); loop (40);
     ok ("nothing on", ! m.loopMenu.getToggleState() && ! m.memoryMenu.getToggleState() && ! m.mute.getToggleState());
-    m.loopSection.onClick(); m.mute.onClick(); m.setSectionLevel (-1, 3); loop (60);
+    m.loopSection.onClick(); m.hear (false, true); m.setSectionLevel (-1, 3); loop (60);
     ok ("looping, muted and hiding notes light their buttons", m.loopMenu.getToggleState() && m.memoryMenu.getToggleState() && m.mute.getToggleState()); shot ("lay_on.png");
-    m.setLoop (MainComponent::LoopMode::off); m.mute.onClick(); m.setSectionLevel (-1, 1); loop (60); ok ("and go out again", ! m.loopMenu.getToggleState() && ! m.memoryMenu.getToggleState() && ! m.mute.getToggleState());
+    m.setLoop (MainComponent::LoopMode::off); m.hear (true, true); m.setSectionLevel (-1, 1); loop (60); ok ("and go out again", ! m.loopMenu.getToggleState() && ! m.memoryMenu.getToggleState() && ! m.mute.getToggleState());
 
     // the mute button says which hand
-    m.choose (1); ok ("mute names the right hand", m.mute.getButtonText() == "Mute right hand" && m.engine.mutedHands == 0); m.mute.onClick(); ok ("and mutes only that", m.engine.mutedHands == 1 && m.mute.getProperties()["icon"].toString() == "muted");
-    m.choose (2); ok ("then the left hand", m.mute.getButtonText() == "Mute left hand" && m.engine.mutedHands == 2); shot ("lay_mute.png");
+    const auto hears = [&] (const char* text, int silent) { return m.mute.getButtonText() == text && m.engine.mutedHands == silent; };
+    m.choose (1); ok ("both hands sound", hears ("Hear both hands", 0)); m.hear (false, true); ok ("yours can be left out", hears ("Hear left only", 1) && m.mute.getProperties()["icon"].toString() == "muted");
+    m.choose (2); ok ("then the left hand", hears ("Hear right only", 2)); shot ("lay_mute.png");
+    m.hear (true, false); ok ("only the hand you practice", hears ("Hear left only", 1) && m.mute.getToggleState()); loop (60); shot ("lay_solo.png"); m.choose (1); ok ("which follows you to the other hand", hears ("Hear right only", 2));
+    m.choose (3); ok ("with both there is no other hand", hears ("Hear both hands", 0) && ! m.mute.getToggleState()); m.choose (1); ok ("and it is back with one", hears ("Hear right only", 2));
+    m.listen.onClick(); loop (60); ok ("Listen has only that hand too", m.listening && m.engine.mutedHands == 2); m.listen.onClick(); m.hear (false, false); ok ("nothing but you", hears ("Hear only me", 3)); m.listen.onClick(); ok ("but Listen is never silent", m.engine.mutedHands == 0); m.listen.onClick();
+    m.showHearMenu(); loop (100); ok ("the menu opens", PopupMenu::dismissAllActiveMenus()); loop (60); m.choose (2); m.hear (false, true);
 
     // Listen: both hands from here, whatever is on, and then everything as it was
     m.settingsFile.setValue ("startMode", "keys"); m.openPiece ("built-in:Ode to Joy"); m.setWaiting (true); m.goTo (8); const auto runs = m.progress.runs.size();
@@ -101,7 +106,7 @@ int main()
     m.listen.onClick(); loop (60); m.stepNote (1); ok ("so does an arrow key", ! m.listening && ! m.engine.playing && m.waiting);
     m.listen.onClick(); loop (60); m.showPlan(); loop (40); ok ("and the plan", ! m.listening && ! m.engine.playing); m.closeProgress();
     m.setWaiting (false); m.loopSection.onClick(); m.listen.onClick(); m.engine.seek (m.engine.getLoopEnd() - 0.2); loop (500); ok ("on a loop it goes round", m.listening && m.engine.playing && m.engine.position < m.engine.getLoopEnd() - 1); m.listen.onClick(); m.setLoop (MainComponent::LoopMode::off);
-    m.mute.onClick(); m.choose (3); m.settingsFile.setValue ("startMode", "now");
+    m.hear (true, true); m.choose (3); m.settingsFile.setValue ("startMode", "now");
 
     // notes hidden for one hand only: picking it says so, and one click brings them back
     m.openPiece ("built-in:Ode to Joy"); m.choose (1); m.setSectionLevel (-1, 5); m.choose (3); loop (60); ok ("both hands: shown, nothing said", m.hidden.empty() && ! m.showNotes.isVisible());

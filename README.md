@@ -40,7 +40,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   messages: press Setup, the key A2, the number key 3, and Enter (C5).
 - Space: play or stop. By default, Play waits at the first note(s) and starts rolling as soon as you press them (or click Start now); you can switch to a 3 second countdown or Start right away in the Timer menu. Left and right arrows: one note or chord back or forward.
 - Left / Right / Both: the hand you are practicing.
-- Listen: plays the song from where you are with both hands, for when you do not know it yet. Nothing waits for you and nothing is marked. When it
+- Listen: plays the song from where you are with both hands (or one, see Hear both hands), for when you do not know it yet. Nothing waits for you and nothing is marked. When it
   ends or you stop it, you are back where you started. Click the song map to hear another part, or turn on a loop to hear it over and over.
 - Song map: the bar above the notes shows how far into the song you are, with a gap between sections. Click it to jump there, or drag along it to move smoothly.
   The mouse wheel over the notes also moves through the song, about a beat at a time (faster with Shift). Wait for me stays where you leave it until you press a key.
@@ -92,8 +92,9 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   it is held. The Pedal label lights up with the song's pedal and gets a bright edge with yours. You never have to use one.
 - Metronome: clicks on every beat, higher on the first beat of a bar, and follows the speed slider. The countdown becomes a
   count-in at the song's tempo. In Wait for me it clicks steadily while you play, as the song has no tempo there.
-- Mute right hand (or left, or both), beside Left / Both / Right: Play then leaves out the hand you are practicing, so you hear only yourself there. In a
-  smaller window it is a loudspeaker; it is crossed out while that hand is muted. Listen always plays both hands.
+- Hear both hands, beside Left / Both / Right: click it to choose what the song sounds. Only the hand you practice, to learn how it goes by itself; only the other hand,
+  so that you play yours along with it; or nothing but what you play. It changes over when you change hands. In a smaller window it is a loudspeaker, coloured while something is left out.
+  Listen plays both hands, or only the one you practice if you chose that.
 - Loud moments are turned down smoothly instead of crackling, at any volume.
 - Volume (beside the speed): turns everything up or down. Go above 100% for a quiet piano plugin; double-click for 100%.
 - Key velocity (under Piano): if your keyboard plays too softly, raise the left handle; lower the right one if it is

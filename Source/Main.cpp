@@ -119,7 +119,7 @@ public:
         left.onClick     = [this] { choose (2); };
         right.onClick    = [this] { choose (1); };
         wait.onClick     = [this] { setWaiting (! waiting); };
-        mute.onClick     = [this] { muteMine = ! muteMine; refresh(); };
+        mute.onClick     = [this] { showHearMenu(); };
         piano.onClick    = [this] { choosePlugin(); };
         pianoWindow.onClick = [this] { showPluginEditor(); };
         settings.onClick = [this] { showSettings(); };
@@ -895,7 +895,7 @@ public:
         play.getProperties().set ("icon", "play");
         play.setToggleState (true, dontSendNotification);       // the main button
         play.setTooltip ("Space");
-        listen.setTooltip ("Hear the song from here, both hands. Nothing to play, and nothing is marked");
+        listen.setTooltip ("Hear the song from here. Nothing to play, and nothing is marked");
         mute.getProperties().set ("icon", "sound");
         wait.setTooltip ("The song waits until you play the right notes");
         left.setConnectedEdges (Button::ConnectedOnRight);
@@ -2433,7 +2433,7 @@ private:
         return "bars " + String (first) + "-" + String (last);
     }
 
-    // Hear the song from here, for when you do not know it yet: both hands, whatever is muted or waiting. Nothing is marked.
+    // Hear the song from here, for when you do not know it yet: both hands, or only yours if you chose that, whatever is waiting. Nothing is marked.
     // Afterwards you are back where you began, with Wait for me as it was.
     void startListening()
     {
@@ -4493,11 +4493,40 @@ private:
         refresh();
     }
 
+    // Which hands the song itself sounds. Kept as "yours" and "the other", so that it follows you when you change hands.
+    void hear (bool mine, bool other)
+    {
+        muteMine = ! mine;
+        muteOther = ! other;
+        refresh();
+    }
+
+    int silentHands() const
+    {
+        if (listening) return muteOther && ! muteMine ? 3 - hands : 0;          // Listen always has something to hear
+        return (muteMine || partSilent ? hands : 0) | (muteOther ? 3 - hands : 0);
+    }
+
+    void showHearMenu()
+    {
+        PopupMenu menu;
+        menu.addSectionHeader ("When the song plays, hear");
+        menu.addItem ("Both hands", true, ! muteMine && (! muteOther || hands == 3), [this] { hear (true, true); });
+        if (hands != 3)
+        {
+            const String mine = hands == 1 ? "right" : "left", other = hands == 1 ? "left" : "right";
+            menu.addItem ("Only the " + mine + " hand, the one you practice", true, ! muteMine && muteOther, [this] { hear (true, false); });
+            menu.addItem ("Only the " + other + " hand, and you play the " + mine, true, muteMine && ! muteOther, [this] { hear (false, true); });
+        }
+        menu.addItem ("Only what you play", true, muteMine && (muteOther || hands == 3), [this] { hands == 3 ? hear (false, ! muteOther) : hear (false, false); });
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (mute));
+    }
+
     void refresh()
     {
         engine.click = settingsFile.getBoolValue ("metronome", false);
         metronome.setToggleState (engine.click, dontSendNotification);
-        engine.mutedHands = ! listening && (muteMine || partSilent) ? hands : 0;
+        engine.mutedHands = silentHands();
         const bool playing = isGoing() && ! listening;
         play.setButtonText (playing ? "Stop" : "Play");
         play.getProperties().set ("icon", playing ? "stop" : "play");
@@ -4509,12 +4538,13 @@ private:
         left.setToggleState (hands == 2, dontSendNotification);
         both.setToggleState (hands == 3, dontSendNotification);
         wait.setToggleState (waiting || (listening && listenWait), dontSendNotification);
-        const String part = hands == 1 ? "right hand" : hands == 2 ? "left hand" : "both hands";
-        mute.setButtonText ("Mute " + part);
+        const bool other = muteOther && hands != 3;
+        const String heard = muteMine ? (other || hands == 3 ? "Hear only me" : hands == 1 ? "Hear left only" : "Hear right only")
+                                      : (! other ? "Hear both hands" : hands == 1 ? "Hear right only" : "Hear left only");
+        mute.setButtonText (heard);
         mute.getProperties().set ("icon", muteMine ? "muted" : "sound");
-        mute.setToggleState (muteMine, dontSendNotification);
-        mute.setTooltip (muteMine ? "Play leaves out the " + part.replace ("both hands", "notes of both hands") + ", for you to play. Click to hear it again"
-                                  : "Play also sounds the " + part.replace ("both hands", "notes of both hands") + ". Click to mute it, so that you only hear yourself");
+        mute.setToggleState (muteMine || other, dontSendNotification);
+        mute.setTooltip (heard + " when the song plays. Click to choose which hand sounds");
         loopSection.setToggleState (loopMode == LoopMode::section, dontSendNotification);
         loopBars.setToggleState (loopMode == LoopMode::twoBars, dontSendNotification);
         const auto [firstLooped, lastLooped] = loopedSections();
@@ -5103,7 +5133,7 @@ private:
     TextButton* scaleOctaves = nullptr;         // in scaleList
     std::vector<TextButton*> kindButtons;       // in scaleList: scales, arpeggios, chords
     TextButton open { "Open" }, library { "Songs" }, scales { "Exercises" }, play { "Play" }, restart { "Restart" }, both { "Both" }, left { "Left" },
-               right { "Right" }, wait { "Wait for me" }, mute { "Mute both hands" }, listen { "Listen" }, piano { "Load piano" },
+               right { "Right" }, wait { "Wait for me" }, mute { "Hear both hands" }, listen { "Listen" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, addBefore { "Section before" }, addAfter { "Section after" }, testLoop { "Memory test" }, memory { "Memory test" }, timed { "Timed test" },
                fingers { "Finger numbers" }, showHands { "Show hands" }, showChords { "Show chords" }, themes { "Theme" };
@@ -5216,7 +5246,7 @@ private:
     Rectangle<float> badge;             // where it is shown
     std::set<size_t> longNotes;         // Wait for me: notes you played that must stay down, by index in the song
     int hands = 3, wrong = 0;
-    bool waiting = false, muteMine = false;
+    bool waiting = false, muteMine = false, muteOther = false;     // what the song leaves out: the hand you practice, and the other one
     bool listening = false, listenWait = false;     // the Listen button is on, and Wait for me was before it
     double listenFrom = 0;
     VBlankAttachment screen { this, [this] (double at) { screenRefreshed (at); } };     // last, so that it stops first

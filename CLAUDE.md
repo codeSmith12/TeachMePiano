@@ -96,8 +96,8 @@ song does not move. The level is in SongProgress::fading[3], missed questions in
 Layout (Dec 24, 2026): three rows of fixed height (headerHeight, controlHeight, mapHeight), 860x560 at the smallest. Used often: in the rows. Used now and then: in a Popover
 (Source/Look.h, which also has the LookAndFeel and icons), whose button lights up when something in it is on. A popover never stops playing. Section names sit under their part of the song map.
 Buttons get their kind from properties ("quiet", "tab", "icon", "opens"). The owner asked for a professional look: one main colour, no outlines, plain words.
-Listen (startListening): both hands from here, whatever is muted, waiting or set in startMode; never a run or a pass, and hidden notes stay hidden. Back to the start place and Wait for me afterwards.
-The mute button is beside the hands and names the hand, as the owner did not understand "Mute my part" in the Sound panel. That panel is now called Piano, and
+Listen (startListening): both hands from here (only yours if you chose to hear only that one), whatever is waiting or set in startMode; never a run or a pass, and hidden notes stay hidden. Back to the start place and Wait for me afterwards.
+The button beside the hands ("Hear both hands", showHearMenu, asked for by the owner to solo a hand) says which hands sound, as the owner did not understand "Mute my part" in the Sound panel. Kept as muteMine and muteOther, so it follows the hand you practice. That panel is now called Piano, and
 the volume is beside the speed (Dec 25, 2026, asked for by the owner).
 Your level (Source/Skill.h, Source/WelcomePanel.h, "skill" setting): asked once at the first start, not with --test, and again from Settings. It sets planOff, planMinutes, scaleOctaves, fingers, hands
 and waitAtStart, and where new songs and ear training start. Without an answer ("none") all is as before. What you play well counts for more than the answer. It never opens the plan.
