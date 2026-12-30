@@ -20,6 +20,7 @@ public:
     {
         juce::Path p;
         if (name == "play") p.addTriangle (0.18f, 0.08f, 0.18f, 0.92f, 0.92f, 0.5f);
+        else if (name == "record") p.addEllipse (0.12f, 0.12f, 0.76f, 0.76f);
         else if (name == "stop") p.addRoundedRectangle (0.14f, 0.14f, 0.72f, 0.72f, 0.1f);
         else if (name == "restart")
         {

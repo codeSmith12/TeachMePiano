@@ -46,6 +46,14 @@ int main()
     // looping, playing and jumping
     m.setWaiting (true); m.goTo (0); m.setLoop (MainComponent::LoopMode::section); set (16, "Chorus"); ok ("a section loop ends", ! m.engine.isLooping() && m.loopMode == MainComponent::LoopMode::off); m.chooseSection (1); ok ("its button goes there", std::abs (m.engine.position - 16) < 0.01); m.setLoop (MainComponent::LoopMode::section); ok ("and it can be looped", std::abs (m.engine.getLoopStart() - 16) < 0.01 && std::abs (m.engine.getLoopEnd() - 32) < 0.01); m.setLoop (MainComponent::LoopMode::off);
 
+    // at a note in the middle of a bar
+    { m.restoreSections(); m.setWaiting (false); m.goTo (16); loop (60); auto& notes = m.engine.song.notes; size_t k = 0; while (notes[k].start < 17.9) ++k; const double at = notes[k].start; m.pick ({ k }); loop (40); ok ("offered for a note inside a bar", m.picker.section.isVisible() && std::fmod (at, 4.0) > 0.5); shot ("sec_note.png");
+      PopupMenu menu = m.sectionAtNoteMenu (at); for (PopupMenu::MenuItemIterator it (menu); it.next();) if (it.getItem().text == "Verse") { it.getItem().action(); break; }
+      const int i = m.engine.song.sectionAt (at); ok ("starts at that note", m.engine.song.sections[(size_t) i].name == "Verse" && m.engine.song.sections[(size_t) i].start == at && ! m.picker.section.isVisible()); m.closePicker();
+      m.goTo (at); m.setLoop (MainComponent::LoopMode::section); ok ("its loop starts there", std::abs (m.engine.getLoopStart() - at) < 1e-9); m.setLoop (MainComponent::LoopMode::off); m.goTo (16); m.setLoop (MainComponent::LoopMode::section); ok ("and the one before ends there", std::abs (m.engine.getLoopEnd() - at) < 1e-9); m.setLoop (MainComponent::LoopMode::off);
+      const auto now = names(); m.openPiece ("built-in:Hot Cross Buns"); m.openPiece ("built-in:Ode to Joy"); ok ("saved with the song", names() == now); m.setWaiting (true); m.restoreSections();
+      Song uneven = m.engine.song; { const ScopedLock sl (m.engine.lock); m.engine.song.notes = { { 60, 1.47, 1, 0 }, { 64, 1.5, 1, 0 }, { 67, 3, 1, 0 } }; } ok ("a chord that is not quite together starts with its first note", m.momentOf (1.5) == 1.47 && m.momentOf (3) == 3 && m.noteText (1.5) == "C4 E4 in bar 1"); { const ScopedLock sl (m.engine.lock); m.engine.song = uneven; } set (16, "Chorus"); }
+
     // clicks. A right click on a button must not jump; the menu itself is not opened here
     { bool menu = false, jumped = false; auto* b = m.sectionButtons[2]; b->onMenu = [&] { menu = true; }; b->onClick = [&] { jumped = true; }; auto click = [&] (ModifierKeys k) { const MouseEvent e (Desktop::getInstance().getMainMouseSource(), { 5, 5 }, k, 0, 0, 0, 0, 0, b, b, Time::getCurrentTime(), { 5, 5 }, Time::getCurrentTime(), 1, false); b->mouseDown (e); b->mouseUp (e); }; click (ModifierKeys::rightButtonModifier); loop (30); ok ("right click: menu only", menu && ! jumped); }
 

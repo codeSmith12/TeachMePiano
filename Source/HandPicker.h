@@ -67,13 +67,13 @@ public:
     std::function<void (Repeats::Scope)> onScope;
     std::function<void (int hand)> onHand;          // 0 right, 1 left, as in Note
     std::function<void (bool)> onSkip;              // false brings them back
-    std::function<void()> onUndo, onClose;
+    std::function<void()> onUndo, onClose, onSection;
 
     static constexpr int width = 640, height = 78;
 
     HandPicker()
     {
-        for (auto* b : { &only, &beat, &all, &left, &right, &skip, &undo, &done })
+        for (auto* b : { &only, &beat, &all, &left, &right, &skip, &section, &undo, &done })
         {
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
@@ -85,6 +85,8 @@ public:
         left.onClick  = [this] { onHand (1); };
         right.onClick = [this] { onHand (0); };
         skip.onClick = [this] { onSkip (! allSkipped); };
+        section.onClick = [this] { onSection(); };
+        section.setTooltip ("Start a new section of the song at this note, to loop it or jump to it");
         undo.onClick = [this] { onUndo(); };
         done.onClick = [this] { onClose(); };
         beat.setTooltip ("The same key at the same place in the bar, in the whole song");
@@ -94,7 +96,7 @@ public:
         setSize (width, height);
     }
 
-    void show (const std::vector<Note>& notes, const std::set<size_t>& picked, Repeats::Scope scope, double beatsPerBar, bool canUndo, const Theme* t, bool canSwitch = true)
+    void show (const std::vector<Note>& notes, const std::set<size_t>& picked, Repeats::Scope scope, double beatsPerBar, bool canUndo, const Theme* t, bool canSwitch = true, bool canStart = false)
     {
         theme = t;
         const auto count = [&] (Repeats::Scope s) { return (int) Repeats::find (notes, picked, s, beatsPerBar).size(); };
@@ -114,6 +116,7 @@ public:
         beat.setToggleState (scope == Repeats::sameBeat, juce::dontSendNotification);
         all.setToggleState (scope == Repeats::everywhere, juce::dontSendNotification);
         undo.setEnabled (canUndo);
+        section.setVisible (canStart);
         left.setVisible (canSwitch);            // not where the file says which hand plays what
         right.setVisible (canSwitch);
         const auto changed = Repeats::find (notes, picked, scope, beatsPerBar);
@@ -134,7 +137,8 @@ public:
         auto top = area.removeFromTop (28);
         done.setBounds (top.removeFromRight (62));
         skip.setBounds (top.removeFromRight (156).withTrimmedRight (6));
-        textRight = skip.getX() - 6;
+        if (section.isVisible()) section.setBounds (top.removeFromRight (150).withTrimmedRight (6));
+        textRight = (section.isVisible() ? section.getX() : skip.getX()) - 6;
         auto row = area.removeFromBottom (30);
         undo.setBounds (row.removeFromRight (56));
         if (right.isVisible())
@@ -158,7 +162,7 @@ public:
         g.drawText (text, 18, 8, textRight - 18, 24, juce::Justification::centredLeft);
     }
 
-    juce::TextButton only, beat, all, left { "Left hand" }, right { "Right hand" }, skip { "Skip" }, undo { "Undo" }, done { "Done" };
+    juce::TextButton only, beat, all, left { "Left hand" }, right { "Right hand" }, skip { "Skip" }, section { "Start section here" }, undo { "Undo" }, done { "Done" };
 
 private:
     juce::String text;

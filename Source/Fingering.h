@@ -17,6 +17,7 @@ struct Note         // times in beats
     int printed = 0;            // the finger given in the score, or 0 if there is none
     float velocity = 0.7f;      // 0..1 loudness from the MIDI file
     bool skip = false;          // left out by you: silent, and never asked for
+    int source = 0;             // see NoteEdits::apply: its place in the file, or below 0 for one that you put in
 };
 
 struct Chord { double start, end; std::vector<size_t> notes; };      // notes one hand plays together

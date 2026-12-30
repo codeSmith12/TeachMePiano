@@ -52,6 +52,7 @@ int main()
     const auto event = [&] (Point<float> p, Point<float> from, ModifierKeys k = ModifierKeys::leftButtonModifier) { return MouseEvent (Desktop::getInstance().getMainMouseSource(), p, k, 1, 0, 0, 0, 0, &m, &m, Time(), from, Time(), 1, p != from); };
     const auto drag = [&] (Point<float> a, Point<float> b, bool letGo = true) { m.mouseDown (event (a, a)); for (int i = 1; i <= 4; ++i) m.mouseDrag (event (a + (b - a) * (i / 4.0f), a)); if (letGo) m.mouseUp (event (b, a)); };
     const auto click = [&] (Point<float> p, ModifierKeys k = ModifierKeys::leftButtonModifier) { m.mouseDown (event (p, p, k)); m.mouseUp (event (p, p, k)); };
+    const auto twice = [&] (Point<float> p) { click (p); m.mouseDown (event (p, p)); m.mouseUp (event (p, p)); m.mouseDoubleClick (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0, &m, &m, Time(), p, Time(), 2, false)); };
     const auto wheel = [&] (float d) { MouseWheelDetails w { 0, d, false, false, false }; const Point<float> p (500, 400); m.mouseWheelMove (event (p, p, {}), w); };
 
     // one track: a left hand figure of 4 notes in each bar, close to a melody
@@ -88,7 +89,7 @@ int main()
     const int other = 1 - notes[lone].hand; (other == 1 ? m.picker.left : m.picker.right).onClick(); ok ("those twelve changed", [&] { int n = 0; for (auto i : m.alike) n += notes[i].hand == other; return n == 12; }());
     const auto kept = changed(); const auto fixes = m.progress.handFixes.size(); m.openPiece ("built-in:Ode to Joy"); ok ("closed with the song", ! m.picker.isVisible() && m.switches.empty()); drag ({ 300, 300 }, { 700, 500 }); ok ("no hands to choose where they are known", ! m.picker.left.isVisible() && ! m.picker.right.isVisible()); m.closePicker();
     m.loadSong (mid); loop (60); ok ("saved", changed() == kept && fixes == kept.size());
-    click (spot (0).getCentre()); ok ("a click still switches one", changed().size() == kept.size() + 1 || changed().size() + 1 == kept.size()); click (spot (0).getCentre()); ok ("and back", changed() == kept);
+    click (spot (0).getCentre()); ok ("one click does nothing", changed() == kept); twice (spot (0).getCentre()); ok ("a double click switches one", changed().size() == kept.size() + 1 || changed().size() + 1 == kept.size()); twice (spot (0).getCentre()); ok ("and back", changed() == kept);
     m.setSize (860, 560); wheel (-1); loop (60); click (spot (1).getCentre(), ModifierKeys::rightButtonModifier); loop (40); shot ("scrub_3.png", m); ok ("fits in a small window", m.getLocalBounds().contains (m.picker.getBounds())); m.closePicker();
 
     // progress goes along with a new name

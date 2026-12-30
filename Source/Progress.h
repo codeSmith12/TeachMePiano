@@ -2,6 +2,7 @@
 #pragma once
 #include "Grading.h"
 #include "Fading.h"
+#include "NoteEdits.h"
 
 // One playthrough of a song.
 struct Performance
@@ -137,6 +138,7 @@ struct SongProgress
     juce::String notes;                 // what you wrote about it
     std::vector<HandFix> handFixes;
     std::vector<SkippedNote> skipped;
+    NoteEdits edits;                    // your changes to its notes
     Fading fading[4];                   // by the hands practiced: 1 right, 2 left, 3 both
     std::vector<DrillRecord> drills;
     std::map<juce::String, int> misses;  // ear training: questions to bring back more often
@@ -257,7 +259,6 @@ struct SongProgress
     // skipped, in case the file has changed. Returns how many were used.
     int applyHandFixes (Song& song) const
     {
-        if (! song.guessedHands) return 0;
         int used = 0;
         for (auto& f : handFixes)
             for (auto& n : song.notes)
@@ -278,6 +279,25 @@ struct SongProgress
         if (n.skip) return skipped.push_back ({ n.start, n.pitch });
         for (auto s = skipped.begin(); s != skipped.end(); ++s)
             if (s->pitch == n.pitch && std::abs (s->start - n.start) < 0.01) { skipped.erase (s); return; }
+    }
+
+    // Before a note is changed or taken out: what was saved for it would not find it any more. Returns whether it was left out.
+    bool forget (const Note& n)
+    {
+        const auto same = [&n] (auto& x) { return x.pitch == n.pitch && std::abs (x.start - n.start) < 0.01; };
+        if (auto f = std::find_if (handFixes.begin(), handFixes.end(), same); f != handFixes.end()) handFixes.erase (f);
+        if (auto s = std::find_if (skipped.begin(), skipped.end(), same); n.skip && s != skipped.end()) skipped.erase (s);
+        return n.skip;
+    }
+
+    // Puts your changes into the notes of a song: file holds them as they were loaded.
+    void applyEdits (Song& song, const std::vector<Note>& file) const
+    {
+        song.notes = edits.apply (file);
+        song.ringNotes();
+        song.updateFingering();
+        applyHandFixes (song);
+        applySkips (song);
     }
 
     void applySkips (Song& song) const
@@ -453,6 +473,7 @@ private:
         if (auto* list = data["skipped"].getArray())
             for (auto& v : *list)
                 if (auto* f = v.getArray(); f != nullptr && f->size() == 2) s.skipped.push_back ({ (double) (*f)[0], (int) (*f)[1] });
+        s.edits = NoteEdits::from (data["noteEdits"]);
         if (auto* list = data["fading"].getArray())
             for (int h = 1; h <= juce::jmin (3, list->size()); ++h)
             {
@@ -573,6 +594,7 @@ public:
             for (auto& n : s.skipped) out.add (juce::Array<juce::var> { n.start, n.pitch });
             top->setProperty ("skipped", out);
         }
+        if (! s.edits.empty()) top->setProperty ("noteEdits", s.edits.toVar());
         juce::Array<juce::var> levels;      // level and clean runs, for the right hand, the left and both
         for (int h = 1; h <= 3; ++h) levels.add (juce::Array<juce::var> { s.fading[h].level, s.fading[h].clean });
         top->setProperty ("fading", levels);

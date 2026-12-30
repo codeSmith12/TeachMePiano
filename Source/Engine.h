@@ -65,7 +65,7 @@ public:
 
     // keys pressed and released, handed to the UI thread
     juce::CriticalSection inputLock;
-    struct Key { int pitch; bool down; double beat; };      // beat: where the song was, as you heard it
+    struct Key { int pitch; bool down; double beat; float velocity; };      // beat: where the song was, as you heard it
     std::vector<Key> input;
     std::vector<MidiButton> pressed;            // buttons of a MIDI controller, in the same way
     std::array<std::atomic<bool>, 16 * 128> taken[2] {};     // control and program messages of taught buttons: not for the piano
@@ -123,7 +123,7 @@ public:
         if (m.isNoteOnOrOff())
         {
             const juce::ScopedLock sl (inputLock);
-            input.push_back ({ m.getNoteNumber(), m.isNoteOn(), clockBeat + (m.getTimeStamp() - clockTime - latency) * clockRate });
+            input.push_back ({ m.getNoteNumber(), m.isNoteOn(), clockBeat + (m.getTimeStamp() - clockTime - latency) * clockRate, (float) adjustVelocity (m.getVelocity()) / 127.0f });
         }
     }
 
@@ -229,6 +229,7 @@ public:
     double getCountIn() const    { return countIn; }        // beats left
 
     // The end of a loop stops the song at the start of the loop, for you to begin the next time around.
+    std::atomic<bool> openEnd { false };        // goes on after the end of the song, for recording
     std::atomic<bool> pauseAtLoop { false }, loopPaused { false };      // loopPaused: it has just done so
 
     bool isLooping() const       { return loopEnd > loopStart; }
@@ -456,7 +457,7 @@ public:
                 }
             }
             position = pos;
-            if (pos > song.length + 1 && ! (isLooping() && pos < loopEnd)) playing = false;
+            if (pos > song.length + 1 && ! openEnd && ! (isLooping() && pos < loopEnd)) playing = false;
         }
 
         if (plugin != nullptr)

@@ -109,7 +109,7 @@ cannot be. Any controller but the pedals can be a button, told from wheels and s
 ignored while 1, 2, 4, 6, 7, 10 and 11 were not allowed. Taught messages do not reach the piano. The owner has a Nektar Impact GX61; its guide gives no factory numbers for its buttons, and Setup, A2, 3, C5 switches them to MMC. Not tried on it yet.
 Scrubbing (scrubTo in Main.cpp): dragging the song map or the mouse wheel. Wait for me then stays off the note (scrubbed) until a key, arrow or Play (settleScrub), so that notes
 do not move away while their hands are corrected. Hands of many notes (Source/HandPicker.h, asked for by the owner): a dragged box or a right click picks notes, Repeats::find finds where they come back
-(0.12 beats loose, each note measured from the one before), all outlined before anything changes. Only for guessed hands, saved as ordinary HandFixes. A single click acts on mouse up.
+(0.12 beats loose, each note measured from the one before), all outlined before anything changes. Only for guessed hands, saved as ordinary HandFixes. A double click switches one note (asked for by the owner, as safer than one click), in edit mode too.
 The song library says beside a song when it does not fit your piano ("needs 76 keys", or "use octave down" when shifting is enough; PianoSize::remark, asked for by the owner), with the piano size to choose
 beside the filter, as many never open Settings. Skipped notes do not count. Files are read only for rows on the screen (sizeTextFor).
 Show chords (Source/PlayedChords.h, "chords" setting, off by default, asked for by the owner, who fears it makes the screen busy): names the keys pressed, never what the song wants. One small box at the lower left:
@@ -117,6 +117,11 @@ both hands together, L and R below. To take it out: that file, tests/named.cpp, 
 Skipped notes (Note::skip, SongProgress::skipped, asked for by the owner): in the same panel, for every song but not exercises. Silent everywhere, Listen too, and left out of mine(), so
 of waiting, tests and marks. Playing one anyway is no mistake in Wait for me. Back to the start keeps Listen going, and in trouble spots goes to the start of the spot.
 The app opens where it was closed (rememberPlace and reopenPlace in Main.cpp, asked for by the owner): piece, place, hands, speed and loop. Not with --test or --shot, which start with Ode to Joy. Clair de Lune the first time, or if a file is gone (asked for by the owner).
+Editing notes (Source/NoteEdits.h, Source/EditPanel.h, "Editing notes" in Main.cpp, SongProgress::edits, asked for by the owner): a mode of its own under View, with a warning until the song has edits, so that nothing changes by accident. The MIDI file is never written:
+removed and added notes are kept with the progress and applied to fileNotes at every change (applyEdits), before HandFixes and skips. A moved note is one removed and one added, and carries its hand and whether it is skipped. Every change goes through changeNotes (undo, saved at once).
+Note::source must be set for every loaded song (useSong), or the first edit takes out the wrong note. Outside the mode hands can be switched in all of the owner's own songs (canSwitch), not in the built-in ones.
+Note indexes change with each edit. Wait for me, loops, tests and hiding are off meanwhile, and anything that covers the notes ends the mode (placeEditPanel). The panel is where the hands are otherwise.
+Record (startRecording): count-in, the song plays on past its end (Engine::openEnd), keys go to the grid when it stops. Add by key (stepKey): keys pressed together go to the line (stepPlace), the song stands still. Not for exercises. Edits cannot be saved as a MIDI file yet.
 Renaming a song (renameSong) renames its file in the library and moves its progress, as progress goes by the file name; names in use are refused.
 Own sections: SongProgress::ownSections holds all of a song's sections once you change any (changeSections in Main.cpp); without them those of the file are used.
 The built-in songs' sections (all 41 have named ones, asked for by the owner): the beginner songs' are in Songs/make_songs.ps1, the rest in Songs/sections.txt, put into the MIDI files as markers by
@@ -126,6 +131,7 @@ not make (92 at beat 117, 78 at 225), so keep Songs/ClairDeLune.mid when running
 Your own songs whose file has no named sections get suggested ones (Source/SongParts.h, suggestSections in Main.cpp, asked for by the owner): Part A, Part B, Part A again, found from repeats, changes and pauses.
 They start at bar lines, as guessing upbeats was wrong more often than right. Songs without clear parts, with one pattern all the way through, or with most of the song in one part, keep 8 bars. In the menu: a section every 8 bars instead. Not for built-in
 songs, whose own sections are what tests/parts.cpp measures it against: 59 against 26 for every 8 bars, about half of the starts right. It was adjusted on those same songs, so new songs may do worse.
+A section can start at any note, not only at a bar line (sectionAtNoteMenu, from the panel of a right-clicked note or a section's menu; asked for by the owner). momentOf takes the first note of a chord.
 Section levels go by the section's start, so sectionsChanged forgets the ones that are gone.
 Hear it back (Source/Take.h): always captures the last finished Play or Wait for me run via a lock-free MIDI ring buffer in Engine
 (post-slider velocity, releases, pedal, beats and real seconds; false starts keep the previous take). ResultCard offers "Hear it back"

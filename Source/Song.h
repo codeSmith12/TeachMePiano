@@ -88,6 +88,7 @@ struct Song
     std::vector<ChordName> chordNames;          // shown beside the notes, for chord exercises
     std::map<int, ChordName> noteRoles;         // for arpeggios: what each note (0 is C, 11 is B) is in the chord
     std::vector<Tempo> tempos;                  // changes after the start, in order; bpm is the first
+    std::map<int, std::vector<Pedal>> pedalsOf; // the same for each channel
     std::vector<Pedal> pedals;                  // when the sustain pedal is held, in order, not overlapping
     juce::String name;
     double bpm = 100, length = 0;
@@ -239,7 +240,8 @@ struct Song
     void applyPedal (std::map<int, std::vector<std::pair<double, bool>>>& moves)
     {
         const double end = length + 0.9;        // the song stops soon after this
-        std::map<int, std::vector<Pedal>> held;
+        auto& held = pedalsOf;
+        held.clear();
         for (auto& [channel, list] : moves)
         {
             std::stable_sort (list.begin(), list.end(), [] (auto& a, auto& b) { return a.first < b.first; });
@@ -264,14 +266,20 @@ struct Song
             if (! joined.empty() && p.down < joined.back().up) joined.back().up = juce::jmax (joined.back().up, p.up);
             else joined.push_back (p);
         pedals = std::move (joined);
+        ringNotes();
+    }
 
+    // call again after changing the notes
+    void ringNotes()
+    {
         // A channel without a pedal of its own shares the others': often each hand has a channel,
         // but the pedal is only in one. A note stops ringing when its key is played again.
         double nextStart[128];
         std::fill (std::begin (nextStart), std::end (nextStart), 1e9);
         for (auto n = notes.rbegin(); n != notes.rend(); ++n)
         {
-            const auto& mine = held[n->channel].empty() ? pedals : held[n->channel];
+            const auto own = pedalsOf.find (n->channel);
+            const auto& mine = own == pedalsOf.end() || own->second.empty() ? pedals : own->second;
             const double release = n->start + n->length;
             auto p = std::lower_bound (mine.begin(), mine.end(), release, [] (const Pedal& a, double beat) { return a.up <= beat; });
             n->ring = p != mine.end() && p->down < release ? juce::jmin (p->up, nextStart[n->pitch]) - n->start : 0.0;
@@ -304,6 +312,15 @@ struct Song
     {
         if (std::fmod (beatsPerBar, 1.0) == 0) return 1;
         return beatsPerBar > 1.5 && std::fmod (beatsPerBar, 1.5) == 0 ? 1.5 : 0.5;
+    }
+
+    // After changing the notes. fileLength: how long it was before any changes. The last section keeps a bar at least.
+    void fitLength (double fileLength)
+    {
+        double end = 0;
+        for (auto& n : notes) end = juce::jmax (end, n.start + n.length);
+        length = juce::jmax (end, sections.empty() ? 0.0 : juce::jmin (fileLength, sections.back().start + beatsPerBar));
+        nameAutomatic();
     }
 
     double lengthInBars() const { return std::ceil (length / beatsPerBar - 0.001); }

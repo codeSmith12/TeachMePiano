@@ -10,6 +10,7 @@
 #include "PlanPanel.h"
 #include "SectionNames.h"
 #include "HandPicker.h"
+#include "EditPanel.h"
 #include "NotesPanel.h"
 #include "EarPanel.h"
 #include "SongTest.h"
@@ -47,7 +48,7 @@ public:
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
-        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
+        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &editNotes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
         dressButtons();
         makePopovers();
         for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose, &replaySave, &seeBoth, &seeMine, &seeSong, &showNotes })
@@ -69,8 +70,24 @@ public:
         picker.onScope = [this] (Repeats::Scope s) { scope = s; showPicker(); };
         picker.onHand  = [this] (int hand) { giveTo (hand); };
         picker.onSkip  = [this] (bool skip) { skipPicked (skip); };
+        picker.onSection = [this]
+        {
+            if (! picked.empty()) sectionAtNoteMenu (engine.song.notes[*picked.begin()].start).showMenuAsync (PopupMenu::Options().withTargetComponent (picker.section));
+        };
         picker.onUndo  = [this] { undoSwitch(); };
         picker.onClose = [this] { closePicker(); };
+        addChildComponent (editPanel);
+        editPanel.onHand     = [this] (int hand) { giveEdited (hand); };
+        editPanel.onRemove   = [this] { removePicked(); };
+        editPanel.onRecord   = [this] { recording ? stopRecording() : startRecording(); };
+        editPanel.onByKey    = [this] { byKey = ! byKey; stepAt = -1; picked.clear(); stopEditSound(); showEditPanel(); };
+        editPanel.onUndo     = [this] { undoEdit (editsBefore, editsAfter); };
+        editPanel.onRedo     = [this] { undoEdit (editsAfter, editsBefore); };
+        editPanel.onOriginal = [this] { changeNotes ([] (SongProgress& p) { p.edits = {}; }); };
+        editPanel.onGrid     = [this] { showGridMenu(); };
+        editPanel.onDone     = [this] { stopEditing(); };
+        editNotes.onClick    = [this] { closePopovers(); editing ? stopEditing() : askToEdit(); };
+        editNotes.setTooltip ("Add, move or remove notes, for when the song has mistakes in it");
         drillSkip.onClick = [this] { skipDrillSpot(); };
         showNotes.onClick = [this] { showAllNotes(); };
         showNotes.setTooltip ("To hide notes again, open Memory at the top");
@@ -104,7 +121,7 @@ public:
         library.onClick  = [this] { showLibrary(); };
         scales.onClick   = [this] { showScales(); };
         play.onClick     = [this] { if (listening) stopListening(); togglePlay(); };
-        listen.onClick   = [this] { listening ? stopListening() : startListening(); };
+        listen.onClick   = [this] { if (recording) stopRecording(); else listening ? stopListening() : startListening(); };
         restart.onClick  = [this] { restartSong(); };
         session.onClick  = [this] { showSessionMenu(); };
         metronome.onClick = [this] { settingsFile.setValue ("metronome", ! settingsFile.getBoolValue ("metronome", false)); lastKeyTime = jmax (lastKeyTime, clock() - 5); refresh(); };
@@ -305,6 +322,7 @@ public:
 
     void showWelcome()
     {
+        stopEditing();
         if (isGoing()) togglePlay();
         if (drill.active) stopDrill (false, true);
         endTest();
@@ -331,6 +349,7 @@ public:
     // The tour. Learning a song in the order that works best, then what else there is.
     void startTour()
     {
+        stopEditing();
         if (isGoing()) togglePlay();
         if (drill.active) stopDrill (false, true);
         endTest();
@@ -401,7 +420,7 @@ public:
     {
         if (! tour.isOn()) return;
         tour.follow (isGoing() || clock() - lastKeyTime < 4);
-        const bool show = ! hasPanel() && test == nullptr && card == nullptr && ! picker.isVisible() && ! replayMode;
+        const bool show = ! hasPanel() && test == nullptr && card == nullptr && ! picker.isVisible() && ! replayMode && ! editing;
         auto* target = tour.step().target;
         tourRing.setVisible (show && target != nullptr);
         tour.setVisible (show);
@@ -553,6 +572,7 @@ public:
             return true;
         }
         if (k == KeyPress::escapeKey) for (auto* p : popovers()) if (p->isVisible()) { closePopovers(); return true; }
+        if (editing) return editKey (k);
         if (card != nullptr && k == KeyPress::spaceKey)  { card->pressMain(); return true; }
         if (card != nullptr && k == KeyPress::escapeKey) { closeCard(); return true; }
         if (k == KeyPress::escapeKey && picker.isVisible()) { closePicker(); return true; }
@@ -581,7 +601,7 @@ public:
         const float roomForHands = HandOverlay::spaceFor (area.getHeight());
         const float keyHeight = jlimit (70.0f, 140.0f, (area.getHeight() - roomForHands) * 0.2f);
         const float perBeat = (area.getHeight() - roomForHands - keyHeight) / 6.0f;
-        const float handSpace = showHands.getToggleState() ? roomForHands : 0.0f;
+        const float handSpace = showHands.getToggleState() || editing ? roomForHands : 0.0f;       // while editing, the panel is there
         area.removeFromBottom (handSpace);
         auto keys = area.removeFromBottom (keyHeight);
         const auto& size = PianoSize::find (settingsFile.getIntValue ("keys", 88));
@@ -602,6 +622,10 @@ public:
         }
 
         const double now = shownBeat(), ahead = area.getHeight() / perBeat;        // in beats
+        fallTop = area.getY();
+        fallBottom = keys.getY();
+        fallPerBeat = perBeat;
+        fallNow = now;
         auto yFor = [&] (double beat) { return keys.getY() - (float) (beat - now) * perBeat; };
 
         // a line at each C with its name at the top, and one at each bar with its number at the left
@@ -625,6 +649,8 @@ public:
             g.drawText ("Bar " + String (roundToInt (b / song.beatsPerBar) + 1), Rectangle<float> (keys.getX() + 4, y - 15, 60, 14), Justification::centredLeft, false);
         }
 
+        if (editing) drawGrid (g, { keys.getX(), area.getY(), keys.getWidth(), area.getHeight() }, now, ahead);
+
         // each hand's colours run from the top of the screen to the keys; black keys are a little darker
         const bool glow = settingsFile.getBoolValue ("glow", true);
         ColourGradient noteFill[2][2];
@@ -643,15 +669,15 @@ public:
         g.setColour (theme->dimText.withAlpha (0.4f));
         for (double start : hidden)
         {
-            if (start < now || start > now + ahead || hinted.count (start) > 0 || replayMode) continue;
+            if (start < now || start > now + ahead || hinted.count (start) > 0 || replayMode || editing) continue;
             const float dashes[] { 3, 9 }, y = yFor (start) - 2;
             g.drawDashedLine ({ keys.getX(), y, keys.getRight(), y }, dashes, 2, 1.0f);
         }
         for (size_t i = 0; i < song.notes.size(); ++i)
         {
-            const auto& n = song.notes[i];
-            if (n.start > now + ahead || seesOnlyMine()) break;
-            if (n.start + n.length <= now || n.pitch < lo || n.pitch > hi || isHidden (n)) continue;
+            const auto n = drawnNote (i);
+            if (song.notes[i].start > now + ahead + (dragged != Dragged::nothing ? 64 : 0) || seesOnlyMine()) break;      // those being moved can come from far
+            if (n.start > now + ahead || n.start + n.length <= now || n.pitch < lo || n.pitch > hi || isHidden (n)) continue;
             Rectangle<float> r (key[n.pitch].getX() + 1, yFor (n.start + n.length), key[n.pitch].getWidth() - 2, 0);
             r.setBottom (jmin (keys.getY(), yFor (n.start)) - 2);
             if (r.getHeight() < 2) r.setHeight (2);
@@ -665,7 +691,7 @@ public:
         if (glow)
             for (auto& [r, i] : falling)
             {
-                const auto& n = song.notes[i];
+                const auto n = drawnNote (i);
                 if (n.skip || (hasBoundary && n.start >= boundaryEnd - 0.02)) continue;
                 const float down = jlimit (0.0f, 1.0f, (r.getCentreY() - area.getY()) / jmax (1.0f, area.getHeight()));
                 noteGlow.drawLight (g, r, noteFill[n.hand][isBlackKey (n.pitch) ? 1 : 0].getColourAtPosition (std::round (down * 16) / 16.0));
@@ -673,7 +699,7 @@ public:
 
         for (auto& [r, i] : falling)
         {
-            const auto& n = song.notes[i];
+            const auto n = drawnNote (i);
             const bool pastEnd = hasBoundary && n.start >= boundaryEnd - 0.02;
             const float corner = jmin (6.0f, r.getWidth() * 0.25f, r.getHeight() * 0.5f);
             if (n.skip)                 // only a faint outline, to find it again
@@ -748,6 +774,7 @@ public:
             drawTakeOverlay (g, area, keys, now, ahead, lo, hi, yFor);
 
         drawPicked (g);
+        if (editing) drawStep (g, { keys.getX(), area.getY(), keys.getWidth(), area.getHeight() });
         drawPedal (g, area, now, perBeat);
         sparks.draw (g, glow);
         g.restoreState();
@@ -806,7 +833,7 @@ public:
             g.restoreState();
         }
 
-        if (showHands.getToggleState() && ! seesOnlyMine())         // they show how the song is played
+        if (showHands.getToggleState() && ! editing && ! seesOnlyMine())         // they show how the song is played
         {
             for (int h = 0; h < 2; ++h)
                 if ((hands & (1 << h)) && showsHand (h, now)) handView[h].draw (g, song, hidden.empty() ? song.chords[h] : visibleChords[h], h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow, refreshTime * everyRefresh < 0.009 && (frameCount + h) % 2 == 1 }, theme->hand[h][1]);
@@ -815,7 +842,7 @@ public:
             g.drawText ("Hands and fingers are estimates. What works best varies from person to person.",
                         getLocalBounds().removeFromBottom (18).reduced (8, 0), Justification::centredLeft);
         }
-        if (const auto help = inputHelp(); help.isNotEmpty())
+        if (const auto help = inputHelp(); help.isNotEmpty() && ! editing)
         {
             g.setColour (theme->dimText);
             g.setFont (FontOptions (12.0f));
@@ -878,8 +905,10 @@ public:
             info << "   Wrong keys: " << wrong;
         }
         if (! progress.skipped.empty()) info << "   " << (int) progress.skipped.size() << (progress.skipped.size() == 1 ? " note skipped" : " notes skipped");
-        info << (! song.guessedHands ? String() : progress.handFixes.empty() ? String ("   Hands are guessed: click a note to switch it, drag to pick several")
-                    : "   Hands are guessed, " + String (progress.handFixes.size()) + " corrected: click a note to switch it, drag to pick several")
+        if (! progress.edits.empty()) info << "   Notes edited";
+        if (! song.guessedHands && ! editing && canSwitch() && song.notes.size() > 0) info << "   Double-click a note to switch its hand";
+        info << (! song.guessedHands || editing ? String() : progress.handFixes.empty() ? String ("   Hands are guessed: double-click a note to switch it, drag to pick several")
+                    : "   Hands are guessed, " + String (progress.handFixes.size()) + " corrected: double-click a note to switch it, drag to pick several")
              << loopText() << sizeText() << levelText();
         g.setColour (again.isNotEmpty() ? theme->bar : theme->dimText);
         g.setFont (FontOptions (14.5f));
@@ -944,12 +973,13 @@ public:
         viewPopover.addRow (named ("On the notes and keys"), { &fingers, &showHands });
         viewPopover.addRow (named ("Names the chords you play"), { &showChords });
         viewPopover.addRow (named ("Colours and effects"), { &themes });
+        viewPopover.addRow (named ("Correct mistakes in the song"), { &editNotes });
         for (auto* p : popovers())
         {
             addChildComponent (p);
             p->colours = [this] { return std::pair<Colour, Colour> { theme->back.interpolatedWith (theme->button, 0.9f), theme->dimText }; };
         }
-        for (auto* b : { &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &piano, &pianoWindow }) b->setVisible (true);
+        for (auto* b : { &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &editNotes, &piano, &pianoWindow }) b->setVisible (true);
         for (auto [button, popover] : { std::pair<TextButton*, Popover*> { &loopMenu, &loopPopover }, { &memoryMenu, &memoryPopover }, { &soundMenu, &soundPopover }, { &viewMenu, &viewPopover } })
             button->onClick = [this, b = button, p = popover]
             {
@@ -1023,7 +1053,7 @@ public:
     // Your own sections, saved with the song's progress. The MIDI file stays as it is.
     bool canEditSections() const
     {
-        return progress.id.isNotEmpty() && ! isExercise() && test == nullptr && ! hasPanel() && ! drill.active && ! engine.song.sections.empty();
+        return progress.id.isNotEmpty() && ! isExercise() && ! editing && test == nullptr && ! hasPanel() && ! drill.active && ! engine.song.sections.empty();
     }
 
     void changeSections (std::function<void (Song&)> change)
@@ -1052,6 +1082,11 @@ public:
 
     void sectionsWereChanged()
     {
+        if (! progress.edits.empty())                   // the song can be shorter than its file
+        {
+            const ScopedLock sl (engine.lock);
+            engine.song.fitLength (fileLength);
+        }
         progressChanged = true;
         saveProgress();
         makeSectionButtons();
@@ -1085,6 +1120,37 @@ public:
         return names;
     }
 
+    // A section can start at any note, for songs that do not follow the bar lines. Played notes of a chord are never exactly together: the first counts.
+    double momentOf (double beat) const
+    {
+        for (auto& n : engine.song.notes) if (n.start > beat - 0.05) return jmin (beat, n.start);
+        return beat;
+    }
+
+    bool canStartAt (double beat) const
+    {
+        if (! canEditSections()) return false;
+        const double at = momentOf (beat);
+        return std::none_of (engine.song.sections.begin(), engine.song.sections.end(), [at] (auto& s) { return std::abs (s.start - at) < 0.05; });
+    }
+
+    String noteText (double beat) const
+    {
+        const double at = momentOf (beat);
+        StringArray names;
+        for (auto& n : engine.song.notes) if (n.start > at - 0.001 && n.start < at + 0.05 && names.size() < 4) names.addIfNotAlreadyThere (MidiMessage::getMidiNoteName (n.pitch, true, true, 4));
+        return names.joinIntoString (" ") + " in bar " + String (barAt (at + 0.02));
+    }
+
+    PopupMenu sectionAtNoteMenu (double beat)
+    {
+        return sectionNamesMenu ([this, at = momentOf (beat)] (String n)
+        {
+            changeSections ([=] (Song& x) { x.setSection (at, n); });
+            if (picker.isVisible()) showPicker();
+        }, "Name of the section that starts at " + noteText (beat) + ":", {});
+    }
+
     // for the bar that starts at this beat, and the section it is in
     void showSectionMenu (double beat)
     {
@@ -1115,6 +1181,13 @@ public:
         menu.addSeparator();
         addSectionItems (menu, i);
         const auto& s = engine.song.sections[(size_t) sectionHere()];
+        const auto& notes = engine.song.notes;
+        const auto next = std::find_if (notes.begin(), notes.end(), [this] (auto& n) { return n.start > engine.position - 0.05; });
+        if (next != notes.end() && std::abs (next->start - here) > 0.05 && canStartAt (next->start))
+        {
+            menu.addSeparator();
+            menu.addSubMenu ("Start a section at the note " + noteText (next->start), sectionAtNoteMenu (next->start));
+        }
         if (here > s.start + 0.02)
         {
             const String bar = "bar " + String (barAt (here + 0.02));
@@ -1163,6 +1236,7 @@ public:
     void scrubTo (double beat)
     {
         if (! canScrub()) return;
+        stopRecording();
         beat = jlimit (0.0, engine.song.length, beat);
         if (replayMode && lastTake != nullptr && lastTake->valid) return engine.seekReplay (lastTake->secondsAtBeat (beat));
         run.active = false;
@@ -1191,7 +1265,7 @@ public:
             if (engine.playing) { engine.playing = false; refresh(); }
         }
         double beat = engine.position + wheel.deltaY * (e.mods.isShiftDown() ? 9.0 : 2.2);        // up is later, as on the screen. A notch is about a beat
-        if (engine.isLooping()) beat = jlimit (engine.getLoopStart(), jmax (engine.getLoopStart(), engine.getLoopEnd() - 0.05), beat);
+        if (engine.isLooping() && ! editing) beat = jlimit (engine.getLoopStart(), jmax (engine.getLoopStart(), engine.getLoopEnd() - 0.05), beat);
         scrubTo (beat);
     }
 
@@ -1211,7 +1285,8 @@ public:
 
     void mouseMove (const MouseEvent& e) override
     {
-        setMouseCursor (songBar().expanded (0, 3).contains (e.position) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+        setMouseCursor (songBar().expanded (0, 3).contains (e.position) ? MouseCursor::PointingHandCursor
+                        : editing && isOnTopEdge (editedAt (e.position), e.position) ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
     }
 
     int noteAt (Point<float> p) const
@@ -1225,6 +1300,7 @@ public:
         grabKeyboardFocus();
         closePopovers();
         pressedNote = -1;
+        if (e.getNumberOfClicks() < 2) broughtBack = false;
         pressedMap = mapDrag = false;
         box = {};
         if (songBar().expanded (0, 3).contains (e.position)) 
@@ -1233,6 +1309,7 @@ public:
             pressedMap = true;
             return jumpInSongBar (e.position.x);
         }
+        if (editing) return editDown (e);
         pressedNote = isExercise() ? -1 : noteAt (e.position);
         if (! e.mods.isPopupMenu()) return;
         if (pressedNote >= 0 && canPick()) pick (picked.count ((size_t) pressedNote) > 0 ? picked : std::set<size_t> { (size_t) pressedNote });
@@ -1243,6 +1320,7 @@ public:
     {
         if (e.mods.isPopupMenu() || (box.isEmpty() && ! mapDrag && e.getDistanceFromDragStart() < 5)) return;
         if (pressedMap) return dragMap (e.position.x);
+        if (editing) return editDrag (e);
         if (! canPick() || engine.playing || e.mouseDownPosition.y < (float) stripBottom) return;
         if (box.isEmpty()) pickedBefore = e.mods.isShiftDown() || e.mods.isCommandDown() ? picked : std::set<size_t>();
         box = Rectangle<float> (e.mouseDownPosition, e.position).expanded (0.5f);
@@ -1266,6 +1344,7 @@ public:
             return refresh();
         }
         if (pressedMap || e.mods.isPopupMenu()) return;
+        if (editing) return editUp (e);
         if (! box.isEmpty())
         {
             box = {};
@@ -1280,14 +1359,17 @@ public:
             return pick (now);
         }
         closePicker();
-        if (engine.song.notes[(size_t) note].skip) skipNotes ({ (size_t) note });      // a click brings it back
-        else if (engine.song.guessedHands) switchHands ({ (size_t) note });
+        if (! engine.song.notes[(size_t) note].skip) return;
+        skipNotes ({ (size_t) note });          // a click brings it back
+        broughtBack = true;
     }
 
     //==============================================================================
-    // Correcting guessed hands: a click switches one note. Drag a box around notes, or right-click one, to change it wherever it comes back.
+    // Correcting guessed hands: a double click switches one note (the owner found a single click too easy to do by accident). Drag a box around notes, or right-click one, to change it wherever it comes back.
     // Notes can be skipped the same way, in any song: they are silent, and not asked for or marked.
-    bool canPick() const { return ! isExercise() && canScrub() && ! replayMode; }
+    // A double click can switch hands in all of your own songs, also where the file says which hand is which, as it can be wrong. Not in the built-in ones.
+    bool canSwitch() const { return engine.song.guessedHands || (! isExercise() && ! progress.id.startsWith (SongLibrary::builtIn)); }
+    bool canPick() const { return ! isExercise() && ! editing && canScrub() && ! replayMode; }
 
     void pick (std::set<size_t> notes)
     {
@@ -1301,7 +1383,7 @@ public:
     {
         const auto& song = engine.song;
         alike = Repeats::find (song.notes, picked, scope, song.beatsPerBar);
-        picker.show (song.notes, picked, scope, song.beatsPerBar, ! switches.empty(), theme, song.guessedHands);
+        picker.show (song.notes, picked, scope, song.beatsPerBar, ! switches.empty(), theme, canSwitch(), canStartAt (song.notes[*picked.begin()].start));
         placePicker();
         repaint();
     }
@@ -1400,6 +1482,587 @@ public:
         if (picker.isVisible()) showPicker();
     }
 
+    //==============================================================================
+    // Editing notes: adding, moving and removing them. It is a mode of its own that you go into, so that nothing changes by accident.
+    // The MIDI file stays as it is: your changes are saved with the song's progress (NoteEdits), as switched hands are.
+    enum class Dragged { nothing, notes, ends };
+    struct EditState { double stepAt; NoteEdits edits; std::vector<HandFix> handFixes; std::vector<SkippedNote> skipped; };
+
+    void askToEdit()
+    {
+        if (isExercise() || progress.id.isEmpty()) return fail ("Exercises cannot be edited, only songs.");
+        if (! progress.edits.empty()) return startEditing();        // you have seen it for this song
+        const auto options = MessageBoxOptions::makeOptionsOkCancel (MessageBoxIconType::WarningIcon, "Edit the notes of this song?",
+            "You are about to change what this song asks you to play. Your changes count everywhere: when you practice, listen and take tests. Scores you already have stay as they are.\n\n"
+            "Your MIDI file is not changed, and you can put the original notes back at any time.", "Edit notes", "Cancel");
+        AlertWindow::showAsync (options, [safe = SafePointer<MainComponent> (this), id = progress.id] (int answer)
+        {
+            if (safe != nullptr && answer == 1 && safe->progress.id == id) safe->startEditing();
+        });
+    }
+
+    void startEditing()
+    {
+        if (editing || isExercise() || progress.id.isEmpty() || engine.song.notes.empty()) return;
+        stopListening (false);
+        if (isGoing() && ! replayMode) togglePlay();
+        if (drill.active) stopDrill (false, true);
+        endTest();
+        stopHearBack();
+        closeCard();
+        closeProgress();
+        closePopovers();
+        closePicker();
+        setLoop (LoopMode::off);
+        waitAfterEdit = waiting;
+        setWaiting (false);
+        pass = {};
+        held.clear();
+        switches.clear();           // the numbers of the notes change
+        editsBefore.clear();
+        editsAfter.clear();
+        dragged = Dragged::nothing;
+        editing = true;
+        showEditing();
+        grabKeyboardFocus();
+    }
+
+    void stopEditing()
+    {
+        if (! editing) return;
+        stopEditSound();
+        closePicker();
+        editing = byKey = false;
+        dragged = Dragged::nothing;
+        editPanel.setVisible (false);
+        editsBefore.clear();
+        editsAfter.clear();
+        held.clear();
+        showEditing();
+        saveProgress();
+        if (waitAfterEdit) setWaiting (true);
+        else goTo (engine.position);
+    }
+
+    // What has no place in it is out of reach, which also shows that this is not practicing.
+    void showEditing()
+    {
+        for (auto* b : { &library, &scales, &play, &wait, &left, &both, &right, &mute, &loopMenu, &memoryMenu, &planButton, &progressButton, &session, &metronome }) b->setEnabled (! editing);
+        if (editing) showEditPanel();
+        refresh();
+        repaint();
+    }
+
+    void showEditPanel()
+    {
+        EditPanel::State s;
+        for (auto i : picked) s.picked.push_back (engine.song.notes[i]);
+        alike = picked;
+        s.newHand = newHand;
+        s.beatsPerBar = engine.song.beatsPerBar;
+        s.canUndo = ! editsBefore.empty();
+        s.canRedo = ! editsAfter.empty();
+        s.changed = ! progress.edits.empty();
+        s.recording = recording;
+        s.byKey = byKey;
+        s.grid = grid().name;
+        editPanel.show (s, theme);
+        placeEditPanel();
+        repaint();
+    }
+
+    // Anything that covers the notes, or plays them for a score, ends it.
+    void placeEditPanel()
+    {
+        if (! editing) return;
+        if (test != nullptr || hasPanel() || drill.active || replayMode || card != nullptr) return stopEditing();
+        const int room = (int) HandOverlay::spaceFor ((float) (getHeight() - stripBottom));       // under the keys, where the hands are otherwise
+        editPanel.setTopLeftPosition ((getWidth() - editPanel.getWidth()) / 2, getHeight() - room + (room - editPanel.getHeight()) / 2);
+    }
+
+    const EditGrid& grid() const { return EditGrid::find (settingsFile.getValue ("editGrid", "1/16")); }
+
+    void showGridMenu()
+    {
+        PopupMenu menu;
+        for (auto& g : EditGrid::all())
+            menu.addItem (g.name, true, &g == &grid(), [this, name = String (g.name)] { settingsFile.setValue ("editGrid", name); if (editing) showEditPanel(); });
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (editPanel.grid));
+    }
+
+    // Every change goes through here: it can be undone, and is saved right away. pickAgain: the notes to pick afterwards.
+    void changeNotes (std::function<void (SongProgress&)> change, const std::vector<Note>& pickAgain = {}, bool sameChange = false)
+    {
+        if (! editing) return;
+        stopRecording();
+        const EditState before { stepAt, progress.edits, progress.handFixes, progress.skipped };
+        change (progress);
+        if (progress.edits.apply (fileNotes).empty())
+        {
+            useEdits (before);
+            notice = "A song needs at least one note";
+            noticeUntil = clock() + 5;
+            return;
+        }
+        if (! sameChange || editsBefore.empty()) editsBefore.push_back (before);
+        editsAfter.clear();
+        editsChanged (pickAgain);
+    }
+
+    void useEdits (const EditState& s)
+    {
+        stepAt = s.stepAt;
+        progress.edits = s.edits;
+        progress.handFixes = s.handFixes;
+        progress.skipped = s.skipped;
+    }
+
+    void undoEdit (std::vector<EditState>& from, std::vector<EditState>& to)
+    {
+        if (recording) return stopRecording();
+        if (! editing || from.empty()) return;
+        dragged = Dragged::nothing;
+        to.push_back ({ stepAt, progress.edits, progress.handFixes, progress.skipped });
+        useEdits (from.back());
+        from.pop_back();
+        editsChanged ({});
+    }
+
+    void editsChanged (const std::vector<Note>& pickAgain)
+    {
+        stopEditSound();
+        Song next = engine.song;
+        const double bars = next.lengthInBars();
+        progress.applyEdits (next, fileNotes);
+        next.fitLength (fileLength);
+        const bool longer = next.lengthInBars() != bars;
+        {
+            const ScopedLock sl (engine.lock);
+            std::swap (engine.song, next);
+        }
+        engine.silence();
+        picked.clear();
+        const auto& notes = engine.song.notes;
+        for (auto& p : pickAgain)
+            for (size_t i = 0; i < notes.size(); ++i)
+                if (notes[i].source < 0 && notes[i].pitch == p.pitch && notes[i].hand == p.hand && std::abs (notes[i].start - p.start) < NoteEdits::samePlace) picked.insert (i);
+        shown.clear();                      // until they are drawn again
+        if (longer) makeSectionButtons();
+        progressChanged = true;
+        saveProgress();
+        pickGaps();
+        showEditPanel();
+    }
+
+    // Changes the picked notes. What they land on exactly is taken out.
+    void changePicked (std::function<Note (Note)> change)
+    {
+        const auto& notes = engine.song.notes;
+        std::vector<std::pair<Note, Note>> changes;
+        std::vector<Note> now, under;
+        for (auto i : picked)
+        {
+            const auto to = change (notes[i]);
+            changes.push_back ({ notes[i], to });
+            now.push_back (to);
+        }
+        for (size_t i = 0; i < notes.size(); ++i)
+            if (picked.count (i) == 0 && std::any_of (now.begin(), now.end(), [&] (auto& n) { return n.pitch == notes[i].pitch && std::abs (n.start - notes[i].start) < 0.02; }))
+                under.push_back (notes[i]);
+        changeNotes ([&] (SongProgress& p)
+        {
+            for (auto& [from, to] : changes) if (p.forget (from)) p.skipped.push_back ({ to.start, to.pitch });
+            p.edits.replace (fileNotes, changes);
+            for (auto& n : under) p.forget (n);
+            p.edits.remove (fileNotes, under);
+        }, now);
+    }
+
+    void removePicked()
+    {
+        std::vector<Note> gone;
+        for (auto i : picked) gone.push_back (engine.song.notes[i]);
+        if (gone.empty()) return;
+        changeNotes ([&] (SongProgress& p)
+        {
+            for (auto& n : gone) p.forget (n);
+            p.edits.remove (fileNotes, gone);
+        });
+    }
+
+    void addNoteAt (Point<float> at)
+    {
+        const int pitch = pitchAt (at.x);
+        if (pitch < 0 || at.y < fallTop || at.y >= fallBottom) return;
+        Note n { pitch, jmax (0.0, grid().before (beatAt (at.y))), newLength, newHand };
+        for (auto& other : engine.song.notes) if (other.pitch == pitch && std::abs (other.start - n.start) < 0.02) return;     // there is one
+        changeNotes ([&] (SongProgress& p) { p.edits.add (n); }, { n });
+        hearNote (n);
+    }
+
+    // With nothing picked, for the notes you put in next.
+    void giveEdited (int hand)
+    {
+        newHand = hand;
+        if (std::any_of (picked.begin(), picked.end(), [&] (size_t i) { return engine.song.notes[i].hand != hand; }))
+            return changePicked ([hand] (Note n) { n.hand = hand; return n; });
+        showEditPanel();
+    }
+
+    bool editKey (const KeyPress& k)
+    {
+        const auto mods = k.getModifiers();
+        const auto letter = CharacterFunctions::toLowerCase ((juce_wchar) k.getKeyCode());
+        if (dragged != Dragged::nothing || ! box.isEmpty()) return true;        // the mouse is in the middle of something
+        if (recording)
+        {
+            if (k == KeyPress::spaceKey || k == KeyPress::escapeKey) stopRecording();
+            return true;
+        }
+        if (mods.isCommandDown() && (letter == 'z' || letter == 'y'))
+            letter == 'y' || mods.isShiftDown() ? undoEdit (editsAfter, editsBefore) : undoEdit (editsBefore, editsAfter);
+        else if (k == KeyPress::spaceKey) listenHere();
+        else if (k == KeyPress::escapeKey) { if (picked.empty()) stopEditing(); else { picked.clear(); showEditPanel(); } }
+        else if (byKey && picked.empty() && k == KeyPress::backspaceKey) undoEdit (editsBefore, editsAfter);      // the last ones you put in
+        else if (byKey && picked.empty() && (k == KeyPress::leftKey || k == KeyPress::rightKey)) moveStep (k == KeyPress::leftKey ? -1 : 1);
+        else if (k == KeyPress::deleteKey || k == KeyPress::backspaceKey) removePicked();
+        else if (picked.empty()) { if (k == KeyPress::leftKey) stepNote (-1); else if (k == KeyPress::rightKey) stepNote (1); }
+        else
+        {
+            const int code = k.getKeyCode();
+            const double step = grid().beats > 0 ? grid().beats : 0.05;
+            if (code == KeyPress::leftKey) nudge (-1, 0);
+            else if (code == KeyPress::rightKey) nudge (1, 0);
+            else if (code == KeyPress::upKey) nudge (0, step);
+            else if (code == KeyPress::downKey) nudge (0, -step);
+        }
+        return true;
+    }
+
+    void nudge (int keys, double beats)
+    {
+        moveKeys = keys;
+        moveBeats = beats;
+        keepOnKeys();
+        const int k = moveKeys;
+        const double b = moveBeats;
+        if (k == 0 && b == 0) return;
+        changePicked ([k, b] (Note n) { n.pitch += k; n.start += b; return n; });
+        if (k != 0 && ! picked.empty()) hearNote (engine.song.notes[*picked.begin()]);
+    }
+
+    // so that nothing goes off the piano or before the start of the song
+    void keepOnKeys()
+    {
+        for (auto i : picked)
+        {
+            const auto& n = engine.song.notes[i];
+            while (moveKeys != 0 && (n.pitch + moveKeys < 0 || n.pitch + moveKeys > 127 || keyArea[n.pitch + moveKeys].isEmpty())) moveKeys -= moveKeys > 0 ? 1 : -1;
+            moveBeats = jmax (moveBeats, -n.start);
+        }
+    }
+
+    double beatAt (float y) const { return fallNow + (fallBottom - y) / fallPerBeat; }
+
+    int pitchAt (float x) const
+    {
+        for (bool black : { true, false })
+            for (int p = 0; p < 128; ++p)
+                if (isBlackKey (p) == black && ! keyArea[p].isEmpty() && x >= keyArea[p].getX() && x < keyArea[p].getRight()) return p;
+        return -1;
+    }
+
+    // where a note is on the screen now
+    Rectangle<float> boundsOf (const Note& n) const
+    {
+        const float top = fallBottom - (float) (n.start + n.length - fallNow) * fallPerBeat, bottom = jmin (fallBottom, fallBottom - (float) (n.start - fallNow) * fallPerBeat);
+        if (keyArea[n.pitch].isEmpty() || bottom < fallTop || top > fallBottom) return {};
+        return Rectangle<float> (keyArea[n.pitch].getX(), top, keyArea[n.pitch].getWidth(), jmax (2.0f, bottom - top));
+    }
+
+    int editedAt (Point<float> p) const
+    {
+        if (p.y < fallTop || p.y >= fallBottom) return -1;
+        int found = -1;
+        for (size_t i = 0; i < engine.song.notes.size(); ++i)
+        {
+            const auto r = boundsOf (engine.song.notes[i]);
+            // short notes can be hit a little beside them; black keys are in front
+            if (! r.isEmpty() && r.expanded (0, jmax (0.0f, (9 - r.getHeight()) / 2)).contains (p) && (found < 0 || isBlackKey (engine.song.notes[i].pitch))) found = (int) i;
+        }
+        return found;
+    }
+
+    bool isOnTopEdge (int note, Point<float> p) const
+    {
+        if (note < 0) return false;
+        const auto r = boundsOf (engine.song.notes[(size_t) note]);
+        return r.getY() > fallTop - 1 && p.y < r.getY() + jmin (8.0f, r.getHeight() * 0.35f);
+    }
+
+    void stopEditSound()
+    {
+        stopRecording();
+        if (listening) stopListening (false);
+        if (engine.isReplaying() && ! replayMode) engine.stopReplay();
+    }
+
+    void hearNote (const Note& n) { if (! listening) playForEar ({ { n.pitch, 0, 0.35 } }); }
+
+    void listenHere()
+    {
+        if (listening) return stopListening();
+        stopEditSound();
+        startListening();
+    }
+
+    void editDown (const MouseEvent& e)
+    {
+        if (e.mods.isPopupMenu()) return;
+        stopEditSound();
+        pressedNote = editedAt (e.position);
+        dragged = Dragged::nothing;
+        moveKeys = 0;
+        moveBeats = 0;
+        if (pressedNote < 0) return;
+        const auto i = (size_t) pressedNote;
+        const auto& n = engine.song.notes[i];
+        if (e.mods.isShiftDown() || e.mods.isCommandDown())
+        {
+            if (picked.erase (i) == 0) picked.insert (i);
+            pressedNote = -2;               // not to be moved
+        }
+        else if (picked.count (i) == 0) picked = { i };
+        pressedEnd = isOnTopEdge ((int) i, e.position);
+        pressedBeat = beatAt (e.position.y);
+        newHand = n.hand;
+        newLength = n.length;
+        hearNote (n);
+        showEditPanel();
+    }
+
+    void editDrag (const MouseEvent& e)
+    {
+        if (e.mouseDownPosition.y < (float) stripBottom || e.mods.isPopupMenu() || pressedNote == -2) return;
+        if (pressedNote < 0)
+        {
+            if (box.isEmpty()) pickedBefore = e.mods.isShiftDown() || e.mods.isCommandDown() ? picked : std::set<size_t>();
+            box = Rectangle<float> (e.mouseDownPosition, e.position).expanded (0.5f);
+            picked = pickedBefore;
+            for (size_t i = 0; i < engine.song.notes.size(); ++i) if (boundsOf (engine.song.notes[i]).intersects (box)) picked.insert (i);
+            return showEditPanel();
+        }
+        const auto& n = engine.song.notes[(size_t) pressedNote];
+        const double by = beatAt (e.position.y) - pressedBeat;
+        dragged = pressedEnd ? Dragged::ends : Dragged::notes;
+        if (pressedEnd) moveBeats = grid().nearest (n.start + n.length + by, n.start + n.length) - n.start - n.length;
+        else
+        {
+            moveBeats = grid().nearest (n.start + by, n.start) - n.start;
+            const auto own = keyArea[n.pitch];
+            const int before = moveKeys, there = e.position.x >= own.getX() && e.position.x < own.getRight() ? n.pitch : pitchAt (e.position.x);
+            if (there >= 0) moveKeys = there - n.pitch;
+            keepOnKeys();
+            if (moveKeys != before) hearNote (drawnNote ((size_t) pressedNote));
+        }
+        repaint();
+    }
+
+    void editUp (const MouseEvent& e)
+    {
+        const int note = std::exchange (pressedNote, -1);
+        if (! box.isEmpty())
+        {
+            box = {};
+            return showEditPanel();
+        }
+        if (dragged != Dragged::nothing)
+        {
+            const bool moved = moveKeys != 0 || std::abs (moveBeats) > 1e-6;
+            const auto change = [this, how = dragged, k = moveKeys, b = moveBeats] (Note n) { return movedNote (n, how, k, b); };
+            dragged = Dragged::nothing;
+            if (moved) changePicked (change);
+            if (picked.size() == 1) newLength = engine.song.notes[*picked.begin()].length;
+            return repaint();
+        }
+        if (note == -1 && ! e.mods.isShiftDown() && ! e.mods.isCommandDown())
+        {
+            picked.clear();
+            if (byKey && e.position.y >= fallTop && e.position.y < fallBottom) stepAt = jmax (0.0, grid().before (beatAt (e.position.y)));
+        }
+        showEditPanel();
+    }
+
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        const bool wasSkipped = std::exchange (broughtBack, false);      // by the first of the two clicks, which is enough
+        if (e.getNumberOfClicks() != 2 || e.mouseWasDraggedSinceMouseDown() || e.mods.isPopupMenu() || e.mods.isShiftDown() || e.mods.isCommandDown() || e.position.y < (float) stripBottom) return;
+        if (! editing)
+        {
+            const int note = noteAt (e.position);
+            if (note >= 0 && note < (int) engine.song.notes.size() && ! wasSkipped && canSwitch() && canPick()) switchHands ({ (size_t) note });
+            return;
+        }
+        const int note = editedAt (e.position);
+        if (note < 0) return addNoteAt (e.position);
+        if (picked.count ((size_t) note) == 0) picked = { (size_t) note };
+        giveEdited (1 - engine.song.notes[(size_t) note].hand);         // with all the picked ones
+    }
+
+    //==============================================================================
+    // Notes from your piano. Record: the song plays, after a count-in, and what you play is put in when you stop, picked, so that
+    // it can be moved, given to a hand or taken out as one.
+    void startRecording()
+    {
+        if (! editing || recording) return;
+        stopEditSound();
+        picked.clear();
+        recorded.clear();
+        recordedKeys.clear();
+        const double beat = engine.song.pulse();
+        recordFrom = std::floor (engine.position / beat + 0.01) * beat;
+        engine.seek (recordFrom);
+        measureLatency();
+        engine.openEnd = true;              // to add to the end of a song
+        recording = true;
+        refresh();
+        engine.startAfter (countInLength() * beat);
+        showEditPanel();
+    }
+
+    void stopRecording()
+    {
+        if (! recording) return;
+        const double end = engine.heardBeat();
+        recording = false;
+        engine.cancelCountIn();
+        engine.playing = false;
+        engine.openEnd = false;
+        engine.silence();
+        while (! recordedKeys.empty()) recordKey (recordedKeys.begin()->first, false, end, 0);
+        engine.seek (recordFrom);
+        refresh();
+
+        const double step = grid().beats;
+        std::vector<Note> found;
+        for (auto n : recorded)
+        {
+            if (step > 0)
+            {
+                n.start = std::round (n.start / step) * step;
+                n.length = jmax (step, std::round (n.length / step) * step);
+            }
+            const auto same = [&n] (const Note& x) { return x.pitch == n.pitch && std::abs (x.start - n.start) < 0.02; };
+            if (std::none_of (found.begin(), found.end(), same) && std::none_of (engine.song.notes.begin(), engine.song.notes.end(), same)) found.push_back (n);
+        }
+        recorded.clear();
+        if (found.empty()) return showEditPanel();
+        changeNotes ([&] (SongProgress& p) { for (auto& n : found) p.edits.add (n); }, found);
+    }
+
+    void recordKey (int pitch, bool down, double beat, float velocity)
+    {
+        if (down)
+        {
+            if (engine.getCountIn() > 0.35) return;             // warming up; a little before the first beat is on it
+            Note n { pitch, jmax (recordFrom, beat), 0, newHand };
+            n.velocity = velocity;
+            recordedKeys[pitch] = n;
+            return;
+        }
+        const auto k = recordedKeys.find (pitch);
+        if (k == recordedKeys.end()) return;
+        k->second.length = jmax (NoteEdits::shortest, beat - k->second.start);
+        recorded.push_back (k->second);
+        recordedKeys.erase (k);
+    }
+
+    void followRecording()
+    {
+        if (! recording) return;
+        const bool forgotten = recordedKeys.empty() && engine.position > jmax (engine.song.length, recorded.empty() ? recordFrom : recorded.back().start + recorded.back().length) + 8 * engine.song.beatsPerBar;
+        if (forgotten || (! engine.playing && engine.getCountIn() <= 0)) stopRecording();
+    }
+
+    // Add by key: keys pressed together go to the line, which moves on when you let go of all of them. The song stands still, so that
+    // you can see what you put in, and moves up when the line gets high.
+    double stepPlace() const
+    {
+        const double here = engine.position;
+        if (stepAt >= here - 0.01 && stepAt < here + 5.9) return stepAt;
+        return grid().beats > 0 ? std::ceil (here / grid().beats - 0.01) * grid().beats : here;
+    }
+
+    double stepSize() const { return grid().beats > 0 ? grid().beats : newLength; }
+
+    void stepKey (int pitch, bool down, float velocity)
+    {
+        if (! down)
+        {
+            if (held.empty() && stepping) moveStep (1);
+            stepping = held.empty() ? false : stepping;
+            return;
+        }
+        if (! stepping) stepAt = stepPlace();
+        Note n { pitch, stepAt, stepSize(), newHand };
+        n.velocity = velocity;
+        const bool together = std::exchange (stepping, true) && stepAdded;
+        for (auto& other : engine.song.notes) if (other.pitch == pitch && std::abs (other.start - n.start) < 0.02) { stepAdded = together; return; }       // it is there already
+        stepAdded = true;
+        const double line = stepAt;
+        changeNotes ([&] (SongProgress& p) { p.edits.add (n); }, {}, together);
+        stepAt = line;
+    }
+
+    void moveStep (int by)
+    {
+        stepAt = jmax (0.0, stepPlace() + by * stepSize());
+        const double here = engine.position;
+        if (stepAt > here + 4) engine.seek (stepAt - 1.5);
+        else if (stepAt < here) engine.seek (jmax (0.0, stepAt - 1));
+        repaint();
+    }
+
+    void drawStep (Graphics& g, Rectangle<float> area)
+    {
+        if (! byKey || recording || listening) return;
+        const float y = fallBottom - (float) (stepPlace() - fallNow) * fallPerBeat;
+        if (y < fallTop || y > fallBottom + 1) return;
+        g.setColour (theme->bar);
+        g.fillRect (area.getX(), y - 2, area.getWidth(), 2.5f);
+        const auto tag = Rectangle<float> (area.getRight() - 150, y - 23, 84, 19);
+        g.fillRoundedRectangle (tag, 4);
+        g.setColour (Colour (0xff101014));
+        g.setFont (FontOptions (12.5f));
+        g.drawText ("Next note", tag, Justification::centred, false);
+    }
+
+    static Note movedNote (Note n, Dragged how, int keys, double beats)
+    {
+        if (how == Dragged::ends) n.length = jmax (NoteEdits::shortest, n.length + beats);
+        else if (how == Dragged::notes) { n.pitch += keys; n.start += beats; }
+        return n;
+    }
+
+    // as it will be when you let go of the mouse
+    Note drawnNote (size_t i) const
+    {
+        const auto& n = engine.song.notes[i];
+        return dragged == Dragged::nothing || picked.count (i) == 0 ? n : movedNote (n, dragged, moveKeys, moveBeats);
+    }
+
+    void drawGrid (Graphics& g, Rectangle<float> area, double now, double ahead)
+    {
+        const double step = grid().beats;
+        if (step <= 0) return;
+        for (double b = std::ceil (now / step) * step; b < now + ahead; b += step)
+        {
+            const bool beat = std::abs (b - std::round (b)) < 0.001;
+            g.setColour (theme->lines.withMultipliedAlpha (beat ? 0.7f : 0.35f));
+            g.fillRect (area.getX(), fallBottom - (float) (b - now) * fallPerBeat, area.getWidth(), 1.0f);
+        }
+    }
+
     void drawPicked (Graphics& g)
     {
         for (auto& [r, i] : shown)
@@ -1446,6 +2109,8 @@ private:
         notesButton.setToggleState (progress.notes.trim().isNotEmpty(), dontSendNotification);
         placeHiddenBanner();
         placePicker();
+        placeEditPanel();
+        followRecording();
         placeTour();
         planButton.setToggleState (planRun.on, dontSendNotification);
         speed.setTooltip ("Speed: " + String (roundToInt (speed.getValue())) + "% of the song's own " + String (roundToInt (engine.song.bpmAt (engine.position))) + " BPM");
@@ -1461,7 +2126,7 @@ private:
         if (run.active && ! replayMode && test == nullptr)
             pendingTake.insert (pendingTake.end(), captured.begin(), captured.end());
         if (test != nullptr && test->isRunning()) testTake.insert (testTake.end(), captured.begin(), captured.end());
-        for (auto& m : messages) key (m.pitch, m.down, m.beat);
+        for (auto& m : messages) key (m.pitch, m.down, m.beat, m.velocity);
         for (auto& b : pressed) if (const int action = buttons.feed (b, clock()); action >= 0) pressButton (action);
         followEarlyKeys();
         if (earPanel != nullptr) earPanel->tick();
@@ -1476,7 +2141,7 @@ private:
         // Wait for me has no tempo of its own, so there it clicks steadily, until you stop playing for a while
         engine.clickAlone = engine.click && waiting && test == nullptr && card == nullptr && ! hasPanel() && clock() - jmax (lastKeyTime, waitingSince) < 15;
         followSession();
-        if (play.getButtonText() != (isGoing() && ! listening ? "Stop" : "Play")) refresh();
+        if (play.getButtonText() != (isGoing() && ! listening && ! editing ? "Stop" : "Play")) refresh();
         if (clock() - lastFrame > 0.1) nextFrame (clock());       // no screen to follow
         loadWhenShown();
         followPianoLoader();
@@ -1554,7 +2219,7 @@ private:
     void pressButton (int action)
     {
         if (buttonsWindow != nullptr || nameBox != nullptr || Component::getCurrentlyModalComponent() != nullptr) return;
-        const bool covered = test != nullptr || hasPanel();
+        const bool covered = test != nullptr || hasPanel() || (editing && (action == Buttons::wait || action == Buttons::loop));
         switch (action)
         {
             case Buttons::play: keyPressed (KeyPress (KeyPress::spaceKey)); break;
@@ -1822,9 +2487,17 @@ private:
     static constexpr double endGrace = 0.5;         // a long note may be let go when this little of it is left
 
     // Wait for me: move on only when the whole chord is pressed together, freshly, with no wrong key down.
-    void key (int pitch, bool down, double beat)
+    void key (int pitch, bool down, double beat, float velocity = 0.7f)
     {
         if (replayMode) return;         // live keys still sound through the engine, without recording or marking
+        if (editing)                    // to try things out: nothing is asked for
+        {
+            if (down) held[pitch] = { true, recording || byKey ? newHand : handFor (pitch) };
+            else held.erase (pitch);
+            if (recording) recordKey (pitch, down, beat, velocity);
+            else if (byKey && ! listening) stepKey (pitch, down, velocity);
+            return;
+        }
         if (down) lastKeyTime = pressedAt[pitch] = clock();
         if (earPanel != nullptr)
         {
@@ -2034,6 +2707,7 @@ private:
 
     void moveTo (double beat)
     {
+        stopRecording();
         stopCountdown();
         closeCard();
         fresh.clear();
@@ -2051,6 +2725,7 @@ private:
     // Tests the hand you are practicing, on the loop if one is on, otherwise the whole song.
     void startTest (bool inTime)
     {
+        stopEditing();
         const auto& song = engine.song;
         const bool looping = engine.isLooping();
         const double loopStart = engine.getLoopStart(), loopEnd = engine.getLoopEnd();
@@ -2261,6 +2936,7 @@ private:
 
     void extendLoopTo (int i)
     {
+        if (editing) return;
         loopAnchor = anchor();
         loopSections (jmin (loopAnchor, i), jmax (loopAnchor, i));
     }
@@ -2275,7 +2951,7 @@ private:
     // Dragging across the names under the map. Nothing changes until you let go.
     void dragSections (int from, float x)
     {
-        if (test != nullptr || hasPanel() || replayMode || drill.active) return;
+        if (test != nullptr || hasPanel() || replayMode || drill.active || editing) return;
         pickFrom = pickTo = from;
         for (int i = 0; i < sectionButtons.size(); ++i) if (i == 0 || x >= (float) sectionButtons[i]->getX()) pickTo = i;
         showCurrentSection();
@@ -2415,6 +3091,8 @@ private:
         auto key = id;
         if (! included) key << "|" << file.getLastModificationTime().toMilliseconds();
         if (saved != librarySkips.end()) for (auto& s : saved->second) key << "|" << s.pitch << "@" << s.start;
+        const auto edited = libraryEdits.find (included ? id : file.getFileNameWithoutExtension());
+        if (edited != libraryEdits.end()) key << "|" << String (JSON::toString (edited->second.toVar(), true).hashCode64());
         auto known = songRanges.find (key);
         if (known == songRanges.end())
         {
@@ -2425,6 +3103,7 @@ private:
                     if (id == String (SongLibrary::builtIn) + s.name) { MemoryInputStream in (s.data, (size_t) s.size, false); song.load (in, s.name, true); }
             }
             else if (FileInputStream in (file); in.openedOk()) song.load (in, {}, true);
+            if (edited != libraryEdits.end()) song.notes = edited->second.apply (song.notes);
             if (saved != librarySkips.end())
                 for (auto& n : song.notes) for (auto& s : saved->second) if (n.pitch == s.pitch && std::abs (n.start - s.start) < 0.01) n.skip = true;
             known = songRanges.emplace (key, PianoSize::range (song.notes)).first;
@@ -2493,6 +3172,7 @@ private:
 
     void togglePlay()
     {
+        if (recording) return stopRecording();
         if (listening) return stopListening();
         if (replayMode && lastTake != nullptr && lastTake->valid)
         {
@@ -2544,7 +3224,7 @@ private:
     //==============================================================================
     // Playing starts when you press the first keys (default), after a countdown, or right away.
     static double clock()  { return Time::getMillisecondCounterHiRes() * 0.001; }
-    bool isGoing() const   { return engine.playing || engine.isReplaying() || countdownEnd > 0 || readyToPlay; }
+    bool isGoing() const   { return engine.playing || (engine.isReplaying() && ! editing) || countdownEnd > 0 || readyToPlay; }
     String startMode() const { return settingsFile.getValue ("startMode", "keys"); }
 
     Rectangle<int> startBannerBounds() const
@@ -2562,7 +3242,7 @@ private:
     }
 
     // Says that notes are hidden, with the way back beside it: each choice of hands has its own level, so picking a hand can hide them.
-    bool saysHidden() const { return levelHere() > 1 && ! hidden.empty() && ! replayMode && test == nullptr && card == nullptr && ! hasPanel(); }
+    bool saysHidden() const { return ! editing && levelHere() > 1 && ! hidden.empty() && ! replayMode && test == nullptr && card == nullptr && ! hasPanel(); }
 
     Rectangle<int> hiddenBannerBounds() const
     {
@@ -2614,6 +3294,18 @@ private:
                           textArea, Justification::centredLeft, 1);
     }
 
+    // in beats of the metronome: whole bars, for at least 2.5 seconds, but not much over 8
+    int countInLength() const
+    {
+        const auto& song = engine.song;
+        const double seconds = song.pulse() * 60 / (song.bpmAt (engine.position) * engine.speed);
+        const int inBar = jmax (1, roundToInt (song.beatsPerBar / song.pulse()));
+        int beats = inBar;
+        while (beats * seconds < 2.5) beats += inBar;
+        while (beats * seconds > 8 && beats > 2) --beats;
+        return beats;
+    }
+
     void startPlaying()
     {
         earlyKeys.clear();
@@ -2636,13 +3328,10 @@ private:
         }
         else if (engine.click)
         {
-            // Count in with the metronome: whole bars, for at least 2.5 seconds, but not much over 8.
+            // Count in with the metronome
             const auto& song = engine.song;
             const double seconds = song.pulse() * 60 / (song.bpmAt (engine.position) * engine.speed);      // for one beat
-            const int inBar = jmax (1, roundToInt (song.beatsPerBar / song.pulse()));
-            countInBeats = inBar;
-            while (countInBeats * seconds < 2.5) countInBeats += inBar;
-            while (countInBeats * seconds > 8 && countInBeats > 2) --countInBeats;
+            countInBeats = countInLength();
             measureLatency();
             countdownEnd = clock() + countInBeats * seconds;
             engine.startAfter (countInBeats * song.pulse());
@@ -2759,8 +3448,9 @@ private:
 
     void drawCountdown (Graphics& g)
     {
-        if (countdownEnd <= 0 || countdownLeft() <= 0) return;
-        const double left = countInBeats > 0 ? engine.getCountIn() / engine.song.pulse() : countdownLeft();       // in beats or seconds
+        const bool counting = recording && engine.getCountIn() > 0;
+        if (! counting && (countdownEnd <= 0 || countdownLeft() <= 0)) return;
+        const double left = counting || countInBeats > 0 ? engine.getCountIn() / engine.song.pulse() : countdownLeft();       // in beats or seconds
         const auto centre = getLocalBounds().withTrimmedTop (stripBottom).toFloat().withTrimmedBottom ((float) (getHeight() - stripBottom) * 0.4f).getCentre();
         const float radius = 74;
         const auto circle = Rectangle<float> (radius * 2, radius * 2).withCentre (centre);
@@ -3068,7 +3758,7 @@ private:
 
     bool isHidden (const Note& n) const
     {
-        if (hidden.empty() || replayMode) return false;        // Hear it back shows what was written
+        if (hidden.empty() || replayMode || editing) return false;        // Hear it back shows what was written
         const auto m = moments.find (n.start);
         return m != moments.end() && hidden.count (m->second) > 0 && hinted.count (m->second) == 0;
     }
@@ -4580,6 +5270,7 @@ private:
 
     int silentHands() const
     {
+        if (editing) return 0;
         if (listening) return muteOther && ! muteMine ? 3 - hands : 0;          // Listen always has something to hear
         return (muteMine || partSilent ? hands : 0) | (muteOther ? 3 - hands : 0);
     }
@@ -4601,7 +5292,7 @@ private:
 
     void refresh()
     {
-        engine.click = settingsFile.getBoolValue ("metronome", false);
+        engine.click = recording || settingsFile.getBoolValue ("metronome", false);
         metronome.setToggleState (engine.click, dontSendNotification);
         engine.mutedHands = silentHands();
         const bool playing = isGoing() && ! listening;
@@ -4630,6 +5321,8 @@ private:
         fingers.setToggleState (settingsFile.getBoolValue ("fingers", true), dontSendNotification);
         showHands.setToggleState (settingsFile.getBoolValue ("hands", true), dontSendNotification);
         showChords.setToggleState (settingsFile.getBoolValue ("chords", false), dontSendNotification);
+        editNotes.setButtonText (editing ? "Stop editing" : "Edit notes");
+        editNotes.setEnabled (! isExercise());
         showCurrentSection();
         pianoWindow.setEnabled ((engine.getPlugin() != nullptr || builtInPiano != nullptr) && loadingPiano.isEmpty());
         piano.setEnabled (loadingPiano.isEmpty());
@@ -4688,6 +5381,7 @@ private:
     // id is what your progress is kept under
     void useSong (Song next, const String& id, const String& path = {})
     {
+        stopEditing();
         endTest();
         stopListening (false);
         stopHearBack();
@@ -4715,10 +5409,18 @@ private:
         pressedNote = -1;
         scrubbed = false;
         suggestSections (next);         // before anything of yours is put in, so that it finds the same every time
-        progress.applyHandFixes (next);
-        progress.applySkips (next);
+        for (size_t i = 0; i < next.notes.size(); ++i) next.notes[i].source = (int) i;       // edits need to know which is which
+        fileNotes = next.notes;
+        fileLength = next.length;
+        if (progress.edits.empty())
+        {
+            progress.applyHandFixes (next);
+            progress.applySkips (next);
+        }
+        else progress.applyEdits (next, fileNotes);
         fileSections = next.sections;
         progress.applySections (next);
+        if (! progress.edits.empty()) next.fitLength (fileLength);
         engine.playing = false;
         {
             const ScopedLock sl (engine.lock);
@@ -4808,10 +5510,12 @@ private:
     {
         std::map<String, int> stars;
         librarySkips.clear();
+        libraryEdits.clear();
         for (auto& s : store.loadAll())
         {
             stars[s.id] = s.stars();
             if (! s.skipped.empty()) librarySkips[s.id] = s.skipped;
+            if (! s.edits.empty()) libraryEdits[s.id] = s.edits;
         }
         songList->list.showChoice (pianoSize().keys);
         auto items = SongLibrary::items (SongLibrary::folder(), builtInItems());
@@ -5207,6 +5911,7 @@ private:
     std::function<void()> startLoading;
     std::map<String, std::pair<int, int>> songRanges;               // lowest and highest note of the songs seen in the library
     std::map<String, std::vector<SkippedNote>> librarySkips;        // by the name progress is kept under
+    std::map<String, NoteEdits> libraryEdits;                       // the same
     std::unique_ptr<PickWindow> pianoList, songList, scaleList;
     TextButton* scaleOctaves = nullptr;         // in scaleList
     std::vector<TextButton*> kindButtons;       // in scaleList: scales, arpeggios, chords
@@ -5214,7 +5919,7 @@ private:
                right { "Right" }, wait { "Wait for me" }, mute { "Hear both hands" }, listen { "Listen" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, addBefore { "Section before" }, addAfter { "Section after" }, testLoop { "Memory test" }, memory { "Memory test" }, timed { "Timed test" },
-               fingers { "Finger numbers" }, showHands { "Show hands" }, showChords { "Show chords" }, themes { "Theme" };
+               fingers { "Finger numbers" }, showHands { "Show hands" }, showChords { "Show chords" }, themes { "Theme" }, editNotes { "Edit notes" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     TextButton loopMenu { "Loop" }, memoryMenu { "Memory" }, soundMenu { "Piano" }, viewMenu { "View" }, planButton { "Daily plan" };
     Popover loopPopover, memoryPopover, soundPopover, viewPopover;
@@ -5300,11 +6005,31 @@ private:
     bool scrubbed = false;              // moved by hand, and Wait for me has not gone to a note yet
     bool pressedMap = false, mapDrag = false, playAfterDrag = false;
     int pressedNote = -1;               // the mouse went down on it
+    bool broughtBack = false;           // the last click was on a skipped note
     HandPicker picker;
     Repeats::Scope scope = Repeats::these;
     std::set<size_t> picked, alike, pickedBefore;     // by index in the song: those you picked, with the ones that would change too, and those before this box
     Rectangle<float> box;               // being dragged around notes
     std::vector<std::pair<std::vector<size_t>, bool>> switches;     // for Undo: the notes, and whether they were skipped or brought back instead of switched
+    EditPanel editPanel;
+    bool editing = false, waitAfterEdit = false;
+    std::vector<Note> fileNotes;        // as they came with the song, before your own changes
+    double fileLength = 0;
+    std::vector<EditState> editsBefore, editsAfter;     // for Undo and Redo
+    Dragged dragged = Dragged::nothing;
+    int moveKeys = 0;                   // how far the picked notes are being moved, or their ends
+    double moveBeats = 0, pressedBeat = 0, newLength = 0.5;     // newLength: of the notes you put in, as the one you touched last
+    int newHand = 0;
+    bool recording = false;             // what you play is being written down
+    double recordFrom = 0;
+    std::vector<Note> recorded;
+    std::map<int, Note> recordedKeys;   // those you still hold
+    bool byKey = false;                 // the keys you press are put in at the line
+    double stepAt = -1;                 // where the line is, or below 0 for where the song is
+    bool stepping = false, stepAdded = false;   // keys are down for this step, and one of them was put in
+    bool pressedEnd = false;            // the mouse went down on the top edge of a note
+    float fallTop = 0, fallBottom = 1, fallPerBeat = 1;         // where the notes were last drawn
+    double fallNow = 0;
     const Theme* theme = &Theme::all().front();
     struct Sounding { int pitch; Colour colour; float age; };
     std::map<int, Sounding> sounding;   // by note number in the song, or below 0 for your own keys

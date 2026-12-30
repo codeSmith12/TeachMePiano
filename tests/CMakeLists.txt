@@ -73,6 +73,7 @@ set(FALLING_NOTES_GUI_TESTS
   several
   kept
   notes
+  edit
   input
   layout
   load

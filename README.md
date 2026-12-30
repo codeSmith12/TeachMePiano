@@ -44,16 +44,22 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   ends or you stop it, you are back where you started. Click the song map to hear another part, or turn on a loop to hear it over and over.
 - Song map: the bar above the notes shows how far into the song you are, with a gap between sections. Click it to jump there, or drag along it to move smoothly.
   The mouse wheel over the notes also moves through the song, about a beat at a time (faster with Shift). Wait for me stays where you leave it until you press a key.
-- Hands that were guessed wrong: click a note to switch its hand. For more at once, drag a box around notes (Shift adds more), or right-click one. A small panel
+- Hands that were guessed wrong: double-click a note to switch its hand. For more at once, drag a box around notes (Shift adds more), or right-click one. A small panel
   then finds where they come back in the song and outlines them before anything changes: the same notes in a row, or for one note the same place in every bar,
   or that key everywhere. Pick Left hand or Right hand. Undo, or Ctrl+Z, takes it back.
 - The app opens where you left off: the same song or exercise, place, hands, speed and loop. If you had finished it, it is back at the start.
 - Skip notes, when the file is wrong or your hand cannot reach them: right-click a note (or drag a box around several) and click Skip. They make no sound and
   you do not have to play them. A faint outline stays: click it to bring the note back. Works in every song and is saved with your progress.
+- Edit notes (under View): for songs with mistakes in them. It is a mode of its own, with a warning the first time for each song. Double-click an empty place to add a note, or a note to switch its hand.
+  Drag a note to move it, or its top edge to change its length. Shift-click or drag a box to pick several, and use the arrow keys to move them, Delete to remove them, or Left hand and Right hand. Space plays the song from there.
+  - Record: counts in, plays the song and writes down what you play on your piano. Your notes are put in when you press Stop. Use the speed slider to record slowly.
+  - Add by key: each key or chord you press is put at the line, which then moves one step on. The grid sets the size of a step.
+  Undo and redo with Ctrl+Z and Ctrl+Y. Your MIDI file is not changed: the edits are saved with your progress, and Put back original takes them all back.
 - Rename your own songs: in Songs, select one and click Rename (or right-click it, or press F2). Your stars and progress move along. The file in your songs folder is renamed too.
 - Every built-in song is divided into named sections, such as Main theme or Ending, to jump to or loop.
 - Your own songs without named sections get suggested ones, such as Part A, Part B and Part A again. They are a guess: rename or move them, or right-click to use a section every 8 bars.
-- Name the sections yourself: right-click a section's name under the map to rename or remove it, or the map to start a new one at that bar. Saved with your
+- Name the sections yourself: right-click a section's name under the map to rename or remove it, or the map to start a new one at that bar. To start one at any note, also in the middle of a bar, right-click the note and
+  choose Start section here. Saved with your
   progress; the MIDI file is not changed, and you can put the original sections back.
 - Section names under the map: click to jump to that part of the song; Play starts from there. Songs without markers
   or clear parts are divided every 8 bars, or more for long songs.
@@ -139,8 +145,8 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   Notes gone when you pick a hand? That hand has a level of its own: click Show the notes, at the top right. Your levels are kept, and Memory turns them on again.
 - Two files, one for each hand: click Songs, then Open a file, select both and they play as one song. In the song library,
   Add songs joins them if their names differ only in the hand, such as "Song left" and "Song right" (or LH and RH).
-- One-track MIDI files are split into hands by estimate. Click a note to switch it.
-  Your corrections are saved with the song's progress. Click a note again to undo one.
+- One-track MIDI files are split into hands by estimate. Double-click a note to switch it. This works in all of your own songs, also when the file has a track for each hand.
+  Your corrections are saved with the song's progress. Double-click a note again to undo one.
 
 ## Layout
 
