@@ -8,6 +8,7 @@ struct PickItem
     juce::String id, name, note;        // note is the small text on the right
     juce::String group {};              // items with the same group, one after another, get a heading
     int stars = -1;                     // of 3, or -1 to show none
+    bool favorite = false;
 };
 
 // Three stars in a row, the earned ones filled.
@@ -22,6 +23,21 @@ inline void drawStars (juce::Graphics& g, juce::Rectangle<float> area, int earne
         if (i < earned) g.fillPath (star);
         else g.strokePath (star, juce::PathStrokeType (juce::jmax (1.0f, size * 0.09f)));
     }
+}
+
+inline void drawHeart (juce::Graphics& g, juce::Point<float> middle, float size, bool filled, juce::Colour empty)
+{
+    juce::Path heart;
+    heart.startNewSubPath (0.0f, 0.9f);
+    heart.cubicTo (-0.5f, 0.45f, -1.0f, 0.1f, -1.0f, -0.35f);
+    heart.cubicTo (-1.0f, -0.95f, -0.25f, -1.0f, 0.0f, -0.45f);
+    heart.cubicTo (0.25f, -1.0f, 1.0f, -0.95f, 1.0f, -0.35f);
+    heart.cubicTo (1.0f, 0.1f, 0.5f, 0.45f, 0.0f, 0.9f);
+    heart.closeSubPath();
+    heart.applyTransform (juce::AffineTransform::scale (size * 0.5f).translated (middle));
+    g.setColour (filled ? juce::Colour (0xffff5c7a) : empty);
+    if (filled) g.fillPath (heart);
+    else g.strokePath (heart, juce::PathStrokeType (1.2f));
 }
 
 // Double-click, press Enter or use the button to choose.
@@ -72,6 +88,7 @@ public:
     }
 
     void setItems (std::vector<PickItem> items) { all = std::move (items); update(); }
+    const std::vector<PickItem>& items() const { return all; }
 
     // Adds a Rename button, also in the menu of a right click and as F2, for the items that can be renamed.
     void allowRename (std::function<bool (const juce::String& id)> can, std::function<void (const juce::String& id, const juce::String& name)> action)
@@ -81,6 +98,9 @@ public:
         rename = &addButton ("Rename", [this] { renameRow (list.getSelectedRow()); });
         rename->setEnabled (false);
     }
+
+    // A heart before each name, also in the menu of a right click. The action has to call setItems.
+    void allowFavorites (std::function<void (const juce::String& id, bool favorite)> action) { onFavorite = std::move (action); }
 
     void select (const juce::String& id)
     {
@@ -121,7 +141,7 @@ public:
     void paint (juce::Graphics& g) override { g.fillAll (findColour (juce::ResizableWindow::backgroundColourId)); }
 
 private:
-    static constexpr int starWidth = 60;
+    static constexpr int starWidth = 60, heartWidth = 34;
 
     int getNumRows() override { return (int) shown.size(); }
 
@@ -155,7 +175,12 @@ private:
             w -= starWidth + 8;
             g.setColour (selected ? juce::Colours::white : findColour (juce::ListBox::textColourId));
         }
-        const int indent = item.group.isEmpty() ? 8 : 18;
+        if (onFavorite)
+        {
+            drawHeart (g, { heartWidth * 0.5f + 1, h * 0.5f }, 13.0f, item.favorite, findColour (juce::ListBox::textColourId).withAlpha (0.35f));
+            g.setColour (selected ? juce::Colours::white : findColour (juce::ListBox::textColourId));
+        }
+        const int indent = onFavorite ? heartWidth : item.group.isEmpty() ? 8 : 18;
         const auto remark = remarkFor ? remarkFor (item.id) : juce::String();
         const int remarkRight = item.note.isEmpty() ? w - 8 : w - 158;
         g.drawText (item.name, indent, 0, (remark.isEmpty() ? w - 152 : remarkRight - 136) - indent, h, juce::Justification::centredLeft);
@@ -175,7 +200,7 @@ private:
         if (! juce::isPositiveAndBelow (row, (int) shown.size())) return {};
         const auto& item = shown[(size_t) row];
         const auto remark = remarkFor && isItem (row) ? remarkFor (item.id) : juce::String();
-        return remark.isEmpty() ? item.name : item.name + ", " + remark;
+        return item.name + (item.favorite ? ", favorite" : "") + (remark.isEmpty() ? juce::String() : ", " + remark);
     }
 
     bool renames (int row) const { return rename != nullptr && isItem (row) && canRename (shown[(size_t) row].id); }
@@ -189,13 +214,37 @@ private:
 
     void listBoxItemClicked (int row, const juce::MouseEvent& e) override
     {
-        if (! e.mods.isPopupMenu() || ! renames (row)) return;
+        const juce::Component::SafePointer<PickList> safe (this);
+        if (! e.mods.isPopupMenu())
+        {
+            // later, as the list is still busy with the click; the second click of a double click would be on the next song
+            if (onHeart (row, e) && e.getNumberOfClicks() < 2)
+                juce::MessageManager::callAsync ([safe, id = shown[(size_t) row].id] { if (safe != nullptr) safe->switchFavorite (id); });
+            return;
+        }
+        if (! isItem (row) || (! onFavorite && ! renames (row))) return;
         juce::PopupMenu menu;
-        menu.addItem ("Rename", [safe = juce::Component::SafePointer<PickList> (this), row] { if (safe != nullptr) safe->renameRow (row); });
+        const auto& item = shown[(size_t) row];
+        if (onFavorite) menu.addItem (item.favorite ? "Remove from favorites" : "Add to favorites", [safe, id = item.id] { if (safe != nullptr) safe->switchFavorite (id); });
+        if (renames (row)) menu.addItem ("Rename", [safe, row] { if (safe != nullptr) safe->renameRow (row); });
         menu.showMenuAsync (juce::PopupMenu::Options());
     }
 
-    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override { choose (row); }
+    bool onHeart (int row, const juce::MouseEvent& e) const { return onFavorite && isItem (row) && e.x < heartWidth; }
+
+    // The song moves to its new place, and the list stays where it was scrolled to.
+    void switchFavorite (const juce::String& id)
+    {
+        for (auto& p : all)
+        {
+            if (p.id != id) continue;
+            onFavorite (juce::String (id), ! p.favorite);       // changes all
+            break;
+        }
+        for (int i = 0; i < (int) shown.size(); ++i) if (isItem (i) && shown[(size_t) i].id == id) return list.selectRow (i, true);
+    }
+
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent& e) override { if (! onHeart (row, e)) choose (row); }
     void returnKeyPressed (int row) override { choose (row); }
     void selectedRowsChanged (int) override
     {
@@ -251,6 +300,7 @@ private:
     int lastRow = -1;
     std::function<bool (const juce::String&)> canRename;
     std::function<void (const juce::String&, const juce::String&)> onRename;
+    std::function<void (const juce::String&, bool)> onFavorite;
     juce::TextButton* rename = nullptr;     // in extra
     juce::TextEditor filter;
     juce::ListBox list;

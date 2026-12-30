@@ -30,6 +30,23 @@ struct SongLibrary
         return out;
     }
 
+    // The name a song's progress and heart are kept under
+    static juce::String keyOf (const PickItem& i) { return i.id.startsWith (builtIn) ? i.id : i.name; }
+
+    // Moves the favorites to the top, in a group of their own. Where they came from is shown beside them.
+    static constexpr const char* favorites = "Favorites";
+    static void favoritesFirst (std::vector<PickItem>& items, const juce::StringArray& keys)
+    {
+        for (auto& i : items)
+        {
+            i.favorite = keys.contains (keyOf (i));
+            if (! i.favorite) continue;
+            if (i.note.isEmpty()) i.note = i.group;
+            i.group = favorites;
+        }
+        std::stable_partition (items.begin(), items.end(), [] (auto& i) { return i.favorite; });
+    }
+
     // Copies songs in and leaves the originals alone. Never overwrites: a different song with the
     // same name gets a number. Two files whose names differ only in the hand become one song.
     // Returns the files that could not be added.

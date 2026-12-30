@@ -5468,12 +5468,29 @@ private:
             {
                 askForName ("New name for " + name + ":", name, [this, id] (String now) { renameSong (File (id), now); }, &songList->list, 80);
             });
+            list->allowFavorites ([this] (const String& id, bool favorite)
+            {
+                for (auto& i : songList->list.items())
+                {
+                    if (i.id != id) continue;
+                    auto keys = favoriteSongs();
+                    keys.removeString (SongLibrary::keyOf (i));
+                    if (favorite) keys.add (SongLibrary::keyOf (i));
+                    keepFavorites (keys);
+                    break;
+                }
+                listSongs();
+            });
             songList = std::make_unique<PickWindow> ("Song library", std::move (list));
             songList->onHidden = [this] { if (nameBox != nullptr && nameBox->getParentComponent() == &songList->list) nameBox.reset(); };
         }
         listSongs();
         songList->open();
     }
+
+    // Songs with a heart, by the name progress is kept under
+    StringArray favoriteSongs() const { return StringArray::fromLines (settingsFile.getValue ("favorites")); }
+    void keepFavorites (const StringArray& keys) { settingsFile.setValue ("favorites", keys.joinIntoString ("\n")); }
 
     // Renames the file in your library, and takes what is saved for the song along.
     void renameSong (const File& file, const String& name)
@@ -5492,6 +5509,12 @@ private:
         {
             now.moveFileTo (file);
             return fail ("The song was not renamed, as its progress could not be saved under the new name.");
+        }
+        if (auto keys = favoriteSongs(); id != old && keys.contains (old))
+        {
+            if (! shared) keys.removeString (old);
+            keys.addIfNotAlreadyThere (id);
+            keepFavorites (keys);
         }
         if (isOpen && (! shared || progress.path == file.getFullPathName()))
         {
@@ -5519,7 +5542,8 @@ private:
         }
         songList->list.showChoice (pianoSize().keys);
         auto items = SongLibrary::items (SongLibrary::folder(), builtInItems());
-        for (auto& i : items) i.stars = stars[i.id.startsWith (SongLibrary::builtIn) ? i.id : i.name];     // as in useSong
+        for (auto& i : items) i.stars = stars[SongLibrary::keyOf (i)];     // as in useSong
+        SongLibrary::favoritesFirst (items, favoriteSongs());
         songList->list.setItems (std::move (items));
     }
 

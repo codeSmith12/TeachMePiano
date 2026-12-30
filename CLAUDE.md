@@ -112,6 +112,7 @@ do not move away while their hands are corrected. Hands of many notes (Source/Ha
 (0.12 beats loose, each note measured from the one before), all outlined before anything changes. Only for guessed hands, saved as ordinary HandFixes. A double click switches one note (asked for by the owner, as safer than one click), in edit mode too.
 The song library says beside a song when it does not fit your piano ("needs 76 keys", or "use octave down" when shifting is enough; PianoSize::remark, asked for by the owner), with the piano size to choose
 beside the filter, as many never open Settings. Skipped notes do not count. Files are read only for rows on the screen (sizeTextFor).
+Favorites (the heart in the song library, asked for by the owner): "favorites" setting, by the name progress is kept under (SongLibrary::keyOf). They move to a group of their own at the top (favoritesFirst). The daily plan does not use them.
 Show chords (Source/PlayedChords.h, "chords" setting, off by default, asked for by the owner, who fears it makes the screen busy): names the keys pressed, never what the song wants. One small box at the lower left:
 both hands together, L and R below. To take it out: that file, tests/named.cpp, and showChords, playedChords, followPlayedChords and drawPlayedChords in Main.cpp. The code from before it: git refs/backup/before-show-chords.
 Skipped notes (Note::skip, SongProgress::skipped, asked for by the owner): in the same panel, for every song but not exercises. Silent everywhere, Listen too, and left out of mine(), so

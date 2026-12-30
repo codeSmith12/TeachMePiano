@@ -49,7 +49,19 @@ int main()
    ok ("the list says so", l.choice.getSelectedId() == 61 && l.remarkFor (wide) == "needs 88 keys" && l.remarkFor (easy).isEmpty()); l.list.scrollToEnsureRowIsOnscreen (26); pic ("sz_list61.png");
    l.choice.setSelectedId (88, sendNotificationSync); ok ("choosing the size there changes it everywhere", m.settingsFile.getIntValue ("keys") == 88 && l.remarkFor (wide).isEmpty()); l.choice.setSelectedId (25, sendNotificationSync); l.list.scrollToEnsureRowIsOnscreen (0); pic ("sz_list25.png");
    MemoryInputStream i (BinaryData::HotCrossBuns_mid, BinaryData::HotCrossBuns_midSize, false); Song x; x.load (i, {}, true); m.setPianoSize (61); m.librarySkips.clear(); const auto [lo, hi] = PianoSize::range (x.notes); for (auto& n : x.notes) if (n.pitch == lo) m.librarySkips[easy].push_back ({ n.start, n.pitch });
-   m.sizeTextFor (easy); bool narrower = false; for (auto& [k, r] : m.songRanges) narrower = narrower || (k.startsWith (easy + "|") && r.first > lo && r.second == hi); ok ("skipped notes do not count", narrower); m.songList->setVisible (false); }
+   m.sizeTextFor (easy); bool narrower = false; for (auto& [k, r] : m.songRanges) narrower = narrower || (k.startsWith (easy + "|") && r.first > lo && r.second == hi); ok ("skipped notes do not count", narrower);
+   // hearts
+   m.setPianoSize (88); m.keepFavorites ({}); m.listSongs(); l.filter.setText ({}, false); l.update(); const String clair = String (SongLibrary::builtIn) + "Clair de Lune (Debussy)";
+   auto rowOf = [&] (const String& id) { for (int r = 0; r < l.getNumRows(); ++r) if (l.shown[(size_t) r].id == id) return r; return -1; };
+   auto click = [&] (const String& id, int x, int clicks = 1) { const int r = rowOf (id); l.list.scrollToEnsureRowIsOnscreen (r); auto* c = l.list.getViewport()->getViewedComponent()->getComponentAt (200, r * 26 + 13); const auto now = Time::getCurrentTime(); const Point<float> p ((float) x, 13.0f);
+      const MouseEvent e (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys::leftButtonModifier, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, now, p, now, clicks, false); c->mouseDown (e); if (clicks == 2) c->mouseDoubleClick (e); c->mouseUp (e); loop (80); };
+   const int rows = l.getNumRows(); const String before = m.progress.id; click (clair, 200); ok ("a click on the name only selects", m.favoriteSongs().isEmpty() && l.getNumRows() == rows);
+   l.list.scrollToEnsureRowIsOnscreen (rowOf (clair)); const auto place = l.list.getViewport()->getViewPositionY(); click (clair, 17);
+   ok ("a click on the heart brings it to the top", m.favoriteSongs() == StringArray (clair) && l.shown[0].name == "Favorites" && rowOf (clair) == 1 && l.getNumRows() == rows + 1); ok ("the list stays where it was", place > 0 && l.list.getViewport()->getViewPositionY() == place); ok ("still selected", l.list.getSelectedRow() == 1 && l.getNameForRow (1).contains ("favorite"));
+   click (easy, 17); ok ("a second one", rowOf (easy) == 1 && rowOf (clair) == 2 && l.shown[3].name == "Beginner"); l.list.scrollToEnsureRowIsOnscreen (0); pic ("sz_hearts.png");
+   click (easy, 17, 2); ok ("a double click on a heart opens nothing and changes nothing more", m.favoriteSongs().size() == 2 && m.progress.id == before && m.songList->isVisible());
+   l.filter.setText (l.shown[2].note, false); l.update(); ok ("found by its level too", l.filter.getText().isNotEmpty() && rowOf (clair) == 1); l.filter.setText ({}, false); l.update();
+   click (clair, 17); click (easy, 17); ok ("and back again", m.favoriteSongs().isEmpty() && l.shown[0].name == "Beginner" && l.getNumRows() == rows); m.songList->setVisible (false); }
  // the other windows follow the theme, side by side: settings, song list, piano panel
  { Image all (Image::ARGB, 1500, 5 * 530, true); int y = 0; bool readable = true, themed = true;
    for (auto& t : Theme::all())

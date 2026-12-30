@@ -117,6 +117,7 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   and come back when you load it again. The app reopens your last piano and volume.
 - Song library: by difficulty and then by name, with your own songs last. Each song has three stars, for whole playthroughs with
   both hands: 75%, 90%, and 95% with Play at full speed or in a test.
+- Favorites: click the heart beside a song in the library (or right-click the song) to keep it at the top of the list. Click it again to put it back.
 - Practice time: My progress and the Timer menu show how long you have practiced in all, in the last 7 days and today.
 - Daily plan (at the top): 10 to 30 minutes chosen from what you have played: a warm-up, your
   trouble spots, something from memory, ear training and a song you enjoy or a new one. Click Choose what's in it to pick what the plan may ask for. Each part says why it was picked, and can be swapped or skipped.

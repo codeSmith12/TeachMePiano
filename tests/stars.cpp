@@ -43,5 +43,8 @@ int main()
     Theme::find ("Sunset").applyToControls(); { auto i = list.createComponentSnapshot (list.getLocalBounds()); auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("FallingNotesTestOut"); f.createDirectory(); f = f.getChildFile ("stars_list.png"); f.deleteFile(); FileOutputStream o (f); PNGImageFormat().writeImageToStream (i, o); }
     list.list.selectRow (11); list.list.selectRow (12); ok ("the arrow keys skip a heading", list.list.getSelectedRow() == 13); list.list.selectRow (12); ok ("upwards too", list.list.getSelectedRow() == 11); list.list.selectRow (0); ok ("and stop at the first song", list.list.getSelectedRow() == 1);
     list.filter.setText ("chopin", false); list.update(); ok ("filtering keeps headings with songs", list.shown[0].name == "Medium" && list.isItem (1) && ! list.isItem (3)); list.filter.setText ("expert", false); list.update(); ok ("filter by level", list.getNumRows() == 11);
+    { auto some = all; SongLibrary::favoritesFirst (some, { "AAA mine", all[20].id, "a song that is gone" });
+      ok ("favorites first, in the order of the library", some.size() == all.size() && some[0].id == all[20].id && some[1].name == "AAA mine" && some[2].id == all[0].id && some[0].group == "Favorites" && some[1].group == "Favorites" && some[2].group == "Beginner");
+      ok ("and say where they came from", some[0].note == all[20].group && some[1].note == "My songs"); some = all; SongLibrary::favoritesFirst (some, {}); ok ("none: as before", some[0].id == all[0].id && some[0].group == "Beginner" && ! some[0].favorite); }
     dir.deleteRecursively(); std::printf ("%d failed\n", bad); return bad;
 }

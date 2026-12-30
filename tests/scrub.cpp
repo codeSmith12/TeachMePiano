@@ -97,7 +97,7 @@ int main()
     ok ("or is copied if another song needs it", m.store.rename ("Good name", "Better", "x", true) && m.store.load ("Good name").seconds == 77 && m.store.load ("Better").seconds == 77); ok ("without any, nothing to do", m.store.rename ("nobody", "somebody", "x", false) && ! m.store.fileFor ("somebody").existsAsFile());
 
     // all of it, for the song that is open. The file is not in the library, which is only read
-    { m.loadSong (mid); m.progress.seconds = 88; m.progressChanged = true; m.progress.switched (m.engine.song.notes[0]); const auto n = m.progress.handFixes.size(); m.renameSong (mid, "Zz scrub test"); const auto now = dir.getChildFile ("Zz scrub test.mid");
+    { m.loadSong (mid); m.progress.seconds = 88; m.progressChanged = true; m.progress.switched (m.engine.song.notes[0]); const auto n = m.progress.handFixes.size(); m.keepFavorites ({ "another", "messy name 01" }); m.renameSong (mid, "Zz scrub test"); ok ("a favorite stays one", m.favoriteSongs() == StringArray ("another", "Zz scrub test")); m.keepFavorites ({}); const auto now = dir.getChildFile ("Zz scrub test.mid");
       ok ("the open song gets its new name", m.engine.song.name == "Zz scrub test" && now.existsAsFile() && ! mid.existsAsFile() && m.progress.path == now.getFullPathName()); m.progress.seconds = 90; m.progressChanged = true; m.saveProgress(); m.openPiece ("built-in:Ode to Joy"); ok ("and is found under it", m.openPiece ("Zz scrub test") && m.progress.seconds == 90 && m.progress.handFixes.size() == n && ! m.store.fileFor ("messy name 01").existsAsFile()); }
 
     // the list, without the real library
