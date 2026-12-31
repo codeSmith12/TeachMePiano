@@ -93,6 +93,8 @@ struct Song
     juce::String name;
     double bpm = 100, length = 0;
     double beatsPerBar = 4;                     // in quarter notes, so 1.5 for 3/8
+    int timeBottom = 0;                         // the lower number of the time signature, 0 if not known
+    int sharps = 99;                            // of the key signature, below 0 for flats, 99 if not known
     bool guessedHands = false;
 
     // onlyNotes: quickly, without working out hands, fingers, pedal and sections
@@ -134,7 +136,9 @@ struct Song
                     int num = 4, den = 4;
                     m.getTimeSignatureInfo (num, den);
                     s.beatsPerBar = juce::jmax (0.25, num * 4.0 / juce::jmax (1, den));
+                    s.timeBottom = juce::jmax (1, den);
                 }
+                else if (m.isKeySignatureMetaEvent()) { if (s.sharps == 99) s.sharps = m.getKeySignatureNumberOfSharpsOrFlats(); }
                 else if (m.isTextMetaEvent() && m.getMetaEventType() == 1 && m.getTextFromTextMetaEvent().startsWith ("finger "))
                 {
                     // written by Songs/convert_classics.pl: finger, pitch, number

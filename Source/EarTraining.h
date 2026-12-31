@@ -234,7 +234,8 @@ struct EarTraining
     }
 
     // Ones you missed come more often. Never the same one twice in a row, unless there are so few that this gives the next one away.
-    static EarQuestion pick (const std::vector<EarQuestion>& from, const std::map<juce::String, int>& misses, const juce::String& last, juce::Random& random)
+    template <class Question>
+    static Question pick (const std::vector<Question>& from, const std::map<juce::String, int>& misses, const juce::String& last, juce::Random& random)
     {
         const auto weight = [&] (const EarQuestion& q)
         {

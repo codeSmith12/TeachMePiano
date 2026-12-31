@@ -24,6 +24,7 @@ struct Arpeggio
         Song s;
         s.name = name() + ", " + juce::String (octaves) + (octaves == 1 ? " octave" : " octaves");
         s.bpm = 60;
+        s.sharps = juce::jlimit (-7, 7, minor ? fifths - 3 : seventh == 10 ? fifths - 1 : fifths);
         for (int i = 0; i < count; ++i)
         {
             const int along = i % (2 * top), step = along <= top ? along : 2 * top - along;

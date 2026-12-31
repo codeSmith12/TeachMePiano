@@ -159,6 +159,7 @@ struct ChordExercise
         Song s;
         s.name = name();
         s.bpm = kind == inversions ? 60 : 80;
+        s.sharps = juce::jlimit (-7, 7, minor ? fifths - 3 : seventh == 10 ? fifths - 1 : fifths);
         for (auto& t : chords())
         {
             if (t.ninth)

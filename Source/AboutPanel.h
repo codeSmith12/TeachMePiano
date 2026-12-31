@@ -41,6 +41,7 @@ public:
             "It comes without any warranty.\n\n"
             "Piano sound: Salamander Grand Piano V3 by Alexander Holm, adapted, under the Creative Commons Attribution 3.0 license.\n\n"
             "Classical songs: typeset by volunteers of the Mutopia Project, who placed them in the public domain.\n\n"
+            "Sheet music symbols: the Bravura font by Steinberg, under the SIL Open Font License 1.1.\n\n"
             "Made with JUCE. VST3 and ASIO are technologies of Steinberg. ASIO and VST are trademarks of Steinberg Media Technologies GmbH."), false);
         addAndMakeVisible (text);
         setSize (500, 400);

@@ -39,6 +39,7 @@ struct Scale
         Song s;
         s.name = name() + " scale, " + juce::String (octaves) + (octaves == 1 ? " octave" : " octaves");
         s.bpm = 60;
+        s.sharps = key.sharps;
         for (int i = 0; i <= 2 * top; ++i)
         {
             const int step = i <= top ? i : 2 * top - i;

@@ -30,7 +30,8 @@ juce_add_binary_data(Songs SOURCES
   Songs/MapleLeafRag.mid Songs/ClairDeLune.mid Songs/PathetiqueRondo.mid Songs/ImpromptuInEFlat.mid
   Songs/EtudeOp25No2.mid Songs/EtudeOp25No1.mid Songs/EtudeOp10No9.mid Songs/FantaisieImpromptu.mid
   Songs/RevolutionaryEtude.mid Songs/BlackKeyEtude.mid Songs/AppassionataFinale.mid Songs/EtudeOp10No2.mid
-  Songs/EtudeOp10No1.mid Songs/Ballade4.mid)
+  Songs/EtudeOp10No1.mid Songs/Ballade4.mid
+  Fonts/Bravura.otf)       # the symbols of sheet music
 # Recordings for the built-in pianos, every third key at three loudnesses: made by Piano/convert.cpp
 foreach(note RANGE 21 108 3)
   string(LENGTH ${note} digits)

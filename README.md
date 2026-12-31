@@ -117,6 +117,9 @@ If you already have JUCE, add -DJUCE_DIR=/path/to/JUCE to the first command.
   and come back when you load it again. The app reopens your last piano and volume.
 - Song library: by difficulty and then by name, with your own songs last. Each song has three stars, for whole playthroughs with
   both hands: 75%, 90%, and 95% with Play at full speed or in a test.
+- Sheet music: under View, choose Both for a line of sheet music above the falling notes, or Sheet music for that alone, where the keys no longer show what to press. The hands keep their colors, the notes to play are lit,
+  and Wait for me, Play and loops work as always. Click a note on the sheet to go there. It is worked out from the MIDI file, so a printed score can look different, most of all in harder pieces.
+- Reading (Exercises, then Reading): Landmark notes teaches a few notes by sight and how to find the others from them. Steps and skips teaches you to read how far the next note is. Five levels each, ten questions a round.
 - Favorites: click the heart beside a song in the library (or right-click the song) to keep it at the top of the list. Click it again to put it back.
 - Practice time: My progress and the Timer menu show how long you have practiced in all, in the last 7 days and today.
 - Daily plan (at the top): 10 to 30 minutes chosen from what you have played: a warm-up, your
@@ -209,6 +212,7 @@ It is built with these, which have their own terms:
   its JUCE.spdx.json file.
 - Steinberg's ASIO SDK (Windows builds), used under GPLv3.
 - Steinberg's VST3 SDK, under the MIT license.
+- Sheet music symbols: the Bravura font by Steinberg, under the [SIL Open Font License 1.1](Fonts/Bravura-OFL.txt).
 - Recordings from the Salamander Grand Piano V3 by Alexander Holm, adapted, under
   [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). See [Piano/CREDITS.md](Piano/CREDITS.md).
 

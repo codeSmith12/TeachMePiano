@@ -13,6 +13,7 @@
 #include "EditPanel.h"
 #include "NotesPanel.h"
 #include "EarPanel.h"
+#include "ReadPanel.h"
 #include "SongTest.h"
 #include "ProgressView.h"
 #include "Recordings.h"
@@ -48,7 +49,7 @@ public:
             addAndMakeVisible (b);
             b->setWantsKeyboardFocus (false);
         }
-        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &editNotes, &levelButton, &hintButton }) b->setWantsKeyboardFocus (false);
+        for (auto* b : { &open, &piano, &pianoWindow, &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &editNotes, &levelButton, &hintButton, &sheetOff, &sheetBoth, &sheetOnly }) b->setWantsKeyboardFocus (false);
         dressButtons();
         makePopovers();
         for (auto* b : { &drillSkip, &drillStop, &startNow, &replayToggle, &replayClose, &replaySave, &seeBoth, &seeMine, &seeSong, &showNotes })
@@ -143,6 +144,9 @@ public:
         fingers.onClick   = [this] { settingsFile.setValue ("fingers", ! settingsFile.getBoolValue ("fingers", true)); refresh(); };
         showChords.onClick = [this] { settingsFile.setValue ("chords", ! settingsFile.getBoolValue ("chords", false)); playedChords.clear(); refresh(); };
         showHands.onClick = [this] { settingsFile.setValue ("hands", ! settingsFile.getBoolValue ("hands", true)); refresh(); };
+        sheetOff.onClick  = [this] { showSheet (0); };
+        sheetBoth.onClick = [this] { showSheet (1); };
+        sheetOnly.onClick = [this] { showSheet (2); };
         both.onClick     = [this] { choose (3); };
         left.onClick     = [this] { choose (2); };
         right.onClick    = [this] { choose (1); };
@@ -382,7 +386,7 @@ public:
 
     int belowBanners() const
     {
-        return (showNotes.isVisible() ? hiddenBannerBounds().getBottom() : drill.active ? drillBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : stripBottom) + 8;
+        return (showNotes.isVisible() ? hiddenBannerBounds().getBottom() : drill.active ? drillBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : bannerTop()) + 8;
     }
 
     // Your own notes about this song. Playing goes on while they are open.
@@ -521,6 +525,7 @@ public:
         if (panel != nullptr) panel->setBounds (getLocalBounds());
         if (planPanel) planPanel->setBounds (getLocalBounds());
         if (earPanel) earPanel->setBounds (getLocalBounds());
+        if (readPanel) readPanel->setBounds (getLocalBounds());
         placeCard();
     }
 
@@ -565,6 +570,12 @@ public:
             else if (k == KeyPress::escapeKey) closeProgress();
             return true;
         }
+        if (readPanel != nullptr)
+        {
+            if (k == KeyPress::spaceKey) readPanel->pressMain();
+            else if (k == KeyPress::escapeKey) closeProgress();
+            return true;
+        }
         if (hasPanel())
         {
             if (k == KeyPress::escapeKey) welcome != nullptr ? skipWelcome() : closeProgress();
@@ -601,9 +612,18 @@ public:
         const float roomForHands = HandOverlay::spaceFor (area.getHeight());
         const float keyHeight = jlimit (70.0f, 140.0f, (area.getHeight() - roomForHands) * 0.2f);
         const float perBeat = (area.getHeight() - roomForHands - keyHeight) / 6.0f;
-        const float handSpace = showHands.getToggleState() || editing ? roomForHands : 0.0f;       // while editing, the panel is there
+        const bool drawsHands = showHands.getToggleState() && ! editing && sheetShown() != 2;       // on their own, they and the keys would give the sheet away
+        const float handSpace = drawsHands || editing ? roomForHands : 0.0f;       // while editing, the panel is there
         area.removeFromBottom (handSpace);
         auto keys = area.removeFromBottom (keyHeight);
+        const int sheetMode = sheetShown();
+        sheetArea = {};
+        if (sheetMode == 1) sheetArea = area.removeFromTop (sheetHeight());
+        if (sheetMode == 2)
+        {
+            sheetArea = area.withTrimmedTop (46);       // under the banners
+            area.setTop (area.getBottom());
+        }
         const auto& size = PianoSize::find (settingsFile.getIntValue ("keys", 88));
         int lo = size.lowest, hi = size.highest();
         PianoSize::fit (song.notes, lo, hi);
@@ -633,13 +653,13 @@ public:
         g.setFont (FontOptions (11.5f));
         for (int p = lo; p <= hi; ++p)
         {
-            if (p % 12 != 0) continue;
+            if (p % 12 != 0 || sheetMode == 2) continue;
             g.setColour (octaveColour);
             if (p > lo) g.fillRect (key[p].getX() - 0.5f, area.getY(), 1.0f, area.getHeight());
             g.setColour (theme->dimText);
             g.drawText ("C" + String (p / 12 - 1), Rectangle<float> (key[p].getX() + 4, area.getY() + 2, 30, 14), Justification::centredLeft, false);
         }
-        for (double b = std::ceil (now / song.beatsPerBar) * song.beatsPerBar; b < now + ahead; b += song.beatsPerBar)
+        for (double b = std::ceil (now / song.beatsPerBar) * song.beatsPerBar; b < now + ahead && sheetMode != 2; b += song.beatsPerBar)
         {
             const float y = yFor (b);
             g.setColour (theme->lines);
@@ -780,7 +800,9 @@ public:
         g.restoreState();
 
         g.setFont (FontOptions (15.0f));
+        if (sheetMode == 2 && ! listening && ! replayMode) std::fill (std::begin (lit), std::end (lit), Colour());      // you read it from the sheet
         for (auto& [pitch, h] : held) lit[pitch] = heldColour (h);
+        if (sheetMode > 0) drawSheet (g, now, sheetMode == 2);
 
         const bool letters = usesComputerKeys();
         for (int black = 0; black < 2; ++black)
@@ -833,7 +855,7 @@ public:
             g.restoreState();
         }
 
-        if (showHands.getToggleState() && ! editing && ! seesOnlyMine())         // they show how the song is played
+        if (drawsHands && ! seesOnlyMine())         // they show how the song is played
         {
             for (int h = 0; h < 2; ++h)
                 if ((hands & (1 << h)) && showsHand (h, now)) handView[h].draw (g, song, hidden.empty() ? song.chords[h] : visibleChords[h], h, { keys, key, w, handSpace, now, song.bpmAt (now) * engine.speed / 60.0, engine.playing, glow, refreshTime * everyRefresh < 0.009 && (frameCount + h) % 2 == 1 }, theme->hand[h][1]);
@@ -846,7 +868,7 @@ public:
         {
             g.setColour (theme->dimText);
             g.setFont (FontOptions (12.0f));
-            g.drawText (help, getLocalBounds().removeFromBottom (18).reduced (8, 0).withTrimmedLeft (showHands.getToggleState() ? 460 : 0), Justification::centredRight);
+            g.drawText (help, getLocalBounds().removeFromBottom (18).reduced (8, 0).withTrimmedLeft (drawsHands ? 460 : 0), Justification::centredRight);
         }
         fireworks.draw (g, glow);
         drawDrillBanner (g);
@@ -854,6 +876,75 @@ public:
         drawStartBanner (g);
         drawNotice (g);
         drawReplayBanner (g);
+    }
+
+    //==============================================================================
+    // Sheet music: 0 not shown, 1 a line of it above the falling notes, 2 instead of them. Not while editing, which needs the falling notes.
+    int sheetShown() const { return editing ? 0 : jlimit (0, 2, settingsFile.getIntValue ("sheet", 0)); }
+
+    void showSheet (int mode)
+    {
+        settingsFile.setValue ("sheet", mode);
+        refresh();
+        resized();              // the banners go below it
+    }
+
+    // The keys and the falling notes keep their size, so you see a little less far ahead.
+    float sheetHeight() const
+    {
+        const float all = (float) (getHeight() - stripBottom), hands = HandOverlay::spaceFor (all);
+        return jlimit (110.0f, 230.0f, (all - hands - jlimit (70.0f, 140.0f, (all - hands) * 0.2f)) * 0.5f);
+    }
+
+    int bannerTop() const { return stripBottom + (sheetShown() == 1 ? roundToInt (sheetHeight()) : 0); }
+
+    void drawSheet (Graphics& g, double now, bool alone)
+    {
+        const auto& song = engine.song;
+        const bool going = engine.playing || listening || replayMode;
+        std::vector<size_t> notesNow;
+        if (! going) notesNow = chord();
+        else for (size_t i = 0; i < song.notes.size() && song.notes[i].start <= now; ++i) if (! song.notes[i].skip && song.notes[i].start + song.notes[i].length > now) notesNow.push_back (i);
+
+        // everything that changes its colours
+        int64 colours = (int64) (pointer_sized_int) theme * 31 + hands + (replayMode ? 8 : 0);
+        for (auto* list : { &hidden, &hinted }) { colours = colours * 1000003 + 7; for (double b : *list) colours = colours * 1000003 + (int64) std::llround (b * 960); }
+        for (size_t i = 0; i < song.notes.size(); ++i) if (song.notes[i].skip) colours = colours * 1000003 + (int64) i;
+
+        const SheetView::Look look { theme->dimText, theme->back, theme->text, [&] (size_t i)
+        {
+            const auto& n = song.notes[i];
+            if (isHidden (n)) return Colours::transparentBlack;
+            if (n.skip) return theme->dimText.withAlpha (0.4f);
+            return theme->hand[n.hand][0].withAlpha ((hands & (1 << n.hand)) != 0 ? 1.0f : 0.45f);
+        } };
+        g.saveState();
+        g.reduceClipRegion (sheetArea.getSmallestIntegerContainer());
+        g.setColour (theme->back);
+        g.fillRect (sheetArea);
+        sheet.draw (g, sheetArea, song, now, alone, notesNow, colours, look);
+        if (sheet.tooFree())
+        {
+            g.setColour (theme->dimText);
+            g.setFont (FontOptions (16.0f));
+            g.drawFittedText ("This song was played too freely to write it down: its notes do not fall on the beats.", sheetArea.reduced (40, 10).toNearestInt(), Justification::centred, 2);
+        }
+        if (! alone)
+        {
+            g.setColour (theme->lines);
+            g.fillRect (sheetArea.withTop (sheetArea.getBottom() - 1));
+        }
+        g.restoreState();
+    }
+
+    void jumpOnSheet (Point<float> p)
+    {
+        if (test != nullptr || hasPanel() || drill.active) return;
+        const double beat = sheet.beatAt (p);
+        if (beat < 0) return;
+        double best = beat, least = 0.2;        // the note itself, as the sheet rounds a little
+        for (auto& n : engine.song.notes) if (const double d = std::abs (n.start - beat); d < least) { least = d; best = n.start; }
+        jumpTo (best);
     }
 
     // A strip at the right shows when the song's pedal is held, and falls with the notes. The label
@@ -970,6 +1061,7 @@ public:
         memoryPopover.addRow ([this] { return "Test yourself on " + (engine.isLooping() ? "the loop, " + loopBarNames() : String (isExercise() ? "the whole exercise" : "the whole song")); }, { &memory, &timed });
         soundPopover.addRow ([this] { return pianoText(); }, { &piano, &pianoWindow });
         soundPopover.addRow ([this] { return velocityText(); }, { &velocity });
+        viewPopover.addRow (named ("How to see the song"), { &sheetOff, &sheetBoth, &sheetOnly });
         viewPopover.addRow (named ("On the notes and keys"), { &fingers, &showHands });
         viewPopover.addRow (named ("Names the chords you play"), { &showChords });
         viewPopover.addRow (named ("Colours and effects"), { &themes });
@@ -979,7 +1071,7 @@ public:
             addChildComponent (p);
             p->colours = [this] { return std::pair<Colour, Colour> { theme->back.interpolatedWith (theme->button, 0.9f), theme->dimText }; };
         }
-        for (auto* b : { &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &editNotes, &piano, &pianoWindow }) b->setVisible (true);
+        for (auto* b : { &loopSection, &loopBars, &addBefore, &addAfter, &testLoop, &memory, &timed, &fingers, &showHands, &showChords, &themes, &editNotes, &piano, &pianoWindow, &sheetOff, &sheetBoth, &sheetOnly }) b->setVisible (true);
         for (auto [button, popover] : { std::pair<TextButton*, Popover*> { &loopMenu, &loopPopover }, { &memoryMenu, &memoryPopover }, { &soundMenu, &soundPopover }, { &viewMenu, &viewPopover } })
             button->onClick = [this, b = button, p = popover]
             {
@@ -1222,7 +1314,11 @@ public:
     void jumpInSongBar (float x)
     {
         if (test != nullptr || hasPanel() || drill.active) return;
-        const double beat = barInSongBar (x);
+        jumpTo (barInSongBar (x));
+    }
+
+    void jumpTo (double beat)
+    {
         if (replayMode && lastTake != nullptr && lastTake->valid) return engine.seekReplay (lastTake->secondsAtBeat (beat));
         if (engine.isLooping() && (beat < engine.getLoopStart() - 0.01 || beat >= engine.getLoopEnd() - 0.01)) setLoop (LoopMode::off);
         goTo (beat);
@@ -1310,6 +1406,11 @@ public:
             return jumpInSongBar (e.position.x);
         }
         if (editing) return editDown (e);
+        if (sheetArea.contains (e.position))
+        {
+            if (! e.mods.isPopupMenu()) jumpOnSheet (e.position);
+            return;
+        }
         pressedNote = isExercise() ? -1 : noteAt (e.position);
         if (! e.mods.isPopupMenu()) return;
         if (pressedNote >= 0 && canPick()) pick (picked.count ((size_t) pressedNote) > 0 ? picked : std::set<size_t> { (size_t) pressedNote });
@@ -1321,7 +1422,7 @@ public:
         if (e.mods.isPopupMenu() || (box.isEmpty() && ! mapDrag && e.getDistanceFromDragStart() < 5)) return;
         if (pressedMap) return dragMap (e.position.x);
         if (editing) return editDrag (e);
-        if (! canPick() || engine.playing || e.mouseDownPosition.y < (float) stripBottom) return;
+        if (! canPick() || engine.playing || e.mouseDownPosition.y < (float) stripBottom || sheetArea.contains (e.mouseDownPosition)) return;
         if (box.isEmpty()) pickedBefore = e.mods.isShiftDown() || e.mods.isCommandDown() ? picked : std::set<size_t>();
         box = Rectangle<float> (e.mouseDownPosition, e.position).expanded (0.5f);
         picked = pickedBefore;
@@ -1392,7 +1493,7 @@ public:
     {
         if (! picker.isVisible()) return;
         if (! canPick()) return closePicker();
-        const int y = (showNotes.isVisible() ? hiddenBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : stripBottom) + 8;
+        const int y = (showNotes.isVisible() ? hiddenBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : bannerTop()) + 8;
         picker.setTopLeftPosition ((getWidth() - picker.getWidth()) / 2, y);
     }
 
@@ -2130,6 +2231,7 @@ private:
         for (auto& b : pressed) if (const int action = buttons.feed (b, clock()); action >= 0) pressButton (action);
         followEarlyKeys();
         if (earPanel != nullptr) earPanel->tick();
+        if (readPanel != nullptr) readPanel->tick();
         if (test != nullptr) test->setBeat (engine.heardBeat());
         showCurrentSection();
         if (listening && ! engine.playing && ! mapDrag) stopListening();         // the end of the song
@@ -2503,6 +2605,12 @@ private:
         {
             if (! down) { held.erase (pitch); earPanel->release (pitch); }
             else earPanel->press (pitch);
+            return;
+        }
+        if (readPanel != nullptr)
+        {
+            if (! down) { held.erase (pitch); readPanel->release (pitch); }
+            else readPanel->press (pitch);
             return;
         }
         if (test != nullptr)            // no lights or hints during a test
@@ -3230,7 +3338,7 @@ private:
     Rectangle<int> startBannerBounds() const
     {
         const int w = jmin (380, getWidth() - 140);
-        return { (getWidth() - w) / 2, stripBottom + 8, w, 36 };
+        return { (getWidth() - w) / 2, bannerTop() + 8, w, 36 };
     }
 
     void placeStartBanner()
@@ -3246,7 +3354,7 @@ private:
 
     Rectangle<int> hiddenBannerBounds() const
     {
-        const int y = drill.active ? drillBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : stripBottom;
+        const int y = drill.active ? drillBannerBounds().getBottom() : readyToPlay ? startBannerBounds().getBottom() : bannerTop();
         return { getWidth() - 336 - 66, y + 8, 336, 36 };         // the pedal is at the right
     }
 
@@ -4171,7 +4279,7 @@ private:
         if (notice.isEmpty() || clock() > noticeUntil || ! pass.active || replayMode || card != nullptr || test != nullptr || hasPanel()) return;
         g.setFont (FontOptions (15.0f));
         const float w = jmin ((float) getWidth() - 20, GlyphArrangement::getStringWidth (g.getCurrentFont(), notice) + 32);
-        const auto box = Rectangle<float> (((float) getWidth() - w) / 2, (float) (readyToPlay ? startBannerBounds().getBottom() : stripBottom) + 8, w, 32);
+        const auto box = Rectangle<float> (((float) getWidth() - w) / 2, (float) (readyToPlay ? startBannerBounds().getBottom() : bannerTop()) + 8, w, 32);
         g.setColour (theme->back.interpolatedWith (theme->button, 0.7f).withAlpha (0.93f));
         g.fillRoundedRectangle (box, 9);
         g.setColour (theme->accent);
@@ -4269,7 +4377,7 @@ private:
         if (isGoing()) togglePlay();
         closeCard();
         auto saved = store.loadAll();
-        saved.erase (std::remove_if (saved.begin(), saved.end(), [] (auto& s) { return EarTraining::isId (s.id); }), saved.end());       // it has a screen of its own
+        saved.erase (std::remove_if (saved.begin(), saved.end(), [] (auto& s) { return EarTraining::isId (s.id) || Reading::isId (s.id); }), saved.end());       // they have a screen of their own
         auto mine = progress;
         const auto& song = engine.song;             // scores of sections that are still there, under the names they have now
         mine.sectionScores.erase (std::remove_if (mine.sectionScores.begin(), mine.sectionScores.end(), [&song] (SectionScore& s)
@@ -4311,12 +4419,14 @@ private:
         panel.reset();
         planPanel.reset();
         welcome.reset();
-        if (earPanel == nullptr) return;
+        if (! isTraining()) return;
         earPanel.reset();
+        readPanel.reset();
         engine.stopReplay();
         saveEar();
     }
-    bool hasPanel() const { return panel != nullptr || planPanel != nullptr || earPanel != nullptr || welcome != nullptr; }
+    bool hasPanel() const { return panel != nullptr || planPanel != nullptr || isTraining() || welcome != nullptr; }
+    bool isTraining() const { return earPanel != nullptr || readPanel != nullptr; }      // these keep their progress in earProgress
 
     //==============================================================================
     // Ear training. Its progress is kept like that of a song, under "ear:" names.
@@ -4355,6 +4465,27 @@ private:
         addAndMakeVisible (*earPanel);
         earPanel->setBounds (getLocalBounds());
         if (atPlanPart()) earPanel->setPlan ({ isLastPart() ? "Finish plan" : "Next part", [this] { return planLeft(); }, later ([this] { nextPlanPart(); }) });
+        closeExercises();
+        grabKeyboardFocus();
+    }
+
+    // Reading sheet music, in the same way, under "read:" names.
+    void openReading (int kind)
+    {
+        if (isGoing()) togglePlay();
+        if (drill.active) stopDrill (false, true);
+        endTest();
+        stopHearBack();
+        closeCard();
+        closeProgress();
+        saveProgress();
+        held.clear();
+        earProgress = store.load (Reading::id (kind));
+        readPanel = std::make_unique<ReadPanel> (kind, earProgress, theme);
+        readPanel->onSave = [this] { saveEar(); };
+        readPanel->onClose = later ([this] { closeProgress(); });
+        addAndMakeVisible (*readPanel);
+        readPanel->setBounds (getLocalBounds());
         closeExercises();
         grabKeyboardFocus();
     }
@@ -4541,7 +4672,7 @@ private:
 
     bool isLastPart() const { return planRun.at + 1 >= planRun.plan.items.size(); }
     double planLeft() const { return planRun.plan.items[planRun.at].minutes * 60 - planRun.played; }        // seconds
-    bool atPlanPart() const { return planRun.on && (earPanel != nullptr ? earProgress : progress).id == planRun.plan.items[planRun.at].now().id; }
+    bool atPlanPart() const { return planRun.on && (isTraining() ? earProgress : progress).id == planRun.plan.items[planRun.at].now().id; }
 
     void nextPlanPart()
     {
@@ -4613,7 +4744,7 @@ private:
     Rectangle<int> replayBannerBounds() const
     {
         const int w = jmin (620, getWidth() - 140);
-        return { (getWidth() - w) / 2, stripBottom + 8, w, 76 };
+        return { (getWidth() - w) / 2, bannerTop() + 8, w, 76 };
     }
 
     void placeReplayBanner()
@@ -4865,7 +4996,7 @@ private:
     {
         const int w = jmin (600, getWidth() - 140);
         const int h = drillPromptText().isNotEmpty() ? 54 : 36;
-        return { (getWidth() - w) / 2, stripBottom + 8, w, h };
+        return { (getWidth() - w) / 2, bannerTop() + 8, w, h };
     }
 
     void placeDrillBanner()
@@ -5206,10 +5337,10 @@ private:
         lastTick = now;
         if (! replayMode && now - lastKeyTime < 10)             // time counts while you are playing keys
         {
-            (earPanel != nullptr ? earProgress : progress).seconds += passed;
+            (isTraining() ? earProgress : progress).seconds += passed;
             practiceLog.add (passed);
             if (atPlanPart()) { planRun.played += passed; planRun.total += passed; }
-            if (earPanel == nullptr) progressChanged = true;
+            if (! isTraining()) progressChanged = true;
             if (sessionEnd > 0) sessionPlayed += passed;
         }
         if (progressChanged && now - lastSave > 30) saveProgress();
@@ -5321,6 +5452,7 @@ private:
         fingers.setToggleState (settingsFile.getBoolValue ("fingers", true), dontSendNotification);
         showHands.setToggleState (settingsFile.getBoolValue ("hands", true), dontSendNotification);
         showChords.setToggleState (settingsFile.getBoolValue ("chords", false), dontSendNotification);
+        for (auto [b, mode] : { std::pair<TextButton*, int> { &sheetOff, 0 }, { &sheetBoth, 1 }, { &sheetOnly, 2 } }) b->setToggleState (settingsFile.getIntValue ("sheet", 0) == mode, dontSendNotification);
         editNotes.setButtonText (editing ? "Stop editing" : "Edit notes");
         editNotes.setEnabled (! isExercise());
         showCurrentSection();
@@ -5575,15 +5707,16 @@ private:
         if (scaleList == nullptr)
         {
             auto list = std::make_unique<PickList> ("Type to filter, for example: C major", "exercise", "Open");
-            list->setSize (740, 520);
+            list->setSize (850, 520);
             list->onChoose = [this] (const String& name)
             {
                 if (exerciseKind() == "chords") loadChords (name);
                 else if (exerciseKind() == "arpeggios") loadArpeggio (name);
                 else if (exerciseKind() == "ear training") openEar (name.getIntValue());
+                else if (exerciseKind() == "reading") openReading (name.getIntValue());
                 else loadScale (name);
             };
-            for (auto* kind : { "Scales", "Arpeggios", "Chords", "Ear training" })
+            for (auto* kind : { "Scales", "Arpeggios", "Chords", "Ear training", "Reading" })
                 kindButtons.push_back (&list->addButton (kind, [this, name = String (kind).toLowerCase()]
                 {
                     settingsFile.setValue ("exercises", name);
@@ -5600,7 +5733,7 @@ private:
         scaleList->open();
     }
 
-    String exerciseKind() const { return settingsFile.getValue ("exercises", "scales"); }     // or arpeggios, chords or ear training
+    String exerciseKind() const { return settingsFile.getValue ("exercises", "scales"); }     // or arpeggios, chords, ear training or reading
     int octaves() const { return jlimit (1, 2, settingsFile.getIntValue ("scaleOctaves", 1)); }
 
     void listScales()
@@ -5615,6 +5748,12 @@ private:
             {
                 const auto saved = store.load (EarTraining::id (i));
                 items.push_back ({ String (i), EarTraining::kindName (i), saved.runs.empty() ? String ("not tried yet") : "level " + String (saved.fading[3].level) + " of " + String (EarTraining::levels) });
+            }
+        else if (kind == "reading")
+            for (int i = 0; i < Reading::kinds; ++i)
+            {
+                const auto saved = store.load (Reading::id (i));
+                items.push_back ({ String (i), Reading::kindName (i), saved.runs.empty() ? String ("not tried yet") : "level " + String (saved.fading[3].level) + " of " + String (Reading::levels) });
             }
         else for (auto& s : Scale::all()) items.push_back ({ s.name(), s.name() + size, s.signature() });
         for (auto* b : kindButtons) b->setToggleState (b->getButtonText().equalsIgnoreCase (kind), dontSendNotification);
@@ -5943,7 +6082,8 @@ private:
                right { "Right" }, wait { "Wait for me" }, mute { "Hear both hands" }, listen { "Listen" }, piano { "Load piano" },
                pianoWindow { "Piano panel" }, settings { "Settings" },
                loopSection { "Loop section" }, loopBars { "Loop 2 bars" }, addBefore { "Section before" }, addAfter { "Section after" }, testLoop { "Memory test" }, memory { "Memory test" }, timed { "Timed test" },
-               fingers { "Finger numbers" }, showHands { "Show hands" }, showChords { "Show chords" }, themes { "Theme" }, editNotes { "Edit notes" };
+               fingers { "Finger numbers" }, showHands { "Show hands" }, showChords { "Show chords" }, themes { "Theme" }, editNotes { "Edit notes" },
+               sheetOff { "Falling notes" }, sheetBoth { "Both" }, sheetOnly { "Sheet music" };
     std::unique_ptr<SongTest> test;     // covers the window while it is open
     TextButton loopMenu { "Loop" }, memoryMenu { "Memory" }, soundMenu { "Piano" }, viewMenu { "View" }, planButton { "Daily plan" };
     Popover loopPopover, memoryPopover, soundPopover, viewPopover;
@@ -6017,6 +6157,9 @@ private:
     MidiDeviceListConnection midiConnection;
     SongProgress earProgress;           // before the panel, which uses it
     std::unique_ptr<EarPanel> earPanel;
+    std::unique_ptr<ReadPanel> readPanel;
+    SongSheet sheet;
+    Rectangle<float> sheetArea;         // where it is on the screen, empty if it is not shown
     std::unique_ptr<WelcomePanel> welcome;
     LoopMode loopMode = LoopMode::off;
     int loopAnchor = 0;                 // the section a loop of several began with

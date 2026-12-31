@@ -100,7 +100,7 @@ struct Plan
         plan.minutes = minutes;
 
         std::map<juce::String, const SongProgress*> played;
-        for (auto& s : all) if (! s.runs.empty() && ! s.id.startsWith ("ear:")) played[s.id] = &s;
+        for (auto& s : all) if (! s.runs.empty() && ! s.id.startsWith ("ear:") && ! s.id.startsWith ("read:")) played[s.id] = &s;
         const bool beginner = played.empty() && catalogue.rightHandFirst;
         const auto runsOf = [&] (const juce::String& id) -> const std::vector<Performance>*
         {
@@ -155,7 +155,7 @@ struct Plan
         std::vector<const SongProgress*> songs;
         const auto isSong = [&] (const SongProgress& s)
         {
-            for (auto* prefix : { "scale:", "chord:", "arpeggio:", "ear:" }) if (s.id.startsWith (prefix)) return false;
+            for (auto* prefix : { "scale:", "chord:", "arpeggio:", "ear:", "read:" }) if (s.id.startsWith (prefix)) return false;
             return titles.count (s.id) > 0 || (! s.id.startsWith ("built-in:") && catalogue.canOpen && catalogue.canOpen (s));
         };
         for (auto& [id, s] : played)

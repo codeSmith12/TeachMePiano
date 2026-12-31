@@ -113,6 +113,12 @@ do not move away while their hands are corrected. Hands of many notes (Source/Ha
 The song library says beside a song when it does not fit your piano ("needs 76 keys", or "use octave down" when shifting is enough; PianoSize::remark, asked for by the owner), with the piano size to choose
 beside the filter, as many never open Settings. Skipped notes do not count. Files are read only for rows on the screen (sizeTextFor).
 Favorites (the heart in the song library, asked for by the owner): "favorites" setting, by the name progress is kept under (SongLibrary::keyOf). They move to a group of their own at the top (favoritesFirst). The daily plan does not use them.
+Sheet music (asked for by the owner, who wants to learn to read it): Source/Sheet.h turns a Song into notation (one voice for each hand, key guessed unless the file's fits, places rounded per beat), Source/SheetView.h draws it with
+the Bravura font (Fonts/, SIL OFL 1.1) and SongSheet shows it, "sheet" setting: 0 off, 1 above the falling notes, 2 alone. Alone, the keys and hands do not show what to play, except in Listen. A line or page starts with the last of the one before, so that
+the next bar is always in sight. Off while editing. Below a fit of 0.7 it says that the song was played too freely. Hidden notes are dashes there too, without beams. Not done: two voices in one hand, changes of key, 8va, finger numbers.
+The real scores of the classics (Mutopia has the LilyPond files) could replace the worked-out ones; for the owner's own songs MusicXML could be opened.
+Reading exercises (Source/Reading.h, Source/ReadPanel.h, "read:" names, kept like ear training, in earProgress while open): landmarks, steps and skips. Another octave is wrong here. Not in the daily plan yet. Ideas agreed on for later, in this order:
+short new tunes, rhythm only, reading ahead (notes vanish just before you play them), then the plan.
 Show chords (Source/PlayedChords.h, "chords" setting, off by default, asked for by the owner, who fears it makes the screen busy): names the keys pressed, never what the song wants. One small box at the lower left:
 both hands together, L and R below. To take it out: that file, tests/named.cpp, and showChords, playedChords, followPlayedChords and drawPlayedChords in Main.cpp. The code from before it: git refs/backup/before-show-chords.
 Skipped notes (Note::skip, SongProgress::skipped, asked for by the owner): in the same panel, for every song but not exercises. Silent everywhere, Listen too, and left out of mine(), so

@@ -49,6 +49,7 @@ set(FALLING_NOTES_LOGIC_TESTS
   parts
   ped
   plan
+  sheet
   sl
   songs
   stars
@@ -84,6 +85,7 @@ set(FALLING_NOTES_GUI_TESTS
   pair
   pedpic
   planrun
+  read
   scale
   scrub
   secnames
